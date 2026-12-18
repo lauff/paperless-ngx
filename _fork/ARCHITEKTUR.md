@@ -66,9 +66,36 @@ OneDrive / SharePoint (Account 1..n)
 - Die Datei bleibt in einer lokalen **Outbox**, bis das Dokument freigegeben ist (Posteingangs-Tag entfernt). Dann Upload über Graph mit Konfliktverhalten „umbenennen“ (nie überschreiben); danach wird das Dokument auf die neue Item-ID umgestellt und die Outbox-Datei gelöscht.
 - **Ausnahme zur Grundregel:** paperless legt hier einmalig eine **neue** Datei an. Danach gilt sie als vom Nutzer verwaltet.
 
+## Quellen als Plugins
+
+OneDrive ist die erste, aber nicht die einzige denkbare Quelle (Zustimmung Markus, 2026-12-18). Der Fork trennt deshalb von Anfang an zwischen einem **zentralen Kern** und **Quellen-Adaptern**.
+
+**Kern (einmal im Fork):** Anbindung an den Consumer, Original-Proxy für die REST-API, Outbox und Upload-Freigabe, Sperren der Bearbeitungsfunktionen, Verwaltung von Konten und Sync-Ständen.
+
+**Schnittstelle „Quelle“ (pro Adapter):**
+
+- `changes(cursor)`: Änderungen seit dem letzten Stand (neu, geändert, verschoben, gelöscht), jeweils mit stabiler ID und neuem Cursor.
+- `fetch(item)`: Datei temporär bereitstellen (für OCR und Download).
+- `upload(ziel, datei)`: optional, für Uploads aus paperless.
+- `capabilities`: Push-Benachrichtigung oder nur Polling, stabile IDs ja/nein, Upload ja/nein.
+
+**Registrierung:** wie bei upstream-Parsern per Signal bzw. als eigene Django-App (vgl. Consume-Plugins in `src/documents/plugins/base.py`). So bleibt der Abstand zum Upstream klein.
+
+**Mögliche Adapter:**
+
+| Quelle | Änderungen | Stabile IDs |
+|---|---|---|
+| OneDrive/SharePoint (Graph) | Delta + Webhook | ja |
+| Google Drive | Changes-API + Push | ja |
+| Dropbox | Cursor + Longpoll | ja |
+| Lokaler Ordner, SMB, NFS | inotify / Polling | nein (Prüfsumme) |
+| WebDAV/Nextcloud, S3 | Polling über ETag | nein (Prüfsumme) |
+
+**Erster Schritt:** Schnittstelle plus zwei Adapter, OneDrive/SharePoint und lokaler Ordner. Der lokale Adapter dient zum Testen und zeigt, dass die Schnittstelle nicht auf Graph zugeschnitten ist.
+
 ## Eingriff in den Fork
 
-- Neue, gekapselte Django-App (z. B. `onedrive_source`): Accounts/OAuth, Delta-Sync als Celery-Task, Webhook-Endpunkt, Fetch, Upload.
+- Gekapselte Django-Apps: ein Kern (z. B. `sources`) und je Quelle ein Adapter (z. B. `sources_onedrive` mit OAuth, Delta-Sync als Celery-Task, Webhook-Endpunkt, Fetch, Upload).
 - Upstream greift an ca. 15 Stellen (Dateien) über `source_path` direkt auf das Original zu (Consumer, Download-View, Bulk-Edit, Sanity-Checker, Export, Workflows …). Diese Zugriffe sollen über **eine** Hilfsfunktion laufen, die bei Graph-Dokumenten eine temporäre Kopie liefert.
 - Funktionen, die das Original verändern (Seiten drehen/löschen, Zusammenführen/Teilen), werden für OneDrive-Dokumente gesperrt oder erzeugen nur neue Dokumente.
 - Automatisches Umbenennen/Verschieben (`FILENAME_FORMAT`, Speicherpfade für bestehende Dokumente) ist abgeschaltet.
