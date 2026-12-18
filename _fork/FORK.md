@@ -21,6 +21,10 @@ paperless-ngx mit allen Kernfunktionen (OCR, Volltextsuche, Tags, Korrespondente
 - Bei Metadatenänderungen (Korrespondent, Titel, Speicherpfad …) wird die Datei automatisch umbenannt bzw. verschoben (`FILENAME_FORMAT`, Speicherpfade).
 - Der Sanity-Checker vergleicht Prüfsummen und meldet fehlende oder veränderte Dateien.
 
+## Architektur
+
+Zielbild, verglichene Optionen und offene Punkte: [ARCHITEKTUR.md](ARCHITEKTUR.md).
+
 ## Nötige Umbauten
 
 - **Consumer nur lesend:** Dateien mit absolutem Pfad in der Nutzerstruktur referenzieren, nicht kopieren/verschieben; Quelle niemals löschen.
