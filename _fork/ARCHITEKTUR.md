@@ -4,7 +4,7 @@ Stand: 2026-12-18, Diskussionsgrundlage (noch nichts gebaut).
 
 ## Rahmen
 
-- Die Dokumente liegen in **mehreren OneDrive-Accounts** (privat und Business), insgesamt ca. **1 TB**. Sie werden dort weiter manuell verwaltet.
+- Die Dokumente liegen in **mehreren OneDrive-Accounts** (privat und Business) und in **SharePoint-Bibliotheken**, insgesamt ca. **1 TB**. Sie werden dort weiter manuell verwaltet.
 - paperless-ngx (dieser Fork) läuft als **Docker auf einem vServer**. Der vServer ist beliebig skalierbar.
 - **Keine lokale Kopie der Originale** auf dem vServer: Der Fork liest die Dokumente direkt online über die **Microsoft Graph API** (Entscheidung Markus, 2026-12-18).
 - Indiziert werden nur **Dokumente**, keine Fotos (Fotografien) und keine Videos.
@@ -38,7 +38,8 @@ OneDrive / SharePoint (Account 1..n)
 ### 1. Anbindung und Accounts
 
 - Eine App-Registrierung in Entra ID für „Konten in beliebigen Organisationen und persönliche Microsoft-Konten“, damit private und Business-Accounts über dieselbe App laufen.
-- Delegierte Berechtigungen `Files.Read` (bzw. `Files.ReadWrite` für Uploads) plus `offline_access`. Pro Account ein Refresh-Token, verschlüsselt in der DB.
+- Delegierte Berechtigungen `Files.Read.All` und `Sites.Read.All` (für SharePoint-Bibliotheken), für Uploads die `ReadWrite`-Varianten, plus `offline_access`.
+- SharePoint-Bibliotheken sind eigene Laufwerke (Drives) und werden wie ein OneDrive behandelt: eigene Delta-Abfrage, eigener Webhook. Welche Bibliotheken indiziert werden, wird pro Account ausgewählt. Pro Account ein Refresh-Token, verschlüsselt in der DB.
 - Business-Tenants: Je nach Richtlinie muss ein Admin der App zustimmen.
 
 ### 2. Änderungen erkennen
@@ -64,7 +65,7 @@ OneDrive / SharePoint (Account 1..n)
 - Ein Upload durchläuft wie upstream die Klassifizierung (Zuordnung, Workflows, KI-Tools).
 - Der **Speicherpfad** bestimmt das Ziel, mit Account als erstem Pfadteil, z. B. `business/Rechnungen/{{ correspondent }}/{{ created_year }}`.
 - Die Datei bleibt in einer lokalen **Outbox**, bis das Dokument freigegeben ist (Posteingangs-Tag entfernt). Dann Upload über Graph mit Konfliktverhalten „umbenennen“ (nie überschreiben); danach wird das Dokument auf die neue Item-ID umgestellt und die Outbox-Datei gelöscht.
-- **Ausnahme zur Grundregel:** paperless legt hier einmalig eine **neue** Datei an. Danach gilt sie als vom Nutzer verwaltet.
+- **Ausnahme zur Grundregel (bestätigt von Markus, 2026-12-18):** paperless legt hier einmalig eine **neue** Datei an, nach Freigabe und im Ordner aus dem Speicherpfad. Danach gilt sie als vom Nutzer verwaltet und wird nie verschoben, umbenannt oder gelöscht.
 
 ## Quellen als Plugins
 
@@ -107,7 +108,5 @@ OneDrive ist die erste, aber nicht die einzige denkbare Quelle (Zustimmung Marku
 
 ## Offene Punkte
 
-- Ist die Ausnahme für Uploads (einmaliges Anlegen neuer Dateien in OneDrive) so in Ordnung?
 - Werden Scans auch als JPG/PNG abgelegt? Dann reicht ein Filter nach Dateityp nicht, und es braucht ausgeschlossene Ordner (z. B. Kamera-Uploads).
 - Business-Accounts: Ist eine App-Zustimmung im Tenant möglich?
-- Sollen auch SharePoint-Bibliotheken (nicht nur persönliche OneDrives) eingebunden werden?
