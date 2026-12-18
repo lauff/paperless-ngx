@@ -40,7 +40,7 @@ OneDrive / SharePoint (Account 1..n)
 - Eine App-Registrierung in Entra ID für „Konten in beliebigen Organisationen und persönliche Microsoft-Konten“, damit private und Business-Accounts über dieselbe App laufen.
 - Delegierte Berechtigungen `Files.Read.All` und `Sites.Read.All` (für SharePoint-Bibliotheken), für Uploads die `ReadWrite`-Varianten, plus `offline_access`.
 - SharePoint-Bibliotheken sind eigene Laufwerke (Drives) und werden wie ein OneDrive behandelt: eigene Delta-Abfrage, eigener Webhook. Welche Bibliotheken indiziert werden, wird pro Account ausgewählt. Pro Account ein Refresh-Token, verschlüsselt in der DB.
-- Business-Tenants: Je nach Richtlinie muss ein Admin der App zustimmen.
+- Business-Tenants: Markus kann die App dort selbst freigeben (Admin-Zustimmung).
 
 ### 2. Änderungen erkennen
 
@@ -108,4 +108,4 @@ OneDrive ist die erste, aber nicht die einzige denkbare Quelle (Zustimmung Marku
 
 ## Offene Punkte
 
-- Business-Accounts: Ist eine App-Zustimmung im Tenant möglich?
+- Keine. Nächster Schritt: Umsetzungsplan für Kern, Schnittstelle und die ersten zwei Adapter.
