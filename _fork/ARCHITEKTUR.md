@@ -47,7 +47,7 @@ OneDrive / SharePoint (Account 1..n)
 - Pro Laufwerk eine **Delta-Abfrage**: Erstlauf liefert alles, danach nur Änderungen (neu, geändert, verschoben, umbenannt, gelöscht).
 - Dokumente werden über **Drive-ID + Item-ID** identifiziert. Die ID bleibt beim Verschieben und Umbenennen gleich, es ist also kein Abgleich per Prüfsumme nötig. Inhaltsänderungen erkennt man am `cTag`.
 - **Webhooks** (Change Notifications) stoßen die Delta-Abfrage sofort an. Abos laufen nach höchstens ca. 30 Tagen ab und müssen erneuert werden ([Graph-Doku](https://learn.microsoft.com/graph/api/resources/subscription)); Polling alle paar Minuten als Fallback.
-- Filter (Dateiendung, ausgeschlossene Ordner) wird vor dem Download angewendet.
+- Filter vor dem Download: Fotos und Videos werden über **ausgeschlossene Pfade** ausgenommen. Scans gibt es auch als JPG/PNG, deshalb werden Bilder in eingeschlossenen Ordnern normal indiziert. Liegt dort doch einmal ein Foto, wird es ignoriert; optional erkennt eine Heuristik solche Fotos automatisch (Kamera-EXIF-Daten, kein erkennbarer Text nach OCR) und überspringt sie.
 
 ### 3. Indizieren
 
@@ -108,5 +108,4 @@ OneDrive ist die erste, aber nicht die einzige denkbare Quelle (Zustimmung Marku
 
 ## Offene Punkte
 
-- Werden Scans auch als JPG/PNG abgelegt? Dann reicht ein Filter nach Dateityp nicht, und es braucht ausgeschlossene Ordner (z. B. Kamera-Uploads).
 - Business-Accounts: Ist eine App-Zustimmung im Tenant möglich?
