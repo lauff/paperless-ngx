@@ -45,9 +45,9 @@ OneDrive / SharePoint (account 1..n)
 ### 2. Detecting changes
 
 - One **delta query** per drive: the first run returns everything, later runs only changes (created, modified, moved, renamed, deleted).
-- Documents are identified by **drive ID + item ID**. The ID stays the same on move and rename, so no checksum matching is needed. Content changes are detected via `cTag`.
+- Files (locations) are identified by **drive ID + item ID**. The ID stays the same on move and rename, so no checksum matching is needed for that. Content changes are detected via `cTag`. Content hashes are used to group duplicates (see [Duplicates](#duplicates-same-content-in-several-places)) and as identity fallback for sources without stable IDs.
 - **Webhooks** (change notifications) trigger the delta query immediately. Subscriptions expire after at most ~30 days and must be renewed ([Graph docs](https://learn.microsoft.com/graph/api/resources/subscription)); polling every few minutes as fallback.
-- Filter before download: photos and videos are excluded via **excluded paths**. Scans also exist as JPG/PNG, so images in included folders are indexed normally. If a photo does end up there, it can be ignored; optionally a heuristic detects such photos automatically (camera EXIF data, no recognizable text after OCR) and skips them.
+- Filter before download, using the source's include/exclude rules (see [Path rules](#path-rules-include-and-exclude), issue #64): photos and videos are excluded via **excluded paths**. Scans also exist as JPG/PNG, so images in included folders are indexed normally. If a photo does end up there, it can be ignored; optionally a heuristic detects such photos automatically (camera EXIF data, no recognizable text after OCR) and skips them.
 
 ### 3. Indexing
 
@@ -94,9 +94,67 @@ OneDrive is the first but not the only conceivable source (agreed by the owner, 
 
 **First step:** the interface plus two adapters, OneDrive/SharePoint and local folder. The local adapter is used for testing and shows that the interface is not tailored to Graph.
 
+## Path rules (include and exclude)
+
+When a file source is added (a OneDrive, a SharePoint library, a local folder …), the user specifies which paths are **included** and which are **excluded**. Rules can be edited later; changes apply retroactively.
+
+**Rule format:** one glob expression per rule, gitignore-like:
+
+- Paths, folders, file patterns and extensions in one syntax: `Finance/**`, `**/Camera Roll/**`, `*.pdf`, `Scans/*.{jpg,png}`, `**/~$*`.
+- `*` matches within one path segment, `**` across segments, `?` one character, `{a,b}` alternatives, `[abc]` character classes.
+- A trailing `/` matches folders only (`Archive/` excludes the folder and everything below it).
+- Matching is case-insensitive by default (OneDrive and SharePoint are case-insensitive); configurable per source.
+
+**Relative and absolute expressions:**
+
+| Form | Example | Meaning |
+|---|---|---|
+| Absolute (leading `/`) | `/Documents/Finance/**` | Anchored at the **root of the source** (the drive, library or selected root folder). |
+| Absolute, native path | `/mnt/onedrive-export/Documents/**` (local), `https://contoso.sharepoint.com/sites/HR/Shared Documents/Policies/**` (SharePoint URL) | Accepted when it lies inside the source; normalized to the source-root form on save. Paths outside the source are rejected. |
+| Relative (no leading `/`) | `Scans/**`, `*.pdf`, `Camera Roll/` | Matches at **any depth** below the source root. |
+
+**Evaluation:**
+
+1. A file is a candidate if it matches at least one include rule. If a source has no include rules, everything is included.
+2. A candidate is dropped if it matches any exclude rule. **Exclude always wins**, independent of order.
+3. Then the file type filter (MIME types supported by the parsers) and the list of individually ignored files apply.
+4. Rules are evaluated **before** download, on the path and name from the source's metadata.
+
+**Defaults:** new sources get a suggested rule set that the user can change: include document types (`*.pdf`, `*.{jpg,jpeg,png,tif,tiff}`, office formats), exclude typical photo and video locations (`Camera Roll/`, `Pictures/`, `Bilder/`, `Videos/`, `**/*.{mp4,mov,heic,raw}`) and temp/system files (`**/~$*`, `**/.*`).
+
+**Preview:** while adding or editing a source, a dry run shows how many files (and example paths) would be included and excluded, and a test field answers "would this path be indexed?".
+
+## Duplicates (same content in several places)
+
+Decision (owner, 2026-12-20): files with identical content are recognized as duplicates and always share the same attributes. Technically: **one paperless document with several locations**.
+
+**Model:** a document has 1..n `DocumentLocation` rows (drive, external ID, path, ETag/cTag, hashes, status). Tags, correspondent, document type, custom fields, notes, permissions etc. live on the document, so all locations are automatically in sync. OCR, archive and thumbnail exist once.
+
+**Grouping key:** content hash plus size. Each location stores SHA-256 (computed when the file is downloaded or read locally) and, where available, the source's own hash (Graph `quickXorHash`; computed locally for local sources so local and OneDrive copies match too). A new file whose hash matches an existing document is attached as an additional location **without downloading or OCR** when the source supplies a hash.
+
+**Move/rename detection stays unambiguous:**
+
+- Sources with stable IDs (OneDrive/SharePoint): per location by drive ID + item ID; the hash is not involved.
+- Sources without stable IDs (local folder): inode+device first, then hash. If several identical files move at once, the assignment between them can be ambiguous, but it does not matter: all candidates belong to the same document, only the paths of its locations are updated.
+
+**Events per location:**
+
+| Event | Effect |
+|---|---|
+| Created, hash already known | Add location to the existing document. |
+| Created, new hash | New document (normal consume). |
+| Moved/renamed | Update the location's path. |
+| Content of one location modified | The location leaves the group: if its new hash matches another document it joins that one, otherwise a new document is created that starts with a copy of the old document's metadata. The remaining locations stay untouched. |
+| Deleted / newly excluded by path rules | Remove the location. The document goes to the trash only when its last location is gone. |
+
+**REST API:** unchanged. The document list shows each content once; `/download/` streams from the preferred present location (configurable source priority, falls back to the next location if one is unreachable). The list of locations is available via the additional `/api/sources/documents/{id}/` endpoint and in the document detail view.
+
+**Uploads:** an upload whose content already exists keeps upstream's duplicate handling (rejected with a reference to the existing document); it is not written to the source a second time.
+
 ## Changes in the fork
 
 - Encapsulated Django apps: a core (e.g. `sources`) and one adapter per source (e.g. `sources_onedrive` with OAuth, delta sync as a Celery task, webhook endpoint, fetch, upload).
+- Upstream rejects duplicate checksums in the consumer (`pre_check_duplicate`); for source files this check is replaced by attaching a location to the existing document.
 - Upstream accesses the original directly via `source_path` in about 15 places (files) (consumer, download view, bulk edit, sanity checker, export, workflows …). These accesses should go through **one** helper that returns a temporary copy for Graph documents.
 - Features that modify the original (rotate/delete pages, merge/split) are blocked for OneDrive documents or only create new documents.
 - Automatic renaming/moving (`FILENAME_FORMAT`, storage paths for existing documents) is disabled.
