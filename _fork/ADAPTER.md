@@ -81,3 +81,21 @@ class TestMyAdapterContract(AdapterContract):
 The suite covers: full first listing, incremental changes (create, modify, move, rename, delete), invalid cursors, paging, normalized paths, unicode names, identical bytes from `open_stream`/`fetch`, temp file cleanup (also on exceptions), `exists`, `ItemNotFound`, no changes to the storage by any read operation, no destructive methods, and `upload` never overwriting.
 
 The in-memory reference implementation is `sources.testing.dummy.DummyAdapter`; its harness is in `src/sources/tests/test_dummy_contract.py`.
+
+## Available adapters
+
+### Local folder (`local`, `src/sources_local/`)
+
+Indexes a local folder or mount, read-only. `SourceDrive.external_id` is the absolute mount path, `root_path` an optional subfolder.
+
+- Lists the folder with `os.scandir`, never follows symbolic links (the scan cannot leave the folder), and yields the **real path** from `fetch()` (no copy).
+- Keeps a snapshot of all files (ID, inode, size, mtime, SHA-256, QuickXorHash) below `<DATA_DIR>/sources/local/`, outside the folder; the cursor is the snapshot token. Unchanged files are not re-hashed.
+- Stable IDs survive renames and moves (same inode), editor "safe saves" (same path, new inode) and copy-and-delete moves (same content). See the module docstring of `src/sources_local/adapter.py` for the matching order.
+- Computes QuickXorHash (`src/sources/hashing.py`) so local copies group with OneDrive copies of the same content.
+- Native absolute paths in path rules (`/mnt/docs/Scans/**`) are translated to source paths.
+- Reports a warning if the folder is writable. Mount it read-only, e.g. in `docker-compose.yml`:
+
+  ```yaml
+  volumes:
+    - /srv/documents:/mnt/documents:ro
+  ```

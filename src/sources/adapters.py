@@ -213,6 +213,13 @@ class SourceAdapter(abc.ABC):
         """
         raise UploadNotSupported(self.type_key)
 
+    # --- health -----------------------------------------------------------
+
+    def warnings(self) -> list[str]:
+        """Non-fatal problems to show in the sync status (e.g. a writable
+        mount). The sync stores them in ``SyncState.warnings``."""
+        return []
+
     # --- path rules support ----------------------------------------------
 
     def native_to_source_path(self, native: str) -> str | None:

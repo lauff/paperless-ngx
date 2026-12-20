@@ -67,7 +67,7 @@ class OriginalUnavailable(SourceError):
             or "no present location"
         )
         super().__init__(
-            f"Original of document {document.pk} is unavailable ({details})"
+            f"Original of document {document.pk} is unavailable ({details})",
         )
 
 
@@ -104,7 +104,9 @@ def original_file(document: Document) -> Iterator[Path]:
                 path = stack.enter_context(_fetch_location(location))
             except FALLBACK_ERRORS as exc:
                 logger.warning(
-                    "Cannot read %s, trying next location: %s", location, exc
+                    "Cannot read %s, trying next location: %s",
+                    location,
+                    exc,
                 )
                 errors.append((str(location), exc))
                 continue
