@@ -112,3 +112,17 @@ Indexes a local folder or mount, read-only. `SourceDrive.external_id` is the abs
   volumes:
     - /srv/documents:/mnt/documents:ro
   ```
+
+### OneDrive and SharePoint (`onedrive`, `src/sources_onedrive/`)
+
+Personal OneDrive, OneDrive for Business and SharePoint document libraries through Microsoft Graph. Setup of the Entra app and all settings: [GRAPH.md](GRAPH.md). `SourceDrive.external_id` is the Graph drive ID, `root_path` an optional folder inside the drive, `web_url` the drive's web URL.
+
+- **Accounts** are connected through the browser (`capabilities.interactive_auth`): authorization code flow with PKCE (`oauth.py`), refresh token encrypted in `SourceAccount.credentials`, rotated tokens stored immediately, `AuthExpired` when a grant is revoked. `list_available_drives` lists the own OneDrive, other drives and the libraries of followed SharePoint sites; with `search` it searches sites or resolves a pasted SharePoint URL (`discovery.py`).
+- **Changes** come from the delta query (`/drives/{id}/root/delta`). Delta responses have no paths and report a moved folder without its children, so the adapter mirrors the folder tree (IDs, names, parents, hashes) in `<DATA_DIR>/sources/onedrive/<key>.sqlite3` (`store.py`). Moving or renaming a folder yields one `MOVED` event per contained file, with no download. A root folder is applied as a filter on the whole drive (folder-scoped delta only exists for personal drives); moves across its boundary become `CREATED`/`DELETED`.
+- **Cursor** = JSON with the delta/next link, the drive ID and the tree's epoch and generation. HTTP 410, an unknown cursor, a lost state file, or a cursor the core did not persist after a crash (generation mismatch) all lead to a full listing with `reset=True`; the core matches the stable item IDs, so no duplicates are created.
+- **Content** is streamed from the pre-authenticated download URL (`streams.py`) without the access token, in the chunks the server sends. Network drops are resumed with `Range` (up to 3 times), an expired download URL is renewed once, and a full download is checked against size and `quickXorHash` (`SourceUnavailable` on mismatch). `open_range(item, start, end)` serves HTTP range requests.
+- **Hashes**: `source_hash` = `quickXorHash` (same algorithm as the local adapter, so copies group across sources), `sha256` on business drives, `sha1` of personal drives in `extra`.
+- **Throttling**: the Graph client (`client.py`) retries 429/5xx with `Retry-After`/backoff and raises `Throttled` when the budget is used up.
+- **Upload** (`uploads.py`, only with `PAPERLESS_SOURCES_ONEDRIVE_UPLOAD=true`): always conflict behavior `rename`, never `replace`; small files with one `PUT`, larger ones through an upload session in 320 KiB multiples. A failed chunk continues at the session's `nextExpectedRanges`; a session that cannot be completed is cancelled, so no partial file stays behind. Missing folders are created by Graph; nothing existing is touched.
+- **Path rules** accept pasted web URLs of the library (file/folder URLs and `AllItems.aspx?id=` views); personal OneDrive URLs are not path based and are ignored.
+- `list_paths` (rule preview) walks a fresh delta listing in memory without touching the stored tree. `web_url(item)` returns the item's `webUrl` (from the item, the tree, or built from the library URL).

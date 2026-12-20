@@ -54,12 +54,19 @@ class OAuthError(ValueError):
     """
 
 
-class AdminConsentGranted(Exception):
-    """The callback was an admin consent response; no account was signed in."""
+class AdminConsentGranted(OAuthError):
+    """The callback was an admin consent response; no account was signed in.
+
+    A ``ValueError`` like :class:`OAuthError`, so generic connect views show
+    the message instead of creating an account.
+    """
 
     def __init__(self, tenant: str) -> None:
         self.tenant = tenant
-        super().__init__(f"Admin consent granted for tenant {tenant}")
+        super().__init__(
+            f"Admin consent granted for organization {tenant}. "
+            "Accounts of this organization can be connected now.",
+        )
 
 
 @dataclass(frozen=True, slots=True)
