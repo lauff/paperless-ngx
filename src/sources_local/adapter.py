@@ -71,9 +71,15 @@ class LocalFolderAdapter(SourceAdapter):
     def __init__(self, drive: Any) -> None:
         super().__init__(drive)
         self.mount = Path(drive.external_id)
-        root_path = getattr(drive, "root_path", "/") or "/"
-        self.root = self.mount / normalize_path(root_path).lstrip("/")
+        self.root = self.protected_root(drive)
         self.store = SnapshotStore(conf.state_dir(), str(self.root))
+
+    @classmethod
+    def protected_root(cls, drive: Any) -> Path:
+        """Folder of ``drive`` on this machine, which paperless never writes to
+        (see ``sources.protection``)."""
+        root_path = getattr(drive, "root_path", "/") or "/"
+        return Path(drive.external_id) / normalize_path(root_path).lstrip("/")
 
     # ------------------------------------------------------------------
     # helpers

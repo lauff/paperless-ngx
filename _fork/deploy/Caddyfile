@@ -1,0 +1,9 @@
+# HTTPS reverse proxy for paperless (certificate from Let's Encrypt).
+# Needed for the Microsoft sign-in redirect and for OneDrive webhooks.
+{$PAPERLESS_HOST} {
+	encode zstd gzip
+	request_body {
+		max_size 200MB
+	}
+	reverse_proxy webserver:8000
+}
