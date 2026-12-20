@@ -23,7 +23,7 @@ Use paperless-ngx with all its core features (OCR, full-text search, tags, corre
 
 ## Architecture
 
-Target design, compared options and open points: [ARCHITECTURE.md](ARCHITECTURE.md).
+Target design, compared options and open points: [ARCHITECTURE.md](ARCHITECTURE.md). Running the fork on a server with Docker: [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Required changes
 
