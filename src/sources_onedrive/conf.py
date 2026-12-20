@@ -65,3 +65,8 @@ def scopes() -> list[str]:
     """Delegated permissions requested at sign-in."""
     data = WRITE_SCOPES if upload_enabled() else READ_SCOPES
     return [*data, *BASE_SCOPES]
+
+
+def webhook_url() -> str:
+    """Public https URL of the webhook endpoint; empty = polling only."""
+    return str(_get("WEBHOOK_URL", ""))

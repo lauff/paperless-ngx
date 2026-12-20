@@ -53,9 +53,20 @@ Afterwards every user of that tenant can connect their account without a consent
 | `PAPERLESS_SOURCES_ONEDRIVE_MAX_RETRIES`     | `5`      | Attempts per Graph request on 429/5xx/network errors                                                   |
 | `PAPERLESS_SOURCES_ONEDRIVE_MAX_RETRY_WAIT`  | `120`    | Longest `Retry-After` (seconds) a worker waits; longer waits end the sync run and it is retried later  |
 | `PAPERLESS_SOURCES_ONEDRIVE_MAX_CONCURRENCY` | `4`      | Parallel Graph calls per account and worker process                                                    |
+| `PAPERLESS_SOURCES_ONEDRIVE_WEBHOOK_URL`     | –        | Public `https` URL of `/api/sources/onedrive/webhook/`; empty = polling only (step 6)                  |
 | `PAPERLESS_SOURCES_ONEDRIVE_TIMEOUT`         | `60`     | HTTP timeout in seconds                                                                                |
 
 Refresh tokens are stored encrypted in `SourceAccount` (key `PAPERLESS_SOURCES_SECRET_KEY`, fallback `PAPERLESS_SECRET_KEY`). Losing or changing that key means every account has to sign in again.
+
+## 6. Webhooks (optional)
+
+Without webhooks, paperless finds changes by polling every few minutes (`PAPERLESS_SOURCES_SYNC_CRON`). With webhooks, Graph notifies paperless right after a change and the drive is synced within seconds; polling stays active as a fallback.
+
+1. paperless must be reachable from the internet via `https` (valid certificate) at `/api/sources/onedrive/webhook/`. The endpoint needs no login; notifications are verified with a per-drive `clientState` derived from `PAPERLESS_SOURCES_SECRET_KEY`.
+2. Set `PAPERLESS_SOURCES_ONEDRIVE_WEBHOOK_URL=https://<your-paperless-host>/api/sources/onedrive/webhook/`.
+3. An hourly task creates one subscription per active drive, renews it three days before it expires (Graph allows ~29 days) and recreates it if Graph dropped it. Subscriptions of inactive drives or accounts that need to sign in again are cancelled. Cancelling a subscription only stops notifications; it never touches files.
+
+A notification only queues the sync of the drive (debounced to one sync per 5 seconds); nothing is processed in the request itself.
 
 ## Personal vs. work accounts
 

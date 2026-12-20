@@ -1,5 +1,6 @@
 """URLs of the sources app, mounted under ``/api/sources/``."""
 
+from django.urls import include
 from django.urls import path
 from rest_framework.routers import SimpleRouter
 
@@ -29,5 +30,6 @@ urlpatterns = [
         DocumentSourcesView.as_view(),
         name="document",
     ),
+    path("onedrive/", include("sources_onedrive.urls")),
     *router.urls,
 ]

@@ -185,6 +185,16 @@ class TreeStore:
             (key, value),
         )
 
+    def get_meta(self, key: str) -> str | None:
+        """Adapter metadata that is not part of the tree (e.g. webhooks)."""
+        return self._meta(f"x:{key}")
+
+    def set_meta(self, key: str, value: str | None) -> None:
+        if value is None:
+            self.db.execute("DELETE FROM meta WHERE key=?", (f"x:{key}",))
+        else:
+            self._set_meta(f"x:{key}", value)
+
     @property
     def generation(self) -> int:
         return int(self._meta("generation") or 0)
@@ -209,7 +219,8 @@ class TreeStore:
             self.db.execute("ROLLBACK")
 
     def clear(self, epoch: str) -> None:
-        """Forget everything (start of a full listing). Inside a transaction."""
+        """Forget the tree (start of a full listing). Inside a transaction.
+        Metadata set with :meth:`set_meta` is kept."""
         self.db.execute("DELETE FROM items")
         self._set_meta("epoch", epoch)
         self._set_meta("generation", "0")

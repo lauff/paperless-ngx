@@ -464,6 +464,8 @@ class GraphMock:
         self.requests: list[httpx.Request] = []
         self._injections: list[Injection] = []
         self._sessions: dict[str, UploadSession] = {}
+        #: Change notification subscriptions by ID (``/subscriptions``).
+        self.subscriptions: dict[str, dict[str, Any]] = {}
         #: ``hook(request, response) -> response`` applied to every response,
         #: e.g. to truncate downloads or break connections in tests.
         self.hooks: list[Callable[[httpx.Request, httpx.Response], httpx.Response]] = []
@@ -757,6 +759,10 @@ class GraphMock:
                     ],
                 },
             )
+        if path == "/subscriptions" and method == "POST":
+            return self._create_subscription(request)
+        if m := re.fullmatch(r"/subscriptions/([^/]+)", path):
+            return self._subscription(request, m.group(1))
         if path == "/me/followedSites" and method == "GET":
             if account.drive.drive_type == "personal":
                 return _error(400, "invalidRequest", "not supported for MSA")
@@ -806,6 +812,37 @@ class GraphMock:
         if drive is None:
             return _error(404, "itemNotFound", "drive not found")
         return self._drive_route(request, drive, m.group("rest"), query)
+
+    def _create_subscription(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content or b"{}")
+        missing = [
+            k
+            for k in ("changeType", "notificationUrl", "resource", "expirationDateTime")
+            if not body.get(k)
+        ]
+        if missing:
+            return _error(400, "InvalidRequest", f"missing {missing}")
+        if not body["notificationUrl"].startswith("https://"):
+            return _error(400, "InvalidRequest", "notificationUrl must be https")
+        sub_id = str(uuid.uuid4())
+        self.subscriptions[sub_id] = {**body, "id": sub_id}
+        return httpx.Response(201, json=self.subscriptions[sub_id])
+
+    def _subscription(self, request: httpx.Request, sub_id: str) -> httpx.Response:
+        sub = self.subscriptions.get(sub_id)
+        if sub is None:
+            return _error(404, "ResourceNotFound", "subscription not found")
+        if request.method == "PATCH":
+            body = json.loads(request.content or b"{}")
+            sub["expirationDateTime"] = body.get(
+                "expirationDateTime",
+                sub["expirationDateTime"],
+            )
+            return httpx.Response(200, json=sub)
+        if request.method == "DELETE":
+            del self.subscriptions[sub_id]
+            return httpx.Response(204)
+        return httpx.Response(200, json=sub)
 
     def _resolve(self, drive: FakeGraphDrive, rest: str) -> tuple[FakeItem | None, str]:
         """Resolve ``/root``, ``/root:/a/b:``, ``/items/{id}``, ``/items/{id}:/a:``.
