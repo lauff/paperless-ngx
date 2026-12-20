@@ -129,5 +129,17 @@
   "sources.locations.pending": "Upload ausstehend",
   "sources.delete.note": "Die Originaldatei bleibt in ihrer Quelle unverändert; betroffen ist nur das Dokument in Paperless.",
   "sources.actions.blocked": "Nicht verfügbar: Das Original liegt in einer Quelle und wird von Paperless nie verändert.",
-  "sources.bulk.blocked": "Nicht verfügbar: Die Auswahl enthält Dokumente aus einer Quelle. Paperless verändert deren Originale nie."
+  "sources.bulk.blocked": "Nicht verfügbar: Die Auswahl enthält Dokumente aus einer Quelle. Paperless verändert deren Originale nie.",
+  "sources.upload.title": "Upload in eine Quelle",
+  "sources.upload.waiting": "wartet auf Freigabe",
+  "sources.upload.queued": "eingeplant",
+  "sources.upload.uploading": "wird hochgeladen",
+  "sources.upload.failed": "nicht möglich",
+  "sources.upload.target": "Ziel:",
+  "sources.upload.hintInbox": "Die Datei wird einmalig in die Quelle geschrieben, sobald kein Posteingangs-Tag mehr gesetzt ist. Das Ziel bestimmt der Speicherpfad; danach ändert Paperless die Datei nie mehr.",
+  "sources.upload.hintManual": "Die Datei wird nach der Freigabe einmalig in die Quelle geschrieben. Das Ziel bestimmt der Speicherpfad; danach ändert Paperless die Datei nie mehr.",
+  "sources.upload.retry": "Erneut versuchen",
+  "sources.upload.approve": "Jetzt hochladen",
+  "sources.upload.approved": "Der Upload in die Quelle wurde gestartet.",
+  "sources.upload.approveFailed": "Der Upload konnte nicht gestartet werden."
 }
