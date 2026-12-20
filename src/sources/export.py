@@ -67,13 +67,21 @@ REAUTH_MESSAGE: Final[str] = gettext_noop(
 #: Apps whose models must be covered by :data:`EXPORTED_MODELS` or
 #: :data:`NOT_EXPORTED_MODELS`. A test fails for a new model in one of these
 #: apps until it is added to either list.
-SOURCE_APPS: Final[tuple[str, ...]] = ("sources", "sources_local", "sources_onedrive")
+SOURCE_APPS: Final[tuple[str, ...]] = (
+    "sources",
+    "sources_local",
+    "sources_onedrive",
+    "sources_windows_agent",
+)
 
 #: Models that are not exported, with the reason.
 NOT_EXPORTED_MODELS: Final[dict[str, str]] = {
     "sources.outboxitem": (
         "transient upload queue; done items are only a record, pending uploads "
         "keep their stored original, which the upstream exporter exports"
+    ),
+    "sources_windows_agent.pairingcode": (
+        "single use and valid for minutes; a new code is created when pairing"
     ),
     "sources.pendingitem": (
         "transient work queue; rebuilt by the next sync, which re-queues every "
@@ -95,6 +103,16 @@ def manifest_querysets() -> dict[str, QuerySet[Any]]:
         "source_path_rules": PathRule.objects.order_by("pk"),
         "source_ignored_items": IgnoredItem.objects.order_by("pk"),
         "document_locations": DocumentLocation.global_objects.order_by("pk"),
+        # Windows agent: PCs (without their tokens) and their shared folders,
+        # so a PC paired again after the import gets its sources back.
+        "windows_agent_devices": apps.get_model(
+            "sources_windows_agent",
+            "AgentDevice",
+        ).objects.order_by("pk"),
+        "windows_agent_shares": apps.get_model(
+            "sources_windows_agent",
+            "AgentShare",
+        ).objects.order_by("pk"),
     }
 
 
@@ -107,6 +125,8 @@ EXPORTED_MODELS: Final[frozenset[str]] = frozenset(
         "sources.pathrule",
         "sources.ignoreditem",
         "sources.documentlocation",
+        "sources_windows_agent.agentdevice",
+        "sources_windows_agent.agentshare",
     },
 )
 
@@ -126,6 +146,8 @@ def prepare_record(record: dict[str, Any]) -> None:
 
     * Accounts lose their credentials; those that had some must sign in again.
     * Sync states lose their cursor, so the next sync is a full listing.
+    * Windows agent PCs lose their device tokens and connection state; they
+      must be paired again (same device ID: the PC keeps its sources).
     """
     model = record.get("model")
     fields = record.get("fields", {})
@@ -136,6 +158,13 @@ def prepare_record(record: dict[str, Any]) -> None:
         fields["encrypted_credentials"] = ""
     elif model == "sources.syncstate":
         fields["cursor"] = None
+    elif model == "sources_windows_agent.agentdevice":
+        fields["token_hash"] = ""
+        fields["previous_token_hash"] = ""
+        fields["previous_token_valid_until"] = None
+        fields["online"] = False
+        fields["paused"] = False
+        fields["connected_since"] = None
 
 
 # --------------------------------------------------------------------------
