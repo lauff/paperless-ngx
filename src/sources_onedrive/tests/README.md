@@ -11,6 +11,11 @@ The OneDrive/SharePoint adapter is tested entirely without a Microsoft account. 
 | `graph_business_account` | A work account with OneDrive for Business plus SharePoint site "HR" with libraries "Documents" and "Policies". |
 | `graph_client`           | `httpx.Client` authenticated as `graph_account` (follows redirects), routed to the fake.                       |
 | `graph_httpx`            | Routes **all** httpx traffic through the fake via pytest-httpx, for code that creates its own clients.         |
+| `ms_account`             | Stored credentials (refresh token) of `graph_account` as a `MemoryAccount` (no DB).                            |
+| `ms_business_account`    | The same for `graph_business_account`.                                                                         |
+| `sleeps`                 | List to pass as `GraphClient(sleep=sleeps.append)`: collects retry waits instead of sleeping.                  |
+
+An autouse fixture sets `PAPERLESS_SOURCES_ONEDRIVE_*` to match the fake's app registration, isolates `DATA_DIR`/`SOURCES_TMP_DIR` per test and lowers the retry budget.
 
 Code under test can also get a transport directly: `httpx.Client(transport=graph.transport())`.
 
