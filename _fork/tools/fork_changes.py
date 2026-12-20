@@ -5,13 +5,17 @@ Every change to an upstream file is marked with ``FORK(sources)`` and listed
 in the table in ``_fork/UPSTREAM.md``. This script keeps both in sync:
 
     python _fork/tools/fork_changes.py list
-    python _fork/tools/fork_changes.py check [--upstream upstream/dev]
+    python _fork/tools/fork_changes.py check [--upstream upstream/main ...]
 
 ``check`` fails if
 
 * the number of markers per file differs from the documented table, or
 * (with ``--upstream``) a file outside the fork-owned paths differs from the
-  merge base with upstream but is missing from the table.
+  upstream state the fork is based on but is missing from the table.
+
+``--upstream`` may be given several times (e.g. ``upstream/main`` and
+``upstream/dev``). The base is the newest merge base of ``HEAD`` with any of
+them, i.e. the latest upstream commit already merged into the fork.
 
 Only the standard library is used, so it runs before ``uv sync`` in CI.
 """
@@ -88,13 +92,39 @@ def parse_table(text: str) -> dict[str, int]:
     return table
 
 
-def changed_upstream_files(repo: Path, upstream: str) -> list[str]:
-    base = git(repo, "merge-base", upstream, "HEAD").strip()
+def is_ancestor(repo: Path, ancestor: str, descendant: str) -> bool:
+    result = subprocess.run(
+        ["git", "merge-base", "--is-ancestor", ancestor, descendant],
+        cwd=repo,
+        capture_output=True,
+        check=False,
+    )
+    return result.returncode == 0
+
+
+def upstream_base(repo: Path, upstream: str | list[str]) -> str:
+    """Newest merge base of HEAD with the given upstream ref(s).
+
+    With several refs the merge bases usually lie on one line (a release on
+    ``main`` is a merge of ``dev``); the descendant wins. If they diverged,
+    the first ref's merge base is used.
+    """
+    refs = [upstream] if isinstance(upstream, str) else list(upstream)
+    bases = [git(repo, "merge-base", ref, "HEAD").strip() for ref in refs]
+    best = bases[0]
+    for candidate in bases[1:]:
+        if candidate != best and is_ancestor(repo, best, candidate):
+            best = candidate
+    return best
+
+
+def changed_upstream_files(repo: Path, upstream: str | list[str]) -> list[str]:
+    base = upstream_base(repo, upstream)
     out = git(repo, "diff", "--name-only", base, "HEAD")
     return sorted(p for p in out.splitlines() if p and not is_fork_owned(p))
 
 
-def check(repo: Path, upstream: str | None = None) -> list[str]:
+def check(repo: Path, upstream: str | list[str] | None = None) -> list[str]:
     """Return a list of problems (empty = consistent)."""
     problems: list[str] = []
     table = parse_table((repo / DOC).read_text(encoding="utf-8"))
@@ -109,10 +139,11 @@ def check(repo: Path, upstream: str | None = None) -> list[str]:
                 f"{path}: {DOC} lists {documented} marker(s), found {actual}",
             )
     if upstream:
+        label = upstream if isinstance(upstream, str) else ", ".join(upstream)
         for path in changed_upstream_files(repo, upstream):
             if path not in table:
                 problems.append(
-                    f"{path}: differs from {upstream} but is not listed in {DOC}",
+                    f"{path}: differs from {label} but is not listed in {DOC}",
                 )
     return problems
 
@@ -128,7 +159,8 @@ def main(argv: list[str] | None = None) -> int:
     check_p = sub.add_parser("check", help="check markers against _fork/UPSTREAM.md")
     check_p.add_argument(
         "--upstream",
-        help="also compare against this upstream ref, e.g. upstream/dev",
+        action="append",
+        help="also compare against upstream; repeatable, e.g. upstream/main",
     )
     args = parser.parse_args(argv)
     repo = args.repo.resolve()

@@ -30,9 +30,11 @@ jobs:
       - name: Fetch upstream
         run: |
           git remote add upstream https://github.com/paperless-ngx/paperless-ngx.git
-          git fetch --quiet upstream dev
+          git fetch --quiet upstream main dev
       - name: Check FORK(sources) markers against _fork/UPSTREAM.md
-        run: python3 _fork/tools/fork_changes.py check --upstream upstream/dev
+        # upstream/main is the latest release; upstream/dev is only used to
+        # find the newest upstream commit already merged into the fork.
+        run: python3 _fork/tools/fork_changes.py check --upstream upstream/main --upstream upstream/dev
   sources-tests:
     name: Sources tests
     runs-on: ubuntu-26.04
