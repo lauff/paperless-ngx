@@ -28,6 +28,8 @@ logger = logging.getLogger("paperless.sources.windows_agent")
 
 #: Channel layer message type a consumer handles to close its connection.
 CLOSE_MESSAGE = "agent.close"
+#: Ask the consumer to send the current share states (``shares_state``).
+STATES_MESSAGE = "agent.states"
 
 
 def _key(device_pk: int) -> str:
@@ -121,3 +123,21 @@ def disconnect(device_pk: int, *, revoked: bool = False) -> None:
         send_close(channel, CLOSE_UNAUTHORIZED if revoked else 1000, revoked=revoked)
     except Exception:  # pragma: no cover - best effort, the token is gone anyway
         logger.exception("Could not close the connection of agent %s", device_pk)
+
+
+def push_states(device_pk: int) -> None:
+    """Send the device the current share states and hints, if it is online.
+
+    Called after an admin enabled or disabled a share, so the agent serves
+    (or stops serving) it without reconnecting.
+    """
+    channel = channel_for(device_pk)
+    if channel is None:
+        return
+    layer = get_channel_layer()
+    if layer is None:  # pragma: no cover - channels always configured
+        return
+    try:
+        async_to_sync(layer.send)(channel, {"type": STATES_MESSAGE})
+    except Exception:  # pragma: no cover - best effort, sent again on reconnect
+        logger.exception("Could not send share states to agent %s", device_pk)

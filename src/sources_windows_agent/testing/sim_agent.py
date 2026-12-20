@@ -183,6 +183,9 @@ class SimShare:
     truncated_before: int = 0
     journal: list[tuple[int, dict[str, Any]]] = field(default_factory=list)
     index: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: inode -> generation; bumped when a file is deleted, so a new file that
+    #: reuses the inode gets a new ID (like the sequence number in NTFS IDs).
+    generations: dict[int, int] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.root = Path(self.root)
@@ -236,7 +239,7 @@ class SimShare:
         digest = hasher.hexdigest()
         modified = datetime.datetime.fromtimestamp(st.st_mtime, tz=datetime.UTC)
         return {
-            "file_id": f"{st.st_dev:08x}:{st.st_ino:032x}" if self.stable_ids else None,
+            "file_id": self._file_id(st) if self.stable_ids else None,
             "path": rel,
             "size": st.st_size,
             "modified": modified.isoformat().replace("+00:00", "Z"),
@@ -247,6 +250,11 @@ class SimShare:
             "_stamp": stamp,
             "_ino": st.st_ino,
         }
+
+    def _file_id(self, st: os.stat_result) -> str:
+        file_id = f"{st.st_dev:08x}:{st.st_ino:032x}"
+        generation = self.generations.get(st.st_ino, 0)
+        return f"{file_id}:{generation}" if generation else file_id
 
     def scan(self) -> dict[str, dict[str, Any]]:
         found: dict[str, dict[str, Any]] = {}
@@ -283,6 +291,9 @@ class SimShare:
                 changes.append({"kind": "created", "item": item})
         for path, item in before.items():
             if path not in current and path not in moved_from:
+                self.generations[item["_ino"]] = (
+                    self.generations.get(item["_ino"], 0) + 1
+                )
                 changes.append(
                     {
                         "kind": "deleted",
@@ -341,6 +352,7 @@ class SimAgent:
         protocols: tuple[int, ...] = (1,),
         max_parallel_streams: int = 4,
         heartbeat_interval: float | None = None,
+        rotate_ack: bool = True,
     ) -> None:
         self.transport = transport
         self.shares = {s.share_id: s for s in shares}
@@ -366,7 +378,7 @@ class SimAgent:
         self.paused = False
         self.heartbeats = True
         self.ignore: set[str] = set()
-        self.rotate_ack = True
+        self.rotate_ack = rotate_ack
         # streams
         self._credit: dict[str, int] = {}
         self._credit_event: dict[str, asyncio.Event] = {}

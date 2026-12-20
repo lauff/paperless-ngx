@@ -131,7 +131,7 @@ Every request gets exactly one final answer: its result type or `error`. Streams
 
 4. If no common protocol version exists, the server closes with `4426`. The tray app then shows "update required".
 
-The agent sends `shares_changed` with the full share list whenever the user adds, removes or renames a folder or changes `uploads_allowed`; the server answers with `welcome`-style `shares_state`.
+The agent sends `shares_changed` with the full share list whenever the user adds, removes or renames a folder or changes `uploads_allowed`; the server answers with `welcome`-style `shares_state`. The server also sends `shares_state` on its own (without `reply_to`) when an admin enables or disables a share, so the agent starts or stops serving it without reconnecting.
 
 ## Heartbeat and presence
 

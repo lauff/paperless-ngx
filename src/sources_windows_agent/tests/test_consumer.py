@@ -366,6 +366,31 @@ class TestPresence:
         assert agent.share_states == {"s-docs": "pending", "s-new": "pending"}
         assert _device(pairing).shares.count() == 2
 
+    def test_enable_and_disable_are_pushed_to_the_agent(
+        self,
+        connect,
+        pairing: services.PairResult,
+        sim_share: SimShare,
+    ) -> None:
+        agent = connect([sim_share])
+        assert agent.share_states == {"s-docs": "pending"}
+        share = _device(pairing).shares.get(share_id="s-docs")
+        services.enable_share(share, rules=[])
+        harness.run(_until(lambda: agent.share_states == {"s-docs": "enabled"}))
+        pushed = [m for m in agent.received if m["type"] == "shares_state"]
+        assert pushed
+        assert "reply_to" not in pushed[-1] or not pushed[-1]["reply_to"]
+        services.disable_share(share)
+        harness.run(_until(lambda: agent.share_states == {"s-docs": "disabled"}))
+
+    def test_push_to_offline_device_is_a_no_op(
+        self,
+        pairing: services.PairResult,
+    ) -> None:
+        with mock.patch.object(presence, "get_channel_layer") as layer:
+            presence.push_states(pairing.device.pk)
+        layer.assert_not_called()
+
 
 class TestRevocationAndRotation:
     def test_revoke_closes_connection(
@@ -409,8 +434,8 @@ class TestRevocationAndRotation:
         AgentDevice.objects.filter(pk=pairing.device.pk).update(
             token_created=timezone.now() - datetime.timedelta(days=31),
         )
-        first = connect([sim_share])
-        first.rotate_ack = False
+        # set before connecting: rotate_token follows welcome immediately
+        first = connect([sim_share], rotate_ack=False)
         # the new token never reached the agent's storage: it drops
         harness.run(_until(lambda: len(first.tokens) == 1))
         lost_token = first.tokens[0]

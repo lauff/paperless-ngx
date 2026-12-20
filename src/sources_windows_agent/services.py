@@ -404,6 +404,8 @@ def enable_share(
         share.state = AgentShare.State.ENABLED
         share.save(update_fields=["state", "drive"])
         source_services.queue_sync(drive)
+        device_pk = share.device_id
+        transaction.on_commit(lambda: _push_states(device_pk))
     return drive
 
 
@@ -415,6 +417,14 @@ def disable_share(share: AgentShare) -> None:
         share.save(update_fields=["state"])
         if share.drive_id:
             SourceDrive.objects.filter(pk=share.drive_id).update(active=False)
+        device_pk = share.device_id
+        transaction.on_commit(lambda: _push_states(device_pk))
+
+
+def _push_states(device_pk: int) -> None:
+    from sources_windows_agent import presence
+
+    presence.push_states(device_pk)
 
 
 def share_for_drive(drive: Any) -> AgentShare | None:

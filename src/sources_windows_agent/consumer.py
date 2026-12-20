@@ -524,6 +524,21 @@ class AgentConsumer(AsyncWebsocketConsumer):
         """The requester gave up (timeout, closed stream)."""
         self._forget(event.get("request_id") or "")
 
+    async def agent_states(self, event: dict[str, Any]) -> None:
+        """Share states changed on the server: tell the agent (unsolicited
+        ``shares_state``, no ``reply_to``)."""
+        if not self.ready:
+            return
+
+        def states() -> dict[str, Any]:
+            return {
+                "shares": services.share_states(self.device),
+                "hints": services.share_hints(self.device),
+            }
+
+        body = await database_sync_to_async(states)()
+        await self._send(protocol.envelope(protocol.SHARES_STATE, body))
+
     async def agent_close(self, event: dict[str, Any]) -> None:
         code = int(event.get("code") or 1000)
         if event.get("revoked") and self.ready:
