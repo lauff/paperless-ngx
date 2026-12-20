@@ -152,13 +152,13 @@ class TestListFolders:
         personal: GraphClient,
         graph_account: FakeAccount,
     ) -> None:
-        graph_account.drive.create("/Ü Ordner/März/a.pdf", b"a")
+        graph_account.drive.create("/Ü Akten/März/a.pdf", b"a")
         assert discovery.list_folders(
             personal,
             graph_account.drive.id,
-            "/Ü Ordner",
+            "/Ü Akten",
         ) == [
-            discovery.FolderInfo("März", "/Ü Ordner/März"),
+            discovery.FolderInfo("März", "/Ü Akten/März"),
         ]
 
 
