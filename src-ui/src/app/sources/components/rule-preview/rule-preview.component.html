@@ -1,0 +1,57 @@
+<div class="card sources-rule-preview">
+  <div class="card-header d-flex align-items-center">
+    <span class="me-auto" i18n="@@sources.preview.title">Preview</span>
+    @if (loading()) {
+      <output class="spinner-border spinner-border-sm" aria-hidden="true"></output>
+    }
+  </div>
+  <div class="card-body small">
+    @if (!target()) {
+      <p class="text-muted mb-0" i18n="@@sources.preview.chooseFolder">Choose a folder to see which files would be indexed.</p>
+    } @else if (error()) {
+      <p class="text-danger mb-0 preview-error">{{ error() }}</p>
+    } @else if (preview(); as p) {
+      <p class="mb-2 preview-summary">
+        <span class="badge text-bg-success me-1 preview-included">{{ p.included | number }}</span><ng-container i18n="@@sources.preview.included">indexed</ng-container>
+        <span class="badge text-bg-secondary ms-3 me-1 preview-excluded">{{ p.excluded | number }}</span><ng-container i18n="@@sources.preview.excluded">skipped</ng-container>
+        <span class="text-muted ms-3"><ng-container i18n="@@sources.preview.ofTotal">of {{ p.total | number }} files</ng-container></span>
+      </p>
+      @if (p.truncated) {
+        <p class="text-warning mb-2 preview-truncated" i18n="@@sources.preview.truncated">Only the first {{ p.limit | number }} files were checked.</p>
+      }
+      @if (p.included_samples.length) {
+        <div class="fw-semibold" i18n="@@sources.preview.examplesIncluded">Examples of indexed files</div>
+        <ul class="list-unstyled font-monospace mb-2 preview-included-samples">
+          @for (path of p.included_samples; track path) {
+            <li class="text-truncate" [title]="path">{{ path }}</li>
+          }
+        </ul>
+      }
+      @if (p.excluded_samples.length) {
+        <button type="button" class="btn btn-link btn-sm p-0 toggle-excluded" (click)="showExcluded.set(!showExcluded())">
+          @if (showExcluded()) {
+            <ng-container i18n="@@sources.preview.hideExcluded">Hide skipped files</ng-container>
+          } @else {
+            <ng-container i18n="@@sources.preview.showExcluded">Show skipped files</ng-container>
+          }
+        </button>
+        @if (showExcluded()) {
+          <ul class="list-unstyled font-monospace mb-0 mt-1 preview-excluded-samples">
+            @for (sample of p.excluded_samples; track sample.path) {
+              <li class="text-truncate text-muted" [title]="sample.path">
+                {{ sample.path }}
+                @if (sample.rule === null) {
+                  <span class="badge text-bg-light ms-1" i18n="@@sources.preview.noIncludeMatched">no include rule</span>
+                } @else {
+                  <span class="badge text-bg-light ms-1 font-monospace">{{ ruleLabel(sample.rule) }}</span>
+                }
+              </li>
+            }
+          </ul>
+        }
+      }
+    } @else if (!loading()) {
+      <p class="text-muted mb-0" i18n="@@sources.preview.empty">No preview yet.</p>
+    }
+  </div>
+</div>

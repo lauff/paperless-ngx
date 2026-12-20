@@ -1,0 +1,30 @@
+<div class="sources-path-test">
+  <label class="form-label small mb-1" for="sourcesPathTest" i18n="@@sources.test.label">Test a path</label>
+  <div class="input-group input-group-sm">
+    <input id="sourcesPathTest" type="text" class="form-control font-monospace" [ngModel]="path()" (ngModelChange)="path.set($event)"
+      (keydown.enter)="test()" placeholder="/Pictures/IMG_1234.jpg" [disabled]="!target()">
+    <button type="button" class="btn btn-outline-secondary test-button" (click)="test()" [disabled]="!target() || !path().trim() || testing()">
+      <pngx-bs-icon name="search" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.test.button">Test</ng-container>
+    </button>
+  </div>
+  @if (error()) {
+    <div class="small text-danger mt-1 test-error">{{ error() }}</div>
+  } @else if (result(); as r) {
+    <div class="small mt-1 test-result" [class.text-success]="r.included" [class.text-danger]="!r.included">
+      @if (r.included) {
+        <ng-container i18n="@@sources.test.included">{{ r.path }} would be indexed.</ng-container>
+      } @else {
+        <ng-container i18n="@@sources.test.excluded">{{ r.path }} would be skipped.</ng-container>
+      }
+      @if (r.rule !== null) {
+        @if (r.kind === 'include') {
+          <ng-container i18n="@@sources.test.byInclude">Decided by include rule <code>{{ ruleExpression() }}</code>.</ng-container>
+        } @else {
+          <ng-container i18n="@@sources.test.byExclude">Decided by exclude rule <code>{{ ruleExpression() }}</code>.</ng-container>
+        }
+      } @else if (!r.included) {
+        <ng-container i18n="@@sources.test.noInclude">No include rule matches.</ng-container>
+      }
+    </div>
+  }
+</div>

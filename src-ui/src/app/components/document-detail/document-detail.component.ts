@@ -147,6 +147,7 @@ import { DocumentBarcodesComponent } from './document-barcodes/document-barcodes
 import { DocumentHistoryComponent } from './document-history/document-history.component'
 import { DocumentVersionDropdownComponent } from './document-version-dropdown/document-version-dropdown.component'
 import { MetadataCollapseComponent } from './metadata-collapse/metadata-collapse.component'
+import { DocumentLocationsComponent } from 'src/app/sources/components/document-locations/document-locations.component' // FORK(sources)
 
 enum DocumentDetailNavIDs {
   Details = 1,
@@ -210,6 +211,7 @@ interface IncomingDocumentUpdate {
     RouterModule,
     PngxPdfViewerComponent,
     DocumentVersionDropdownComponent,
+    DocumentLocationsComponent, // FORK(sources)
   ],
 })
 export class DocumentDetailComponent

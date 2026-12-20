@@ -23,7 +23,12 @@
           "ca-ES": "src/locale/messages.ca_ES.xlf",
           "cs-CZ": "src/locale/messages.cs_CZ.xlf",
           "da-DK": "src/locale/messages.da_DK.xlf",
-          "de-DE": "src/locale/messages.de_DE.xlf",
+          "de-DE": {
+            "translation": [
+              "src/locale/messages.de_DE.xlf",
+              "src/locale/fork/messages.de_DE.xlf"
+            ]
+          },
           "el-GR": "src/locale/messages.el_GR.xlf",
           "en-GB": "src/locale/messages.en_GB.xlf",
           "es-ES": "src/locale/messages.es_ES.xlf",

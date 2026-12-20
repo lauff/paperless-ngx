@@ -656,6 +656,7 @@ class DocumentLocationSerializer(serializers.ModelSerializer):
             "drive_active",
             "account_name",
             "adapter_type",
+            "external_id",
             "path",
             "file_name",
             "status",

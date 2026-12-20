@@ -22,6 +22,7 @@ import { DirtyDocGuard } from './guards/dirty-doc.guard'
 import { DirtyFormGuard } from './guards/dirty-form.guard'
 import { DirtySavedViewGuard } from './guards/dirty-saved-view.guard'
 import { PermissionsGuard } from './guards/permissions.guard'
+import { SOURCES_ROUTES } from './sources/sources.routes' // FORK(sources)
 import {
   PermissionAction,
   PermissionType,
@@ -342,6 +343,7 @@ export const routes: Routes = [
           componentName: 'ShareLinksComponent',
         },
       },
+      ...SOURCES_ROUTES, // FORK(sources)
     ],
   },
 

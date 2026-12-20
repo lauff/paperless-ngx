@@ -311,6 +311,16 @@
                 <pngx-input-switch class="position-absolute top-50 end-0 translate-middle-y me-1" [class.d-none]="slimSidebarEnabled || slimSidebarAnimating()" [compact]="true" title="Mail" i18n-title [ngModel]="!settingsService.sidebarItemIsHidden(HideableSidebarItemID.Mail)" (ngModelChange)="toggleSidebarItem(HideableSidebarItemID.Mail, $event)"></pngx-input-switch>
               }
             </li>
+            <!-- FORK(sources): begin sources page -->
+            @if (permissionsService.isAdmin()) {
+              <li class="nav-item app-link">
+                <a class="nav-link" routerLink="sources" routerLinkActive="active" (click)="closeMenu()" ngbPopover="Sources" i18n-ngbPopover="@@sources.page.title" [disablePopover]="!slimSidebarPopoversEnabled" placement="end"
+                  container="body" triggers="mouseenter:mouseleave" popoverClass="popover-slim">
+                  <pngx-bs-icon class="me-2" name="hdd-stack"></pngx-bs-icon><span class="nav-link-label"><ng-container i18n="@@sources.page.title">Sources</ng-container></span>
+                </a>
+              </li>
+            }
+            <!-- FORK(sources): end sources page -->
             <li class="nav-item app-link" *pngxIfPermissions="{ action: PermissionAction.Delete, type: PermissionType.Document }">
               <a class="nav-link" routerLink="trash" routerLinkActive="active" (click)="closeMenu()" ngbPopover="Trash"
                 i18n-ngbPopover [disablePopover]="!slimSidebarPopoversEnabled" placement="end" container="body"

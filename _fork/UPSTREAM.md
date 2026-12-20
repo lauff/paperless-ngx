@@ -82,7 +82,7 @@ Bug fixes that cannot wait for the next release may be cherry-picked from upstre
 
 ## Upstream touch points
 
-Fork-owned paths (not upstream changes): `_fork/`, `src/sources/`, `src/sources_local/`, `src/sources_onedrive/`, `src/paperless/settings/sources.py`, `.github/workflows/fork-*`, `CLAUDE.md`.
+Fork-owned paths (not upstream changes): `_fork/`, `src/sources/`, `src/sources_local/`, `src/sources_onedrive/`, `src/paperless/settings/sources.py`, `src-ui/src/app/sources/`, `src-ui/src/locale/fork/`, `.github/workflows/fork-*`, `CLAUDE.md`.
 
 Every other difference to upstream is listed here with its number of `FORK(sources)` markers. `_fork/tools/fork_changes.py check` keeps this table honest. Rows are kept unpadded (`prettier-ignore`), so parallel PRs that add rows do not conflict on every line.
 
@@ -110,6 +110,11 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `.github/workflows/pr-bot.yml` | 2 | Skip anti-slop auto-close and PR bot |
 | `.github/workflows/project-actions.yml` | 1 | Skip release-drafter labeling |
 | `.github/workflows/translate-strings.yml` | 1 | Skip translation string commits |
+| `src-ui/src/app/app-routing.module.ts` | 2 | Route `/sources` (import + spread of `SOURCES_ROUTES`) |
+| `src-ui/src/app/components/app-frame/app-frame.component.html` | 2 | Sidebar entry "Sources" for admins (begin/end comments) |
+| `src-ui/src/app/components/document-detail/document-detail.component.ts` | 2 | Import the embedded locations component |
+| `src-ui/src/app/components/document-detail/document-detail.component.html` | 1 | Embed `pngx-sources-document-locations` in the details tab |
+| `src-ui/angular.json` | 0 | Load the fork's German strings (`src/locale/fork/messages.de_DE.xlf`) next to upstream's for `de-DE`; JSON has no comments |
 
 <!-- prettier-ignore-end -->
 <!-- fork-changes:end -->

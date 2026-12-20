@@ -1,0 +1,196 @@
+// Data models of the fork's /api/sources/ endpoints (see _fork/API.md).
+
+export type RuleKind = 'include' | 'exclude'
+
+export type DriveHealth =
+  'ok' | 'error' | 'never' | 'inactive' | 'reauth_required'
+
+export type AccountKind = 'personal' | 'business' | 'other'
+
+export type AccountStatus = 'ok' | 'reauth_required' | 'error'
+
+export interface SourceCapabilities {
+  push_notifications: boolean
+  stable_ids: boolean
+  upload: boolean
+  streaming: boolean
+  preview: boolean
+  interactive_auth: boolean
+}
+
+export interface SourceAdapterType {
+  type_key: string
+  display_name: string
+  capabilities: SourceCapabilities
+}
+
+export interface SourceAccount {
+  id?: number
+  adapter_type: string
+  adapter_name?: string
+  name: string
+  kind: AccountKind
+  tenant_id?: string
+  username?: string
+  status?: AccountStatus
+  status_message?: string
+  has_credentials?: boolean
+  drive_count?: number
+}
+
+export interface SyncState {
+  last_run: string | null
+  last_success: string | null
+  last_error: string
+  items_total: number
+  last_counts: Record<string, number>
+  warnings: string[]
+}
+
+export interface RuleSpec {
+  kind: RuleKind
+  expression: string
+  comment?: string
+}
+
+export interface PathRule extends RuleSpec {
+  id: number
+  drive: number
+  normalized: string
+  position: number
+}
+
+export interface SourceDrive {
+  id?: number
+  account: number
+  account_name?: string
+  adapter_type?: string
+  kind: string
+  external_id: string
+  root_path: string
+  name: string
+  short_name?: string
+  web_url?: string
+  active?: boolean
+  priority?: number
+  case_sensitive?: boolean
+  health?: DriveHealth
+  sync_state?: SyncState | null
+  rule_count?: number
+  ignored_count?: number
+  document_count?: number
+  rules?: RuleSpec[] | null
+  sync_task_id?: string | null
+}
+
+export interface DriveStatus {
+  id: number
+  name: string
+  short_name: string
+  kind: string
+  active: boolean
+  account: number
+  account_name: string
+  adapter_type: string
+  health: DriveHealth
+  sync_state: SyncState | null
+}
+
+export interface SourcesStatus {
+  enabled: boolean
+  drives: DriveStatus[]
+}
+
+export interface AvailableDrive {
+  external_id: string
+  name: string
+  kind: string
+  web_url: string
+  site_name: string
+}
+
+export interface FolderEntry {
+  name: string
+  path: string
+}
+
+/** Identifies a drive for previews: a saved one (id) or an unsaved one. */
+export interface DriveTarget {
+  id?: number
+  account?: number
+  kind?: string
+  external_id?: string
+  root_path?: string
+  case_sensitive?: boolean
+}
+
+export interface PreviewSample {
+  path: string
+  rule: number | null
+}
+
+export interface RulePreview {
+  total: number
+  included: number
+  excluded: number
+  not_included: number
+  truncated: boolean
+  limit: number
+  included_samples: string[]
+  excluded_samples: PreviewSample[]
+  rule_counts: number[]
+}
+
+export interface RuleTestResult {
+  path: string
+  included: boolean
+  rule: number | null
+  kind: RuleKind | null
+  expression: string | null
+}
+
+export interface IgnoredItem {
+  id: number
+  drive: number
+  drive_name: string
+  external_id: string
+  path: string
+  reason: 'manual' | 'heuristic'
+  created: string
+}
+
+export interface DocumentLocation {
+  id: number
+  drive: number
+  external_id: string
+  drive_name: string
+  drive_short_name: string
+  drive_active: boolean
+  account_name: string
+  adapter_type: string
+  path: string
+  file_name: string
+  status: 'present' | 'deleted' | 'unreachable' | 'pending_upload'
+  size: number | null
+  modified: string | null
+  last_seen: string | null
+  web_url: string | null
+  preferred: boolean
+}
+
+export interface DocumentSources {
+  document: number
+  external: boolean
+  duplicate: boolean
+  locations: DocumentLocation[]
+}
+
+export interface Paginated<T> {
+  count: number
+  next: string | null
+  previous: string | null
+  results: T[]
+}
+
+/** Per-rule validation errors as returned by the API (one entry per rule). */
+export type RuleErrors = Array<{ expression?: string[]; kind?: string[] }>
