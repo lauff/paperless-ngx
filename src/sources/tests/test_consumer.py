@@ -235,14 +235,14 @@ class TestPlugins:
         with pytest.raises(IndexOnlyError, match="drive 999 does not exist"):
             index_only_plugins(doc, [ConsumerPlugin])
 
-    def test_attach_location_ignores_regular_and_versions(
+    def test_attach_location_ignores_regular_and_roots_versions(
         self,
         paperless_dirs: PaperlessDirs,
         drive,
         simple_digital_pdf_file: Path,
     ) -> None:
         copy = borrow(simple_digital_pdf_file, paperless_dirs.scratch_dir)
-        document = Document.objects.create(
+        root = Document.objects.create(
             title="t",
             checksum="c",
             mime_type="application/pdf",
@@ -251,15 +251,23 @@ class TestPlugins:
             source=DocumentSource.ApiUpload,
             original_file=copy,
         )
-        assert attach_location(document, regular) is None
-        version = ConsumableDocument(
+        assert attach_location(root, regular) is None
+        assert not DocumentLocation.objects.exists()
+        version = Document.objects.create(
+            title="t",
+            checksum="v",
+            mime_type="application/pdf",
+            root_document=root,
+        )
+        version_input = ConsumableDocument(
             source=DocumentSource.ConsumeFolder,
             original_file=copy,
-            root_document_id=document.pk,
+            root_document_id=root.pk,
             source_location=spec_for(drive, "/x.pdf"),
         )
-        assert attach_location(document, version) is None
-        assert not DocumentLocation.objects.exists()
+        location = attach_location(version, version_input)
+        assert location.document == root
+        assert location.sha256 == "v"
 
 
 @pytest.mark.django_db

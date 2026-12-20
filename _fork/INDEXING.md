@@ -1,0 +1,39 @@
+# How files from sources are indexed
+
+This describes what the sync does with the changes an adapter reports. Code: `src/sources/sync.py` (runner), `src/sources/indexer.py` (event handling), `src/sources/consumer.py` (index-only consumption), `src/sources/duplicates.py` (one document, several locations).
+
+## Principles
+
+- paperless only **reads** a source. A file is copied into `PAPERLESS_SOURCES_TMP_DIR/borrowed/` and the regular consumer processes that copy. No copy is kept under `media/originals/`; archive, thumbnail and search index are stored as usual.
+- Every file in a source is a `DocumentLocation`. Files with identical content share one `Document`, so tags, correspondent, custom fields etc. are the same for all copies.
+- Everything is idempotent: a page of events may be processed again after an aborted run.
+
+## Filter before download
+
+A file is only downloaded if
+
+1. it is not on the drive's ignore list (by external ID, survives moves),
+2. the drive's include/exclude rules include it (see [PATH_RULES.md](PATH_RULES.md)), and
+3. an installed parser supports its file extension.
+
+Skipped files are counted per run (`ignored`, `filtered`, `unsupported` in the sync status), not stored. An indexed file that becomes excluded or ignored is removed from the index (`excluded`), never from the source. After a rule change the next run must be a full listing: `sources.sync.request_full_resync(drive)`.
+
+## Events
+
+| Situation                                               | Result                                                                                                                          | Counter                 |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| New file, size + hash (SHA-256 or source hash) known    | Attached to that document without download; a trashed document is restored                                                      | `attached`              |
+| New file, unknown content                               | Copied and queued for index-only consumption; the consumer attaches it to an identical document by SHA-256 or creates a new one | `queued`                |
+| Known file, same content, new path or name              | Location updated, no reprocessing                                                                                               | `moved` / `unchanged`   |
+| Known file, new content matching another document       | Location moves to that document                                                                                                 | `attached`              |
+| Known file, new content, document has other files       | Splits off: new document that starts with the old document's metadata                                                           | `split`                 |
+| Known file, new content, it is the document's only file | New version of the document (upstream versioning), metadata kept                                                                | `modified`              |
+| File deleted (or missing from a full listing)           | Location marked deleted; the document goes to the trash when its last file is gone and paperless holds no original of its own   | `deleted`               |
+| File reappears                                          | Location and document restored                                                                                                  | `restored` / `attached` |
+| Document was moved to the trash by a user               | Left in the trash                                                                                                               | `trashed`               |
+
+Content is compared by the strongest fingerprint both sides have: SHA-256, then the source hash (Graph `quickXorHash`, also computed for local files), then cTag, then size and modification time.
+
+## Workflows
+
+Indexed files run through workflows like files from the consume folder (source "Consume folder"). Workflow path filters see `/<drive short name>/<path in the drive>`, e.g. `/nas/Taxes/2026/notice.pdf`, so a filter `*/Taxes/*` works for every drive. Barcode splitting and double-sided collation are skipped for indexed files.

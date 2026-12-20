@@ -253,12 +253,40 @@ _cache = FetchCache()
 # --------------------------------------------------------------------------
 
 
-def cleanup_tmp_dir(max_age_seconds: float = 6 * 3600) -> int:
+#: Subdirectory with copies queued for index-only consumption (see
+#: ``sources.indexer``). They wait for a consume task, possibly for days during
+#: a large initial sync, so they get a much longer grace period.
+BORROWED_DIR = "borrowed"
+BORROWED_MAX_AGE_SECONDS = 14 * 24 * 3600
+
+
+def _cleanup_borrowed(folder: Path, now: float, max_age_seconds: float) -> int:
+    removed = 0
+    for entry in folder.iterdir():
+        try:
+            # st_ctime: when the copy was made (its mtime is the source file's).
+            if entry.is_symlink() or now - entry.lstat().st_ctime >= max_age_seconds:
+                if entry.is_dir() and not entry.is_symlink():
+                    shutil.rmtree(entry)
+                else:
+                    entry.unlink()
+                removed += 1
+        except OSError as exc:  # pragma: no cover - best effort
+            logger.debug("Could not remove %s: %s", entry, exc)
+    return removed
+
+
+def cleanup_tmp_dir(
+    max_age_seconds: float = 6 * 3600,
+    borrowed_max_age_seconds: float = BORROWED_MAX_AGE_SECONDS,
+) -> int:
     """Remove leftovers in ``PAPERLESS_SOURCES_TMP_DIR`` older than ``max_age_seconds``.
 
     Called on startup. Only entries older than the threshold are removed, so
-    a copy that another process is using right now survives. Returns the
-    number of removed entries. Never touches anything outside the temp dir.
+    a copy that another process is using right now survives. Copies queued
+    for consumption (``borrowed/``) are kept for ``borrowed_max_age_seconds``.
+    Returns the number of removed entries. Never touches anything outside the
+    temp dir.
     """
     root = conf.tmp_dir()
     if not root.is_dir():
@@ -267,6 +295,9 @@ def cleanup_tmp_dir(max_age_seconds: float = 6 * 3600) -> int:
     now = time.time()
     for entry in root.iterdir():
         try:
+            if entry.name == BORROWED_DIR and entry.is_dir() and not entry.is_symlink():
+                removed += _cleanup_borrowed(entry, now, borrowed_max_age_seconds)
+                continue
             if entry.is_symlink():
                 entry.unlink()
                 removed += 1

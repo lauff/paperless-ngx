@@ -19,6 +19,7 @@ import time
 from collections import Counter
 from dataclasses import dataclass
 from dataclasses import field
+from typing import TYPE_CHECKING
 
 from django.db import transaction
 from django.utils import timezone
@@ -28,16 +29,18 @@ from filelock import Timeout
 from sources import conf
 from sources.exceptions import AuthExpired
 from sources.exceptions import SourceError
-from sources.handlers import EventHandler
 from sources.models import DocumentLocation
 from sources.models import SourceAccount
 from sources.models import SourceDrive
 from sources.models import SyncState
 
+if TYPE_CHECKING:
+    from sources.handlers import EventHandler
+
 logger = logging.getLogger("paperless.sources.sync")
 
-#: Handler class used by the runner; replaced by the full handler in #34.
-HANDLER_CLASS: type[EventHandler] = EventHandler
+#: Handler class override (tests). ``None`` uses ``sources.indexer.IndexingHandler``.
+HANDLER_CLASS: type[EventHandler] | None = None
 
 MAX_PAGES = 100_000
 
@@ -70,8 +73,21 @@ def lock_for(drive: SourceDrive) -> FileLock:
     return FileLock(str(folder / f"drive-{drive.pk}.lock"))
 
 
-def get_handler(drive: SourceDrive) -> EventHandler:
-    return HANDLER_CLASS(drive)
+def get_handler(drive: SourceDrive, adapter=None) -> EventHandler:
+    if HANDLER_CLASS is not None:
+        return HANDLER_CLASS(drive)
+    from sources.indexer import IndexingHandler
+
+    return IndexingHandler(drive, adapter=adapter)
+
+
+def request_full_resync(drive: SourceDrive) -> None:
+    """Make the next run a full listing (e.g. after path rules changed).
+
+    Newly included files are then indexed, and indexed files that are now
+    excluded or ignored are removed from the index (never from the source).
+    """
+    SyncState.objects.filter(drive=drive).update(cursor=None)
 
 
 class SyncRunner:
@@ -99,7 +115,7 @@ class SyncRunner:
         result = SyncResult(self.drive.pk, "ok")
         try:
             adapter = self.drive.get_adapter()
-            handler = get_handler(self.drive)
+            handler = get_handler(self.drive, adapter)
             self._process(state, adapter, handler, result)
             handler.finish()
             state.warnings = adapter.warnings()

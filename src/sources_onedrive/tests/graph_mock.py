@@ -411,6 +411,7 @@ class FakeAccount:
     tenant_id: str
     drive: FakeGraphDrive
     extra_drives: list[FakeGraphDrive] = field(default_factory=list)
+    followed_sites: list[FakeSite] = field(default_factory=list)
     refresh_token: str = field(default_factory=lambda: "rt-" + uuid.uuid4().hex)
     access_tokens: set[str] = field(default_factory=set)
     auth_codes: set[str] = field(default_factory=set)
@@ -463,6 +464,9 @@ class GraphMock:
         self.requests: list[httpx.Request] = []
         self._injections: list[Injection] = []
         self._sessions: dict[str, UploadSession] = {}
+        #: ``hook(request, response) -> response`` applied to every response,
+        #: e.g. to truncate downloads or break connections in tests.
+        self.hooks: list[Callable[[httpx.Request, httpx.Response], httpx.Response]] = []
         self.client_id = "test-client-id"
         self.client_secret = "test-client-secret"
 
@@ -601,6 +605,12 @@ class GraphMock:
     # --- routing --------------------------------------------------------------
 
     def handle(self, request: httpx.Request) -> httpx.Response:
+        response = self._handle(request)
+        for hook in self.hooks:
+            response = hook(request, response)
+        return response
+
+    def _handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         for injection in self._injections:
             if injection.times > 0 and injection.match(request):
@@ -746,6 +756,13 @@ class GraphMock:
                         d.drive_json() for d in (account.drive, *account.extra_drives)
                     ],
                 },
+            )
+        if path == "/me/followedSites" and method == "GET":
+            if account.drive.drive_type == "personal":
+                return _error(400, "invalidRequest", "not supported for MSA")
+            return httpx.Response(
+                200,
+                json={"value": [site.json() for site in account.followed_sites]},
             )
         if path == "/sites" and method == "GET":
             term = query.get("search", "").casefold()
@@ -1001,6 +1018,14 @@ class GraphMock:
         if request.method == "DELETE":
             del self._sessions[session_id]
             return httpx.Response(204)
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "expirationDateTime": _iso(session.expires),
+                    "nextExpectedRanges": [f"{len(session.data)}-"],
+                },
+            )
         m = re.fullmatch(
             r"bytes (\d+)-(\d+)/(\d+)",
             request.headers.get("Content-Range", ""),
