@@ -114,7 +114,7 @@ jobs:
         timeout-minutes: 12
         uses: $/.github/actions/apt-install
         with:
-          packages: unpaper tesseract-ocr ghostscript poppler-utils qpdf libmagic1 gnupg # FORK(sources): preinstalled on GitHub runners only
+          packages: unpaper tesseract-ocr ghostscript poppler-utils qpdf libmagic1 gnupg fonts-liberation # FORK(sources): preinstalled on GitHub runners only
       - name: Install Python dependencies
         env:
           PYTHON_VERSION: ${{ steps.setup-python.outputs.python-version }}
