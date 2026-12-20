@@ -2,9 +2,27 @@ name: Backend Tests
 on:
   push:
     branches: [dev, main] # FORK(sources): feature branches are covered by their PR runs
+    # FORK(sources): begin, start only for backend changes (same list as the changes job)
+    paths:
+      - 'src/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'docker/compose/docker-compose.ci-test.yml'
+      - '.github/workflows/ci-backend.yml'
+      - '.github/actions/apt-install/**'
+      # FORK(sources): end
   pull_request:
     branches-ignore:
       - 'translations**'
+    # FORK(sources): begin, start only for backend changes (same list as the changes job)
+    paths:
+      - 'src/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'docker/compose/docker-compose.ci-test.yml'
+      - '.github/workflows/ci-backend.yml'
+      - '.github/actions/apt-install/**'
+      # FORK(sources): end
   workflow_dispatch:
 concurrency:
   # Let dev/main commits finish, PR and feature-branch runs supersede older ones
