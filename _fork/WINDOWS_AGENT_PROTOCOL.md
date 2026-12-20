@@ -27,15 +27,15 @@ This document is the contract between both sides. Changes to it need a matching 
 
 ## Transport
 
-| Item           | Value                                                                                                                                                     |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| URL            | `wss://<paperless-host>/ws/sources/agent/` (same origin as the REST API; `PAPERLESS_URL`)                                                                 |
-| TLS            | Required. `ws://` is refused unless `PAPERLESS_SOURCES_AGENT_ALLOW_INSECURE=true` (development only). The agent never disables validation.                |
-| Subprotocol    | `paperless-agent.v1` (`Sec-WebSocket-Protocol`). Unknown subprotocol → handshake rejected.                                                                |
-| Authentication | `Authorization: Bearer <device token>` on the upgrade request. No cookies, no token in the URL. Requests with an `Origin` header (browsers) are rejected. |
-| Text frames    | JSON control messages (UTF-8), max. 1 MiB.                                                                                                                |
-| Binary frames  | Data chunks of a stream, max. 256 KiB payload ([Streams](#streams)).                                                                                      |
-| Keepalive      | WebSocket ping every 20 s from the agent; application `heartbeat` every 30 s ([Heartbeat](#heartbeat-and-presence)).                                      |
+| Item           | Value                                                                                                                                                                 |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| URL            | `wss://<paperless-host>/ws/sources/agent/` (same origin as the REST API; `PAPERLESS_URL`)                                                                             |
+| TLS            | Required. Unencrypted WebSocket connections are refused unless `PAPERLESS_SOURCES_AGENT_ALLOW_INSECURE=true` (development only). The agent never disables validation. |
+| Subprotocol    | `paperless-agent.v1` (`Sec-WebSocket-Protocol`). Unknown subprotocol → handshake rejected.                                                                            |
+| Authentication | `Authorization: Bearer <device token>` on the upgrade request. No cookies, no token in the URL. Requests with an `Origin` header (browsers) are rejected.             |
+| Text frames    | JSON control messages (UTF-8), max. 1 MiB.                                                                                                                            |
+| Binary frames  | Data chunks of a stream, max. 256 KiB payload ([Streams](#streams)).                                                                                                  |
+| Keepalive      | WebSocket ping every 20 s from the agent; application `heartbeat` every 30 s ([Heartbeat](#heartbeat-and-presence)).                                                  |
 
 Reverse proxies must pass the WebSocket upgrade for `/ws/` (upstream paperless already needs this for `/ws/status/`) and allow idle times of at least 120 s.
 
