@@ -20,13 +20,14 @@ Upstream hooks (all marked ``FORK(sources)``):
   as a plain dict (picklable, no import of fork code in upstream modules);
 * ``documents.tasks.consume_file`` calls :func:`index_only_plugins`;
 * ``ConsumerPlugin.run`` skips writing the original and calls
-  :func:`attach_location`.
+  :func:`attach_location`;
+* ``ConsumerPreflightPlugin.run`` calls ``sources.duplicates.stop_if_duplicate``
+  so identical content becomes another location of the existing document.
 """
 
 from __future__ import annotations
 
 import dataclasses
-import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
@@ -37,6 +38,7 @@ from sources import conf
 from sources.exceptions import SourceError
 
 if TYPE_CHECKING:
+    import datetime
     from collections.abc import Sequence
 
     from documents.data_models import ConsumableDocument
@@ -64,6 +66,9 @@ class LocationSpec:
     size: int | None = None
     source_hash: str = ""
     modified: datetime.datetime | None = None
+    # Existing location to move to the new document (a modified copy that
+    # splits off its duplicate group, see sources.duplicates).
+    location_id: int | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
@@ -143,28 +148,15 @@ def attach_location(
     document: Document,
     input_doc: ConsumableDocument,
 ) -> DocumentLocation | None:
-    """Create the ``DocumentLocation`` of a freshly consumed document.
+    """Create (or move) the ``DocumentLocation`` of a freshly consumed document.
 
     Runs inside the consumer's transaction. A new version of an existing
     document keeps the locations of its root document; they are updated by
     the event handling, not here.
     """
-    from sources.models import DocumentLocation
+    from sources.duplicates import store_location
 
     if not is_index_only(input_doc) or input_doc.root_document_id is not None:
         return None
     spec = LocationSpec.from_dict(input_doc.source_location)
-    return DocumentLocation.objects.create(
-        document=document,
-        drive_id=spec.drive_id,
-        external_id=spec.external_id,
-        path=spec.path,
-        etag=spec.etag,
-        ctag=spec.ctag,
-        size=spec.size,
-        sha256=document.checksum or "",
-        source_hash=spec.source_hash,
-        modified=spec.modified,
-        status=DocumentLocation.Status.PRESENT,
-        last_seen=datetime.datetime.now(tz=datetime.UTC),
-    )
+    return store_location(document, spec, sha256=document.checksum or "")
