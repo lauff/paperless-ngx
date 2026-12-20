@@ -69,6 +69,9 @@ class LocationSpec:
     # Existing location to move to the new document (a modified copy that
     # splits off its duplicate group, see sources.duplicates).
     location_id: int | None = None
+    # Token of the backlog row this consumption was dispatched for
+    # (sources.backlog); storing the location completes that row.
+    pending: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return dataclasses.asdict(self)

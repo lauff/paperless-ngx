@@ -165,6 +165,17 @@ def reinclude(item: IgnoredItem) -> None:
     item.delete()
 
 
+def queue_feed() -> None:
+    """Feed the backlog after the current transaction commits (#35)."""
+    from sources import conf
+
+    if not conf.enabled():
+        return
+    from sources.tasks import feed_backlog
+
+    transaction.on_commit(lambda: feed_backlog.delay())
+
+
 def rules_changed(drive: SourceDrive) -> str | None:
     """Called after the path rules or ignored files of ``drive`` changed.
 

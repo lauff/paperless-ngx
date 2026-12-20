@@ -19,6 +19,7 @@ __all__ = [
     "SOURCES_BEAT_SCHEDULE",
     "SOURCES_CACHE_MAX_MB",
     "SOURCES_CACHE_TTL_SECONDS",
+    "SOURCES_CONSUME_CONCURRENCY",
     "SOURCES_ENABLED",
     "SOURCES_ENUM_NAME_OVERRIDES",
     "SOURCES_IGNORE_DELETED",
@@ -26,6 +27,7 @@ __all__ = [
     "SOURCES_LOCAL_POLLING",
     "SOURCES_LOCAL_POLLING_INTERVAL",
     "SOURCES_LOCAL_WATCH",
+    "SOURCES_MAX_ATTEMPTS",
     "SOURCES_ONEDRIVE_CLIENT_ID",
     "SOURCES_ONEDRIVE_CLIENT_SECRET",
     "SOURCES_ONEDRIVE_MAX_CONCURRENCY",
@@ -73,6 +75,14 @@ SOURCES_IGNORE_DELETED: bool = get_bool_from_env(
 )
 
 # How often all active drives are synced (crontab, or "disable").
+# Files from sources consumed at the same time (#35). The backlog of an
+# initial indexing never occupies more workers than this.
+SOURCES_CONSUME_CONCURRENCY: int = get_int_from_env(
+    "PAPERLESS_SOURCES_CONSUME_CONCURRENCY",
+    2,
+)
+# Failed downloads/consumptions of one file before it is marked failed.
+SOURCES_MAX_ATTEMPTS: int = get_int_from_env("PAPERLESS_SOURCES_MAX_ATTEMPTS", 3)
 SOURCES_SYNC_CRON: str = os.getenv("PAPERLESS_SOURCES_SYNC_CRON", "*/5 * * * *")
 
 # Photo heuristic (#36, enabled per drive): a new image that looks like a
