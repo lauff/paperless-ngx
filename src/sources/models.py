@@ -309,6 +309,7 @@ class IgnoredItem(models.Model):
     class Reason(models.TextChoices):
         MANUAL = "manual", _("Manual")
         HEURISTIC = "heuristic", _("Heuristic")
+        DELETED = "deleted", _("Document deleted")
 
     drive = models.ForeignKey(
         SourceDrive,
