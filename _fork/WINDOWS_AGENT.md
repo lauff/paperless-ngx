@@ -26,7 +26,7 @@ Pairing again with the same PC (e.g. after reinstalling the agent) keeps the dev
 3. Path rules work as for every source ([PATH_RULES.md](PATH_RULES.md)). Windows paths can be pasted as absolute rules, e.g. `D:\Scans\Archive\**` or `\\nas\docs\Old\**`; they are translated to paths inside the folder.
 4. The first sync lists the folder and consumes the documents (OCR, thumbnails and archive versions are stored by Paperless, never in the folder). After that the agent reports changes itself; Paperless syncs a few seconds later.
 
-**Disable** stops indexing a folder and removes the source; documents that were only indexed from there lose their original. Removing the folder in the agent marks it as "No longer offered".
+**Stop indexing** deactivates the folder's source; the source and its documents stay, and **Index** turns it on again. Removing the folder in the agent marks it as "no longer shared by the PC".
 
 ## 3. What happens when the PC is off
 
@@ -41,7 +41,10 @@ Documents added in Paperless (web, mobile apps, scanner, mail) can be written ba
 
 ## 5. Remove a PC
 
-**Remove PC** (trash icon) revokes the device token at once and disconnects the agent. The files on the PC are not touched. To use the PC again, pair it anew. The agent can also be removed on the PC itself; Paperless then shows it as offline until it is removed here.
+- **Revoke** invalidates the device token at once and disconnects the agent. Its sources and documents stay; to use the PC again, pair it anew (the same PC gets its sources back).
+- **Remove** deletes the PC together with its account and sources, like removing any other account, and disconnects it.
+
+In both cases the files on the PC are not touched. The agent can also be uninstalled on the PC itself; Paperless then shows it as offline until it is revoked or removed here.
 
 ## Reverse proxy
 
