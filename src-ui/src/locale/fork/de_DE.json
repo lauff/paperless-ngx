@@ -111,5 +111,20 @@
   "sources.page.syncDisabled": "Die Synchronisation ist ausgeschaltet (PAPERLESS_SOURCES_ENABLED).",
   "sources.page.syncFailed": "Die Synchronisation konnte nicht gestartet werden.",
   "sources.page.updateFailed": "Speichern fehlgeschlagen.",
-  "sources.page.deleteDriveBold": "„{name}“ aus paperless entfernen?"
+  "sources.page.deleteDriveBold": "„{name}“ aus paperless entfernen?",
+  "sources.locations.openOneDrive": "In OneDrive öffnen",
+  "sources.locations.open": "In der Quelle öffnen",
+  "sources.locations.ignoreTitle": "Datei ignorieren",
+  "sources.locations.ignoreBold": "{path} nicht mehr indizieren?",
+  "sources.locations.ignoreMessage": "Die Datei selbst bleibt unverändert. Sie kann auf der Quellen-Seite wieder aufgenommen werden.",
+  "sources.locations.ignore": "Ignorieren",
+  "sources.locations.ignored": "{path} wird ab der nächsten Synchronisation ignoriert.",
+  "sources.locations.ignoreFailed": "Die Datei konnte nicht ignoriert werden.",
+  "sources.locations.titleMany": "Original an {INTERPOLATION} Orten",
+  "sources.locations.title": "Original in einer Quelle",
+  "sources.locations.duplicateNote": "Derselbe Inhalt liegt an mehreren Orten. Sie teilen sich dieses Dokument; Änderungen gelten für alle.",
+  "sources.locations.preferred": "verwendet",
+  "sources.locations.deleted": "in der Quelle gelöscht",
+  "sources.locations.unreachable": "nicht erreichbar",
+  "sources.locations.pending": "Upload ausstehend"
 }

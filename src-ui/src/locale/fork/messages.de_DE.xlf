@@ -110,6 +110,66 @@
         <source><x id="path" equiv-text="item.path"/> will be indexed again with the next sync.</source>
         <target state="translated"><x id="path" equiv-text="item.path"/> wird bei der nächsten Synchronisation wieder indiziert.</target>
       </trans-unit>
+      <trans-unit id="sources.locations.deleted" datatype="html">
+        <source>deleted in source</source>
+        <target state="translated">in der Quelle gelöscht</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.duplicateNote" datatype="html">
+        <source>The same content exists in several places. They share this document; changes apply to all of them.</source>
+        <target state="translated">Derselbe Inhalt liegt an mehreren Orten. Sie teilen sich dieses Dokument; Änderungen gelten für alle.</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.ignore" datatype="html">
+        <source>Ignore</source>
+        <target state="translated">Ignorieren</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.ignoreBold" datatype="html">
+        <source>Stop indexing <x id="path" equiv-text="location.path"/>?</source>
+        <target state="translated"><x id="path" equiv-text="location.path"/> nicht mehr indizieren?</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.ignoreFailed" datatype="html">
+        <source>The file could not be ignored.</source>
+        <target state="translated">Die Datei konnte nicht ignoriert werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.ignoreMessage" datatype="html">
+        <source>The file itself stays untouched. It can be re-included on the sources page.</source>
+        <target state="translated">Die Datei selbst bleibt unverändert. Sie kann auf der Quellen-Seite wieder aufgenommen werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.ignoreTitle" datatype="html">
+        <source>Ignore file</source>
+        <target state="translated">Datei ignorieren</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.ignored" datatype="html">
+        <source><x id="path" equiv-text="location.path"/> is ignored from the next sync on.</source>
+        <target state="translated"><x id="path" equiv-text="location.path"/> wird ab der nächsten Synchronisation ignoriert.</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.open" datatype="html">
+        <source>Open in source</source>
+        <target state="translated">In der Quelle öffnen</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.openOneDrive" datatype="html">
+        <source>Open in OneDrive</source>
+        <target state="translated">In OneDrive öffnen</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.pending" datatype="html">
+        <source>upload pending</source>
+        <target state="translated">Upload ausstehend</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.preferred" datatype="html">
+        <source>used</source>
+        <target state="translated">verwendet</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.title" datatype="html">
+        <source>Original in a source</source>
+        <target state="translated">Original in einer Quelle</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.titleMany" datatype="html">
+        <source>Original in <x id="INTERPOLATION" equiv-text="{{ sources().locations.length }}"/> places</source>
+        <target state="translated">Original an <x id="INTERPOLATION" equiv-text="{{ sources().locations.length }}"/> Orten</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.unreachable" datatype="html">
+        <source>unreachable</source>
+        <target state="translated">nicht erreichbar</target>
+      </trans-unit>
       <trans-unit id="sources.page.accounts" datatype="html">
         <source>Accounts</source>
         <target state="translated">Konten</target>

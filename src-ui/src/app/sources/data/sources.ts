@@ -162,6 +162,7 @@ export interface IgnoredItem {
 export interface DocumentLocation {
   id: number
   drive: number
+  external_id: string
   drive_name: string
   drive_short_name: string
   drive_active: boolean

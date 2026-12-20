@@ -162,6 +162,7 @@
           <a ngbNavLink i18n>Details</a>
           <ng-template ngbNavContent>
             <div>
+              <pngx-sources-document-locations [documentId]="documentId()"></pngx-sources-document-locations> <!-- FORK(sources): where the original lives -->
               <pngx-input-text #inputTitle i18n-title title="Title" formControlName="title" [horizontal]="true" [suggestion]="suggestions()?.title" (keyup)="titleKeyUp($event)" [error]="error()?.title"></pngx-input-text>
               @if (!isFieldHidden(DocumentDetailFieldID.ArchiveSerialNumber)) {
                 <pngx-input-number i18n-title title="Archive serial number" [error]="error()?.archive_serial_number" [horizontal]="true" formControlName='archive_serial_number'></pngx-input-number>

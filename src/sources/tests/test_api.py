@@ -1555,6 +1555,7 @@ class TestDocumentLocations:
         assert data["locations"][0]["web_url"] == "https://example.test/open/Tax/x.pdf"
         assert data["locations"][0]["drive_short_name"] == "main"
         assert data["locations"][0]["file_name"] == "x.pdf"
+        assert data["locations"][0]["external_id"] == first.external_id
 
     def test_document_without_locations(self, admin_client: APIClient) -> None:
         document = DocumentFactory()

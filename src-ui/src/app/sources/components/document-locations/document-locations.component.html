@@ -1,0 +1,50 @@
+@if (sources()?.external) {
+  <div class="card mb-3 sources-document-locations">
+    <div class="card-body py-2">
+      <div class="small fw-semibold mb-1">
+        <pngx-bs-icon name="hdd-stack" class="me-1"></pngx-bs-icon>
+        @if (sources().duplicate) {
+          <ng-container i18n="@@sources.locations.titleMany">Original in {{ sources().locations.length }} places</ng-container>
+        } @else {
+          <ng-container i18n="@@sources.locations.title">Original in a source</ng-container>
+        }
+      </div>
+      @if (sources().duplicate) {
+        <p class="small text-muted mb-1 duplicate-note" i18n="@@sources.locations.duplicateNote">The same content exists in several places. They share this document; changes apply to all of them.</p>
+      }
+      <ul class="list-unstyled small mb-0">
+        @for (location of sources().locations; track location.id) {
+          <li class="d-flex align-items-center flex-wrap gap-1 py-1 location">
+            <span class="text-muted">{{ location.drive_name }}:</span>
+            <span class="font-monospace text-break me-1">{{ location.path }}</span>
+            @if (location.preferred) {
+              <span class="badge text-bg-primary preferred" i18n="@@sources.locations.preferred">used</span>
+            }
+            @switch (location.status) {
+              @case ('present') {}
+              @case ('deleted') {
+                <span class="badge text-bg-danger location-status" i18n="@@sources.locations.deleted">deleted in source</span>
+              }
+              @case ('unreachable') {
+                <span class="badge text-bg-warning location-status" i18n="@@sources.locations.unreachable">unreachable</span>
+              }
+              @case ('pending_upload') {
+                <span class="badge text-bg-info location-status" i18n="@@sources.locations.pending">upload pending</span>
+              }
+            }
+            <span class="ms-auto d-flex gap-2">
+              @if (location.web_url) {
+                <a class="btn btn-sm btn-link p-0 open-location" [href]="location.web_url" target="_blank" rel="noopener noreferrer">
+                  <pngx-bs-icon name="box-arrow-up-right" class="me-1"></pngx-bs-icon>{{ openLabel(location) }}
+                </a>
+              }
+              @if (permissionsService.isAdmin() && location.status === 'present') {
+                <button type="button" class="btn btn-sm btn-link p-0 text-danger ignore-location" (click)="ignore(location)" i18n="@@sources.locations.ignore">Ignore</button>
+              }
+            </span>
+          </li>
+        }
+      </ul>
+    </div>
+  </div>
+}
