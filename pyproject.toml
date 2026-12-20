@@ -331,6 +331,7 @@ testpaths = [
   "src/paperless_mail/tests/",
   "src/paperless_ai/tests",
   "src/sources/tests/",
+  "src/sources_local/tests/",
 ]
 
 [tool.pytest_env]

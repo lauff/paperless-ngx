@@ -41,3 +41,9 @@ def cache_max_bytes() -> int:
 
 def cache_ttl_seconds() -> int:
     return max(0, int(getattr(settings, "SOURCES_CACHE_TTL_SECONDS", 300) or 0))
+
+
+def state_dir() -> Path:
+    """Directory for adapter state that is too large for the DB cursor
+    (e.g. snapshots of local folders). ``<DATA_DIR>/sources``."""
+    return Path(settings.DATA_DIR) / "sources"

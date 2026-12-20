@@ -147,6 +147,7 @@ INSTALLED_APPS = [
     "documents.apps.DocumentsConfig",
     "paperless_mail.apps.PaperlessMailConfig",
     "sources.apps.SourcesConfig",  # FORK(sources): index-only sources core
+    "sources_local.apps.SourcesLocalConfig",  # FORK(sources): local folder adapter
     "django.contrib.admin",
     "rest_framework",
     "rest_framework.authtoken",
