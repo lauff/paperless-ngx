@@ -15,9 +15,11 @@ import {
   SourceAdapterType,
   SourceDrive,
 } from '../../data/sources'
+import { WINDOWS_AGENT_ADAPTER } from '../../data/windows-agent'
 import { SourcesService } from '../../services/sources.service'
 import { AddSourceDialogComponent } from '../add-source-dialog/add-source-dialog.component'
 import { DriveRulesDialogComponent } from '../drive-rules-dialog/drive-rules-dialog.component'
+import { WindowsAgentsComponent } from '../windows-agents/windows-agents.component'
 
 /** Navigates the browser; replaced in tests. */
 export const browserNavigation = {
@@ -39,6 +41,7 @@ export const browserNavigation = {
     BootstrapIconComponent,
     PageHeaderComponent,
     CustomDatePipe,
+    WindowsAgentsComponent,
   ],
 })
 export class SourcesPageComponent implements OnInit {
@@ -54,6 +57,15 @@ export class SourcesPageComponent implements OnInit {
   readonly drives = signal<SourceDrive[]>([])
   readonly adapters = signal<SourceAdapterType[]>([])
   readonly syncing = signal<Set<number>>(new Set())
+
+  /** Windows PCs are listed in their own card, not as accounts. */
+  readonly listedAccounts = computed(() =>
+    this.accounts().filter((a) => a.adapter_type !== WINDOWS_AGENT_ADAPTER)
+  )
+
+  readonly hasWindowsAgent = computed(() =>
+    this.adapters().some((a) => a.type_key === WINDOWS_AGENT_ADAPTER)
+  )
 
   readonly signInAdapters = computed(() =>
     this.adapters().filter((a) => a.capabilities.interactive_auth)
@@ -180,8 +192,11 @@ export class SourcesPageComponent implements OnInit {
       scrollable: true,
     })
     const dialog: AddSourceDialogComponent = modal.componentInstance
-    dialog.accounts.set(this.accounts())
-    dialog.adapters.set(this.adapters())
+    // Windows PCs are added by pairing, not in this dialog
+    dialog.accounts.set(this.listedAccounts())
+    dialog.adapters.set(
+      this.adapters().filter((a) => a.type_key !== WINDOWS_AGENT_ADAPTER)
+    )
     dialog.succeeded.subscribe((drive) => {
       this.toastService.showInfo(
         $localize`:@@sources.page.added:Source "${drive.name}:name:" added.`

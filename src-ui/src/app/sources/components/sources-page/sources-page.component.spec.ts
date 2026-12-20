@@ -19,8 +19,10 @@ import {
   SourceDrive,
 } from '../../data/sources'
 import { SourcesService } from '../../services/sources.service'
+import { WindowsAgentService } from '../../services/windows-agent.service'
 import { AddSourceDialogComponent } from '../add-source-dialog/add-source-dialog.component'
 import { DriveRulesDialogComponent } from '../drive-rules-dialog/drive-rules-dialog.component'
+import { WindowsAgentsComponent } from '../windows-agents/windows-agents.component'
 import {
   SourcesPageComponent,
   browserNavigation,
@@ -385,5 +387,70 @@ describe('SourcesPageComponent', () => {
     expect(component.healthClass('error')).toBe('text-bg-danger')
     expect(component.healthClass('never')).toBe('text-bg-secondary')
     expect(component.adapterOf(accounts[1])?.display_name).toBe('OneDrive')
+  })
+
+  describe('with the Windows agent installed', () => {
+    const agentAdapter: SourceAdapterType = {
+      type_key: 'windows_agent',
+      display_name: 'Windows PC',
+      capabilities: { ...caps, push_notifications: true },
+    }
+    const agentAccount: SourceAccount = {
+      id: 3,
+      adapter_type: 'windows_agent',
+      adapter_name: 'Windows PC',
+      name: 'Office PC',
+      kind: 'other',
+      status: 'ok',
+    }
+
+    beforeEach(() => {
+      ;(service.adapters as jest.Mock).mockReturnValue(
+        of([...adapters, agentAdapter])
+      )
+      ;(service.listAccounts as jest.Mock).mockReturnValue(
+        of([...accounts, agentAccount])
+      )
+      jest
+        .spyOn(TestBed.inject(WindowsAgentService), 'listDevices')
+        .mockReturnValue(of([]))
+    })
+
+    it('shows the Windows PCs card and lists PCs only there', () => {
+      create()
+      expect(component.hasWindowsAgent()).toBe(true)
+      expect(
+        fixture.debugElement.query(By.directive(WindowsAgentsComponent))
+      ).not.toBeNull()
+      expect(
+        fixture.debugElement.queryAll(By.css('.accounts li'))
+      ).toHaveLength(2)
+      expect(component.listedAccounts().map((a) => a.id)).toEqual([1, 2])
+    })
+
+    it('reloads the sources when the Windows PCs change', () => {
+      create()
+      fixture.debugElement
+        .query(By.directive(WindowsAgentsComponent))
+        .componentInstance.changed.emit()
+      expect(service.listDrives).toHaveBeenCalledTimes(2)
+    })
+
+    it('does not offer Windows PCs in the add-source dialog', () => {
+      create()
+      jest.spyOn(service, 'defaultRules').mockReturnValue(of([]))
+      fixture.debugElement.query(By.css('.add-source')).nativeElement.click()
+      const dialog = modal.componentInstance as AddSourceDialogComponent
+      expect(dialog.accounts()).toEqual(accounts)
+      expect(dialog.adapters()).toEqual(adapters)
+    })
+  })
+
+  it('hides the Windows PCs card without the agent adapter', () => {
+    create()
+    expect(component.hasWindowsAgent()).toBe(false)
+    expect(
+      fixture.debugElement.query(By.directive(WindowsAgentsComponent))
+    ).toBeNull()
   })
 })

@@ -19,7 +19,7 @@ The general rules in [AGENTS.md](../AGENTS.md) still apply. PRs go only to this 
 - Every changed or added line in upstream code is marked with `# FORK(sources): <reason>` (or a trailing `# FORK(sources)` when the reason is obvious). This keeps upstream merges reviewable: `git grep -n "FORK(sources)"` lists every touch point. When an upstream block has to be re-indented (e.g. wrapped in a condition), mark only its start with `# FORK(sources): begin, <reason>` and its end with `# FORK(sources): end` instead of every line.
 - The fork is based on upstream **releases**, never on upstream `dev`. Branches: `dev` = integration (PRs go here, upstream releases are merged here first), `main` = fork releases tagged `vX.Y.Z-fork.N`. See [UPSTREAM.md](UPSTREAM.md).
 - Fork frontend code lives in `src-ui/src/app/sources/` (standalone components, own service and routes); upstream templates only get small marked hooks. UI strings use explicit IDs `@@sources.*`; German texts are in `src-ui/src/locale/fork/de_DE.json` and compiled with `_fork/tools/fork_i18n.py` into `src-ui/src/locale/fork/messages.de_DE.xlf` (never edit upstream's `messages.*.xlf`).
-- Fork tests live next to the fork apps (`src/sources/tests/` …) and are registered in `testpaths` in `pyproject.toml`.
+- Fork tests live next to the fork apps (`src/sources/tests/` …) and are registered in `testpaths` in `pyproject.toml`. Fork Playwright tests live in `src-ui/e2e/sources/` (mocked `/api/sources/`).
 
 ## Issues and parallel work
 
