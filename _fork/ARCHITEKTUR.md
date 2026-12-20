@@ -4,7 +4,7 @@ Stand: 2026-12-18, Diskussionsgrundlage (noch nichts gebaut).
 
 ## Rahmen
 
-- Die Dokumente liegen in **mehreren OneDrive-Accounts** (privat und Business), insgesamt ca. **1 TB**. Sie werden dort weiter manuell verwaltet.
+- Die Dokumente liegen in **mehreren OneDrive-Accounts** (privat und Business) und in **SharePoint-Bibliotheken**, insgesamt ca. **1 TB**. Sie werden dort weiter manuell verwaltet.
 - paperless-ngx (dieser Fork) läuft als **Docker auf einem vServer**. Der vServer ist beliebig skalierbar.
 - **Keine lokale Kopie der Originale** auf dem vServer: Der Fork liest die Dokumente direkt online über die **Microsoft Graph API** (Entscheidung Markus, 2026-12-18).
 - Indiziert werden nur **Dokumente**, keine Fotos (Fotografien) und keine Videos.
@@ -38,15 +38,16 @@ OneDrive / SharePoint (Account 1..n)
 ### 1. Anbindung und Accounts
 
 - Eine App-Registrierung in Entra ID für „Konten in beliebigen Organisationen und persönliche Microsoft-Konten“, damit private und Business-Accounts über dieselbe App laufen.
-- Delegierte Berechtigungen `Files.Read` (bzw. `Files.ReadWrite` für Uploads) plus `offline_access`. Pro Account ein Refresh-Token, verschlüsselt in der DB.
-- Business-Tenants: Je nach Richtlinie muss ein Admin der App zustimmen.
+- Delegierte Berechtigungen `Files.Read.All` und `Sites.Read.All` (für SharePoint-Bibliotheken), für Uploads die `ReadWrite`-Varianten, plus `offline_access`.
+- SharePoint-Bibliotheken sind eigene Laufwerke (Drives) und werden wie ein OneDrive behandelt: eigene Delta-Abfrage, eigener Webhook. Welche Bibliotheken indiziert werden, wird pro Account ausgewählt. Pro Account ein Refresh-Token, verschlüsselt in der DB.
+- Business-Tenants: Markus kann die App dort selbst freigeben (Admin-Zustimmung).
 
 ### 2. Änderungen erkennen
 
 - Pro Laufwerk eine **Delta-Abfrage**: Erstlauf liefert alles, danach nur Änderungen (neu, geändert, verschoben, umbenannt, gelöscht).
 - Dokumente werden über **Drive-ID + Item-ID** identifiziert. Die ID bleibt beim Verschieben und Umbenennen gleich, es ist also kein Abgleich per Prüfsumme nötig. Inhaltsänderungen erkennt man am `cTag`.
 - **Webhooks** (Change Notifications) stoßen die Delta-Abfrage sofort an. Abos laufen nach höchstens ca. 30 Tagen ab und müssen erneuert werden ([Graph-Doku](https://learn.microsoft.com/graph/api/resources/subscription)); Polling alle paar Minuten als Fallback.
-- Filter (Dateiendung, ausgeschlossene Ordner) wird vor dem Download angewendet.
+- Filter vor dem Download: Fotos und Videos werden über **ausgeschlossene Pfade** ausgenommen. Scans gibt es auch als JPG/PNG, deshalb werden Bilder in eingeschlossenen Ordnern normal indiziert. Liegt dort doch einmal ein Foto, wird es ignoriert; optional erkennt eine Heuristik solche Fotos automatisch (Kamera-EXIF-Daten, kein erkennbarer Text nach OCR) und überspringt sie.
 
 ### 3. Indizieren
 
@@ -64,11 +65,38 @@ OneDrive / SharePoint (Account 1..n)
 - Ein Upload durchläuft wie upstream die Klassifizierung (Zuordnung, Workflows, KI-Tools).
 - Der **Speicherpfad** bestimmt das Ziel, mit Account als erstem Pfadteil, z. B. `business/Rechnungen/{{ correspondent }}/{{ created_year }}`.
 - Die Datei bleibt in einer lokalen **Outbox**, bis das Dokument freigegeben ist (Posteingangs-Tag entfernt). Dann Upload über Graph mit Konfliktverhalten „umbenennen“ (nie überschreiben); danach wird das Dokument auf die neue Item-ID umgestellt und die Outbox-Datei gelöscht.
-- **Ausnahme zur Grundregel:** paperless legt hier einmalig eine **neue** Datei an. Danach gilt sie als vom Nutzer verwaltet.
+- **Ausnahme zur Grundregel (bestätigt von Markus, 2026-12-18):** paperless legt hier einmalig eine **neue** Datei an, nach Freigabe und im Ordner aus dem Speicherpfad. Danach gilt sie als vom Nutzer verwaltet und wird nie verschoben, umbenannt oder gelöscht.
+
+## Quellen als Plugins
+
+OneDrive ist die erste, aber nicht die einzige denkbare Quelle (Zustimmung Markus, 2026-12-18). Der Fork trennt deshalb von Anfang an zwischen einem **zentralen Kern** und **Quellen-Adaptern**.
+
+**Kern (einmal im Fork):** Anbindung an den Consumer, Original-Proxy für die REST-API, Outbox und Upload-Freigabe, Sperren der Bearbeitungsfunktionen, Verwaltung von Konten und Sync-Ständen.
+
+**Schnittstelle „Quelle“ (pro Adapter):**
+
+- `changes(cursor)`: Änderungen seit dem letzten Stand (neu, geändert, verschoben, gelöscht), jeweils mit stabiler ID und neuem Cursor.
+- `fetch(item)`: Datei temporär bereitstellen (für OCR und Download).
+- `upload(ziel, datei)`: optional, für Uploads aus paperless.
+- `capabilities`: Push-Benachrichtigung oder nur Polling, stabile IDs ja/nein, Upload ja/nein.
+
+**Registrierung:** wie bei upstream-Parsern per Signal bzw. als eigene Django-App (vgl. Consume-Plugins in `src/documents/plugins/base.py`). So bleibt der Abstand zum Upstream klein.
+
+**Mögliche Adapter:**
+
+| Quelle | Änderungen | Stabile IDs |
+|---|---|---|
+| OneDrive/SharePoint (Graph) | Delta + Webhook | ja |
+| Google Drive | Changes-API + Push | ja |
+| Dropbox | Cursor + Longpoll | ja |
+| Lokaler Ordner, SMB, NFS | inotify / Polling | nein (Prüfsumme) |
+| WebDAV/Nextcloud, S3 | Polling über ETag | nein (Prüfsumme) |
+
+**Erster Schritt:** Schnittstelle plus zwei Adapter, OneDrive/SharePoint und lokaler Ordner. Der lokale Adapter dient zum Testen und zeigt, dass die Schnittstelle nicht auf Graph zugeschnitten ist.
 
 ## Eingriff in den Fork
 
-- Neue, gekapselte Django-App (z. B. `onedrive_source`): Accounts/OAuth, Delta-Sync als Celery-Task, Webhook-Endpunkt, Fetch, Upload.
+- Gekapselte Django-Apps: ein Kern (z. B. `sources`) und je Quelle ein Adapter (z. B. `sources_onedrive` mit OAuth, Delta-Sync als Celery-Task, Webhook-Endpunkt, Fetch, Upload).
 - Upstream greift an ca. 15 Stellen (Dateien) über `source_path` direkt auf das Original zu (Consumer, Download-View, Bulk-Edit, Sanity-Checker, Export, Workflows …). Diese Zugriffe sollen über **eine** Hilfsfunktion laufen, die bei Graph-Dokumenten eine temporäre Kopie liefert.
 - Funktionen, die das Original verändern (Seiten drehen/löschen, Zusammenführen/Teilen), werden für OneDrive-Dokumente gesperrt oder erzeugen nur neue Dokumente.
 - Automatisches Umbenennen/Verschieben (`FILENAME_FORMAT`, Speicherpfade für bestehende Dokumente) ist abgeschaltet.
@@ -80,7 +108,4 @@ OneDrive / SharePoint (Account 1..n)
 
 ## Offene Punkte
 
-- Ist die Ausnahme für Uploads (einmaliges Anlegen neuer Dateien in OneDrive) so in Ordnung?
-- Werden Scans auch als JPG/PNG abgelegt? Dann reicht ein Filter nach Dateityp nicht, und es braucht ausgeschlossene Ordner (z. B. Kamera-Uploads).
-- Business-Accounts: Ist eine App-Zustimmung im Tenant möglich?
-- Sollen auch SharePoint-Bibliotheken (nicht nur persönliche OneDrives) eingebunden werden?
+- Keine. Nächster Schritt: Umsetzungsplan für Kern, Schnittstelle und die ersten zwei Adapter.
