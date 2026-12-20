@@ -2,12 +2,11 @@
 
 How to run the fork on a (virtual) server with Docker Compose. The example files are in [`_fork/deploy/`](deploy/):
 
-| File                                              | Purpose                                                                      |
-| ------------------------------------------------- | ---------------------------------------------------------------------------- |
-| [`docker-compose.yml`](deploy/docker-compose.yml) | paperless, PostgreSQL, Valkey (Redis), optional Caddy as HTTPS reverse proxy |
-| [`env.example`](deploy/env.example)               | → `.env`: image tag, database password, host name, local source folder       |
-| [`fork.env.example`](deploy/fork.env.example)     | → `fork.env`: paperless settings and secrets, sources, OneDrive app          |
-| [`Caddyfile`](deploy/Caddyfile)                   | HTTPS with an automatic Let's Encrypt certificate                            |
+| File                                              | Purpose                                                                |
+| ------------------------------------------------- | ---------------------------------------------------------------------- |
+| [`docker-compose.yml`](deploy/docker-compose.yml) | paperless, PostgreSQL, Valkey (Redis)                                  |
+| [`env.example`](deploy/env.example)               | → `.env`: image tag, database password, host name, local source folder |
+| [`fork.env.example`](deploy/fork.env.example)     | → `fork.env`: paperless settings and secrets, sources, OneDrive app    |
 
 The general upstream documentation (users, OCR, mail, backups with the document exporter) applies unchanged: [docs.paperless-ngx.com](https://docs.paperless-ngx.com/setup/).
 
@@ -33,7 +32,7 @@ Without `PAPERLESS_SOURCES_SECRET_KEY` the refresh tokens are encrypted with `PA
 ## 1. Prepare the server
 
 - Docker Engine with the Compose plugin.
-- A DNS name pointing to the server (A/AAAA record), ports 80 and 443 reachable from the internet. HTTPS is needed for the Microsoft sign-in redirect and for OneDrive webhooks. Without a public name, paperless also works behind a VPN with your own certificate; OneDrive then finds changes by polling only.
+- A reverse proxy with HTTPS in front of paperless (not part of this example, e.g. the Traefik or nginx already running on the server) and a DNS name for it. HTTPS is needed for the Microsoft sign-in redirect and for OneDrive webhooks; webhooks additionally need the name to be reachable from the internet. Without that, OneDrive finds changes by polling only.
 - The local folders to index, readable by the user given as `USERMAP_UID`/`USERMAP_GID` (default 1000).
 
 ## 2. Choose the image
@@ -62,20 +61,28 @@ chmod 600 .env fork.env
 openssl rand -base64 48   # once for PAPERLESS_SECRET_KEY, once for PAPERLESS_SOURCES_SECRET_KEY
 ```
 
-- `.env`: `POSTGRES_PASSWORD`, `PAPERLESS_HOST`, `LOCAL_SOURCE_DIR`, `PAPERLESS_TAG`.
-- `fork.env`: both secret keys, `PAPERLESS_URL=https://<PAPERLESS_HOST>`, time zone, OCR languages, `USERMAP_UID`/`USERMAP_GID`.
+- `.env`: `POSTGRES_PASSWORD`, `LOCAL_SOURCE_DIR`, `PAPERLESS_TAG`.
+- `fork.env`: both secret keys, `PAPERLESS_URL` = the public HTTPS URL, e.g. `https://paperless.example.org`, time zone, OCR languages, `USERMAP_UID`/`USERMAP_GID`.
 - More local folders: add one read-only bind mount per folder under `webserver.volumes`, e.g. `- /mnt/nas/scans:/sources/scans:ro`. The path inside the container (`/sources/scans`) is what you enter as folder when adding the source in Paperless.
-- OneDrive and SharePoint: register the Entra app as described in [GRAPH.md](GRAPH.md) (redirect URI `https://<PAPERLESS_HOST>/api/sources/oauth/callback/`) and fill in `PAPERLESS_SOURCES_ONEDRIVE_*`. Keep `PAPERLESS_SOURCES_ONEDRIVE_WEBHOOK_URL` only if the server is reachable from the internet.
+- OneDrive and SharePoint: register the Entra app as described in [GRAPH.md](GRAPH.md) (redirect URI `<PAPERLESS_URL>/api/sources/oauth/callback/`) and fill in `PAPERLESS_SOURCES_ONEDRIVE_*`. Keep `PAPERLESS_SOURCES_ONEDRIVE_WEBHOOK_URL` only if the server is reachable from the internet.
 
 ## 4. Start
 
 ```bash
-docker compose --profile proxy up -d    # with Caddy; without the profile, port 8000 is published on 127.0.0.1 only
+docker compose up -d
 docker compose exec webserver python3 manage.py createsuperuser
 docker compose logs -f webserver        # first start runs the migrations
 ```
 
-With your own reverse proxy (nginx, Traefik …) drop `--profile proxy`, proxy `https://<PAPERLESS_HOST>` to `127.0.0.1:8000`, allow large request bodies and pass WebSocket upgrades (`/ws/`), as described in the upstream docs.
+### Reverse proxy
+
+HTTPS is terminated by your own reverse proxy (e.g. Traefik). It must:
+
+- route the public HTTPS URL to the paperless container on port **8000**: either `127.0.0.1:8000` on the host (published by the example) or the container directly over a shared Docker network (then the `ports` entry can be removed);
+- pass **WebSocket** upgrades through (paperless uses them under `/ws/` for status updates);
+- allow large request bodies (uploads) and long timeouts for downloads.
+
+Set `PAPERLESS_URL` in `fork.env` to exactly that public HTTPS URL. paperless uses it for the Microsoft sign-in redirect URI and for links; it must match the redirect URI registered in the Entra app.
 
 ## 5. Add sources and check
 
@@ -88,7 +95,7 @@ With your own reverse proxy (nginx, Traefik …) drop `--profile proxy`, proxy `
 ```bash
 # set the new PAPERLESS_TAG in .env
 docker compose pull
-docker compose --profile proxy up -d
+docker compose up -d
 ```
 
 Migrations run on start. Back up first (below). Downgrades are not supported once new migrations ran.
