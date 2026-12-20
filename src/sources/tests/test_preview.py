@@ -159,3 +159,11 @@ class TestQueueSync:
         ):
             task_id = services.rules_changed(drive)
         apply_async.assert_called_once_with(args=(drive.pk,), task_id=task_id)
+
+    def test_rules_changed_forces_full_listing(self, drive, settings) -> None:
+        from sources.models import SyncState
+
+        settings.SOURCES_ENABLED = False  # nothing queued, cursor still reset
+        SyncState.objects.update_or_create(drive=drive, defaults={"cursor": "page-7"})
+        assert services.rules_changed(drive) is None
+        assert SyncState.objects.get(drive=drive).cursor is None

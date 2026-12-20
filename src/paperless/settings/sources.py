@@ -21,6 +21,7 @@ __all__ = [
     "SOURCES_CACHE_TTL_SECONDS",
     "SOURCES_ENABLED",
     "SOURCES_ENUM_NAME_OVERRIDES",
+    "SOURCES_IGNORE_DELETED",
     "SOURCES_ONEDRIVE_CLIENT_ID",
     "SOURCES_ONEDRIVE_CLIENT_SECRET",
     "SOURCES_ONEDRIVE_MAX_CONCURRENCY",
@@ -52,6 +53,13 @@ SOURCES_CACHE_MAX_MB: int = get_int_from_env("PAPERLESS_SOURCES_CACHE_MAX_MB", 0
 SOURCES_CACHE_TTL_SECONDS: int = get_int_from_env(
     "PAPERLESS_SOURCES_CACHE_TTL_SECONDS",
     300,
+)
+
+# When a document is deleted permanently (trash emptied), add its files to the
+# ignore list of their drives, so the next sync does not index them again.
+SOURCES_IGNORE_DELETED: bool = get_bool_from_env(
+    "PAPERLESS_SOURCES_IGNORE_DELETED",
+    "true",
 )
 
 # How often all active drives are synced (crontab, or "disable").
