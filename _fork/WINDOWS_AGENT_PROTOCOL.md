@@ -3,7 +3,7 @@
 The Windows agent makes files on a Windows PC available to the index-only fork. paperless runs on a server that cannot reach the PC, so the **agent opens the connection**: one long-lived WebSocket over HTTPS, outbound only. No ports are opened on the PC.
 
 - Server side: source adapter `windows_agent` in `src/sources_windows_agent/` (epic [#95](https://github.com/lauff/paperless-ngx/issues/95)).
-- Agent side: separate repository [lauff/paperless-windows-agent](https://github.com/lauff/paperless-windows-agent) (.NET 8, tray app).
+- Agent side: separate repository [lauff/paperless-windows-agent](https://github.com/lauff/paperless-windows-agent) (.NET 10, tray app).
 
 This document is the contract between both sides. Changes to it need a matching change on both sides and, if incompatible, a new protocol version.
 
@@ -17,13 +17,13 @@ This document is the contract between both sides. Changes to it need a matching 
  │  - local index+journal  │                │        ▲  │ channel layer (Redis)          │
  │  - hashes (SHA-256,     │                │        │  ▼                                │
  │    QuickXorHash)        │                │   WindowsAgentAdapter (Celery worker,     │
- │  - upload target folder │                │   download proxy in web process)          │
+ │  - uploads into shares  │                │   download proxy in web process)          │
  └─────────────────────────┘                └──────────────────────────────────────────┘
 ```
 
 - The agent shares **folders** ("shares"). Each share enabled by an admin becomes one `SourceDrive` of the `windows_agent` account that represents the paired PC.
 - The server asks, the agent answers: `list`, `changes`, `stat`, `download`, `upload`. The only unsolicited agent messages are `hello`, `changes_available`, `heartbeat` and share updates.
-- The agent never writes into shares. The only write is `upload`, which creates a **new** file in the one upload target folder configured on the agent.
+- The agent never changes existing files. The only write is `upload`, which creates a **new** file in a share where the user allowed uploads on the PC (`uploads_allowed`). Which share and folder an upload goes to is decided by paperless' upload rules, as for OneDrive drives.
 
 ## Transport
 
@@ -87,11 +87,11 @@ Every request gets exactly one final answer: its result type or `error`. Streams
   "name": "Documents",
   "native_root": "D:\\Documents",
   "file_system": "NTFS",
-  "upload_target": false
+  "uploads_allowed": false
 }
 ```
 
-`share_id` is chosen by the agent and stays stable for the lifetime of the share on that PC. `native_root` is used only to translate native paths in path rules (`D:\Documents\Scans\**` → `/Scans/**`, see `native_to_source_path`).
+`share_id` is chosen by the agent and stays stable for the lifetime of the share on that PC. `uploads_allowed` is set by the user per shared folder in the tray app; only such shares accept `upload`, and the server offers them as upload targets (drive capability `upload`). `native_root` is used only to translate native paths in path rules (`D:\Documents\Scans\**` → `/Scans/**`, see `native_to_source_path`).
 
 ## Handshake
 
@@ -131,7 +131,7 @@ Every request gets exactly one final answer: its result type or `error`. Streams
 
 4. If no common protocol version exists, the server closes with `4426`. The tray app then shows "update required".
 
-The agent sends `shares_changed` with the full share list whenever the user adds or removes a folder; the server answers with `welcome`-style `shares_state`.
+The agent sends `shares_changed` with the full share list whenever the user adds, removes or renames a folder or changes `uploads_allowed`; the server answers with `welcome`-style `shares_state`.
 
 ## Heartbeat and presence
 
@@ -168,7 +168,7 @@ Full listing of a share, paged. Used for `changes(None)` and invalid cursors.
 
 Change: `{"kind": "created"|"modified"|"moved"|"deleted", "item": <Item>, "old_path": "/old/path.pdf"}` (`old_path` only for `moved`; for `deleted` only `file_id` and `path` are required).
 
-- The cursor is opaque to the server (the agent uses its journal sequence number).
+- The cursor is opaque to the server (the agent uses `j:<index epoch>.<journal sequence>`).
 - If the agent cannot serve a cursor (journal truncated, index rebuilt, share re-added) it answers `{"reset": true}` with no changes; the adapter then runs a `list`, matching the `changes(cursor)` contract in [ADAPTER.md](ADAPTER.md).
 - Folder events are never reported; a renamed folder produces `moved` for every file below it.
 
@@ -194,16 +194,18 @@ Change: `{"kind": "created"|"modified"|"moved"|"deleted", "item": <Item>, "old_p
 
 - The agent checks that `file_id` still matches `path`; otherwise `error not_found`.
 - If the file changes while it is read (size/mtime differ at the end), the agent sends `error changed` instead of `stream_end`; the server discards the data.
-- `range` is honored if the agent announced the `range` feature; `sha256` in `stream_end` then covers only the range.
+- `range` is honored if the agent announced the `range` feature; `sha256` in `stream_end` then covers only the range. `range.end` is **inclusive**; `null` means "to the end of the file".
+- `stream_start.size` is always the full file size, also for a range.
 
 ### `upload`
 
-Creates a new file in the agent's upload target folder (the only write in the protocol).
+Creates a new file in a share with `uploads_allowed` (the only write in the protocol).
 
 ```json
 {
   "type": "upload",
   "body": {
+    "share_id": "s-4b1e…",
     "folder": "/2024",
     "name": "Scan 2024-12-20.pdf",
     "size": 52311,
@@ -212,10 +214,12 @@ Creates a new file in the agent's upload target folder (the only write in the pr
 }
 ```
 
-1. Agent checks: an upload target is configured, `folder` resolves inside it, free space is sufficient. Else `error upload_not_allowed` / `outside_share` / `no_space`.
+1. Agent checks: the share is known and enabled (else `share_unknown`), the user allowed uploads into it (else `upload_not_allowed`), `folder` (relative to the share root) and `name` resolve inside the share (else `outside_share`), free space is sufficient (else `no_space`). Missing subfolders of `folder` are created.
 2. Agent → `upload_ready` `{"stream_id": "<upload id>"}`; the server sends binary chunks (credit from the agent, see below) and `stream_end`.
-3. Agent writes to a hidden temp file `.paperless-upload-<id>.tmp` in the target folder, verifies size and SHA-256, then creates the final name **without overwriting** (`CreateNew`; on conflict `name (1).pdf`, `name (2).pdf` …). The temp file is deleted on any failure.
-4. Agent → `upload_result` `{"path": "/2024/Scan 2024-12-20 (1).pdf", "item": <Item>}`.
+3. Agent writes to a hidden temp file `.paperless-upload-<id>.tmp` (created with `CreateNew`) in the target folder, verifies size and SHA-256, then renames it to the final name **without ever replacing a file** (on conflict `name (1).pdf`, `name (2).pdf` …). The temp file, and folders created for this upload, are deleted on any failure. Temp files never appear in `list`/`changes`.
+4. Agent → `upload_result` `{"path": "/2024/Scan 2024-12-20 (1).pdf", "item": <Item>}`; `path` is relative to the share root. The file then shows up in the share's journal as `created`, so the next sync links it to the uploaded document.
+
+The server ends the upload data with `stream_end` `{"bytes", "sha256"}`, identified by `reply_to` = the `upload` request id (or by a `stream_id` field in the body). The agent grants credit with `stream_credit` as it writes; data beyond the granted credit, a gap in `seq`, more bytes than `size` or 2 minutes without data abort the upload with `error invalid_request`.
 
 The agent never overwrites, moves or deletes an existing file, also not on server request. There is no message type for that.
 
@@ -225,7 +229,7 @@ Server → agent: updated `hints` or `heartbeat_interval`. → `configure_ack`.
 
 ### Token rotation and revocation
 
-- Server → `rotate_token` `{"token": "<new>", "old_valid_until": "<now + 10 min>"}`. The agent stores the new token (DPAPI, current user), answers `rotate_ack`, and uses the new token from the next connection on. The server deletes the old token hash after the ack or at `old_valid_until`.
+- Server → `rotate_token` `{"token": "<new>", "old_valid_until": "<now + 10 min>"}`. The agent stores the new token (DPAPI, current user), answers `rotate_ack`, and uses the new token from the next connection on. The server deletes the old token hash after the ack or at `old_valid_until`. The server stores the new token hash before it sends `rotate_token`. If the server rejects the new token while `old_valid_until` has not passed, the agent retries once with the old token.
 - Server → `revoked` and close `4401` when an admin removes the device. The agent deletes its token and shows "pairing required".
 
 ## Notifications (agent → server)
@@ -254,7 +258,7 @@ Server → agent: updated `hints` or `heartbeat_interval`. → `configure_ack`.
 | `share_unknown`      | Share removed or disabled on the agent    | drive status "share missing"                     |
 | `busy`               | Too many streams / agent paused           | `Throttled(retry_after)`                         |
 | `no_space`           | Upload target full                        | upload retried later                             |
-| `upload_not_allowed` | No upload target configured               | upload stays in the outbox                       |
+| `upload_not_allowed` | Uploads not allowed for this share        | upload stays in the outbox                       |
 | `hash_mismatch`      | Upload data did not match `sha256`        | retry upload                                     |
 | `invalid_request`    | Malformed or unknown message              | bug, logged                                      |
 
@@ -294,7 +298,7 @@ Wrong codes count towards a rate limit (5 per minute per IP, 20 per code-hour); 
 - Device tokens: 256 bit random, stored hashed, rotated (default every 30 days), revocable per device in the UI.
 - The agent only serves files inside enabled shares: it resolves every path against the share root, refuses `..`, does not follow reparse points (symlinks, junctions) out of the share and opens files read-only (`FileAccess.Read`, sharing `ReadWrite | Delete`, so it never blocks the user's programs).
 - Cloud placeholders (e.g. OneDrive "files on demand") are skipped by default so the agent never triggers downloads; OneDrive is indexed via the Graph adapter anyway.
-- Uploads only into the one configured target folder, only as new files.
+- Uploads only into shares where the user allowed them on the PC, only as new files; existing files are never opened for writing.
 - Limits: JSON 1 MiB, chunk 256 KiB, parallel streams per agent, pairing rate limit, connection attempt rate limit (`4429`).
 - Logs on both sides contain paths but never tokens or file contents.
 
