@@ -98,7 +98,7 @@ OneDrive is the first but not the only conceivable source (agreed by the owner, 
 
 When a file source is added (a OneDrive, a SharePoint library, a local folder …), the user specifies which paths are **included** and which are **excluded**. Rules can be edited later; changes apply retroactively.
 
-**Rule format:** one glob expression per rule, gitignore-like:
+**Rule format:** one glob expression per rule, gitignore-like (full reference: [PATH_RULES.md](PATH_RULES.md)):
 
 - Paths, folders, file patterns and extensions in one syntax: `Finance/**`, `**/Camera Roll/**`, `*.pdf`, `Scans/*.{jpg,png}`, `**/~$*`.
 - `*` matches within one path segment, `**` across segments, `?` one character, `{a,b}` alternatives, `[abc]` character classes.
