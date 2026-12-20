@@ -1,9 +1,9 @@
 """Handling of change events reported by adapters.
 
 The sync runner (:mod:`sources.sync`) hands every event to an
-:class:`EventHandler`. The full handler that creates, updates and removes
-document locations is implemented in #34; until then the base class only
-counts events, so the sync machinery can be exercised end to end.
+:class:`EventHandler`. The handler used in production is
+:class:`sources.indexer.IndexingHandler`; this base class only counts events
+and is used by tests of the sync machinery.
 """
 
 from __future__ import annotations

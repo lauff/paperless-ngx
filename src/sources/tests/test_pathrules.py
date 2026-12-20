@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 
 import pytest
@@ -365,4 +366,12 @@ class TestPerformance:
         # Typically ~0.5s. Coverage tracing (as in CI) slows every Python line
         # down several times, so the bound is relaxed there; the < 1s goal is
         # checked in runs without coverage.
-        assert elapsed < (10.0 if coverage_active() else 1.0), f"{elapsed:.2f}s"
+        # Shared CI runners are noisy; the bound guards against regressions of
+        # an order of magnitude, not against a slow machine.
+        if coverage_active():
+            bound = 10.0
+        elif os.environ.get("CI"):
+            bound = 3.0
+        else:
+            bound = 1.0
+        assert elapsed < bound, f"{elapsed:.2f}s"

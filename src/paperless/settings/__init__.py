@@ -148,6 +148,7 @@ INSTALLED_APPS = [
     "paperless_mail.apps.PaperlessMailConfig",
     "sources.apps.SourcesConfig",  # FORK(sources): index-only sources core
     "sources_local.apps.SourcesLocalConfig",  # FORK(sources): local folder adapter
+    "sources_onedrive.apps.SourcesOneDriveConfig",  # FORK(sources): OneDrive/SharePoint adapter
     "django.contrib.admin",
     "rest_framework",
     "rest_framework.authtoken",
