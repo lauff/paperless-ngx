@@ -56,6 +56,7 @@ export class DriveRulesDialogComponent implements OnInit {
   readonly ignoredCount = signal(0)
   readonly ignoredPage = signal(1)
   readonly loadingIgnored = signal(false)
+  readonly savingPhotoHeuristic = signal(false)
 
   readonly target = computed<DriveTarget | null>(() => {
     const drive = this.drive()
@@ -157,6 +158,33 @@ export class DriveRulesDialogComponent implements OnInit {
 
   get ignoredPages(): number {
     return Math.max(1, Math.ceil(this.ignoredCount() / IGNORED_PAGE_SIZE))
+  }
+
+  setPhotoHeuristic(enabled: boolean) {
+    const drive = this.drive()
+    if (!drive?.id || this.savingPhotoHeuristic()) return
+    this.savingPhotoHeuristic.set(true)
+    this.sourcesService
+      .updateDrive(drive.id, { photo_heuristic: enabled })
+      .subscribe({
+        next: (updated) => {
+          this.savingPhotoHeuristic.set(false)
+          this.drive.set({ ...drive, photo_heuristic: updated.photo_heuristic })
+          this.toastService.showInfo(
+            updated.photo_heuristic
+              ? $localize`:@@sources.photos.enabled:New images that look like photos are ignored from now on.`
+              : $localize`:@@sources.photos.disabled:New images are indexed again without the photo check.`
+          )
+        },
+        error: (e) => {
+          this.savingPhotoHeuristic.set(false)
+          this.drive.set({ ...drive })
+          this.toastService.showError(
+            $localize`:@@sources.photos.failed:The setting could not be saved.`,
+            e
+          )
+        },
+      })
   }
 
   reinclude(item: IgnoredItem) {

@@ -38,6 +38,8 @@ __all__ = [
     "SOURCES_ONEDRIVE_TIMEOUT",
     "SOURCES_ONEDRIVE_UPLOAD",
     "SOURCES_ONEDRIVE_WEBHOOK_URL",
+    "SOURCES_PHOTO_MIN_WORDS",
+    "SOURCES_PHOTO_OCR_TIMEOUT",
     "SOURCES_SECRET_KEY",
     "SOURCES_SYNC_CRON",
     "SOURCES_TMP_DIR",
@@ -75,6 +77,17 @@ SOURCES_IGNORE_DELETED: bool = get_bool_from_env(
 
 # How often all active drives are synced (crontab, or "disable").
 SOURCES_SYNC_CRON: str = os.getenv("PAPERLESS_SOURCES_SYNC_CRON", "*/5 * * * *")
+
+# Photo heuristic (#36, enabled per drive): a new image that looks like a
+# photo (camera EXIF etc.) is still indexed when a quick OCR pass finds at
+# least this many words, e.g. a phone shot of a receipt.
+SOURCES_PHOTO_MIN_WORDS: int = get_int_from_env("PAPERLESS_SOURCES_PHOTO_MIN_WORDS", 15)
+# Seconds the OCR pass of the photo heuristic may take; on timeout the image
+# is indexed.
+SOURCES_PHOTO_OCR_TIMEOUT: int = get_int_from_env(
+    "PAPERLESS_SOURCES_PHOTO_OCR_TIMEOUT",
+    60,
+)
 
 # --- Upload path back to the sources (outbox), see _fork/UPLOADS.md ---
 

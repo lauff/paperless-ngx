@@ -25,7 +25,9 @@ Per event:
 5. **New file:** attached to an existing document when size + source hash
    match (no download); otherwise downloaded to a temporary copy and queued
    for index-only consumption, which attaches it to an identical document
-   by SHA-256 or creates a new one.
+   by SHA-256 or creates a new one. If the drive has the photo heuristic
+   enabled (#36), a new image that looks like a photo is not queued but
+   recorded as ignored (reason ``heuristic``), see :mod:`sources.photos`.
 
 Handling is idempotent: a page may be processed again after an aborted run,
 and a file queued twice ends up as one location.
@@ -57,7 +59,10 @@ from sources.duplicates import store_location
 from sources.handlers import EventHandler
 from sources.models import DocumentLocation
 from sources.models import IgnoredItem
+from sources.models import PhotoCheckExemption
 from sources.pathrules import RuleSet
+from sources.photos import check_image
+from sources.photos import is_image
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -107,6 +112,17 @@ class IndexingHandler(EventHandler):
         )
         self.extensions = frozenset(
             ext.lower() for ext in get_supported_file_extensions()
+        )
+        self.photo_check = bool(getattr(drive, "photo_heuristic", False))
+        self.photo_exempt: set[str] = (
+            set(
+                PhotoCheckExemption.objects.filter(drive=drive).values_list(
+                    "external_id",
+                    flat=True,
+                ),
+            )
+            if self.photo_check
+            else set()
         )
 
     # --- entry points ----------------------------------------------------
@@ -285,8 +301,44 @@ class IndexingHandler(EventHandler):
         if match is not None:
             store_location(match, self._spec(item), sha256=item.sha256 or "")
             return "attached"
-        self._queue(item, self._spec(item))
+        copy = self.borrow(item)
+        try:
+            if self._looks_like_photo(item, copy):
+                return "heuristic"
+            self._queue(item, self._spec(item), copy=copy)
+        except BaseException:
+            copy.unlink(missing_ok=True)
+            raise
         return "queued"
+
+    # --- photo heuristic (#36) --------------------------------------------
+
+    def _looks_like_photo(self, item: SourceItem, copy: Path) -> bool:
+        """Check a new image; a photo is recorded as ignored and its copy removed.
+
+        Only new files are checked: a file that is already indexed stays,
+        and a file the user re-included is exempt.
+        """
+        if (
+            not self.photo_check
+            or not item.external_id
+            or item.external_id in self.photo_exempt
+            or not is_image(item.path)
+        ):
+            return False
+        verdict = check_image(copy)
+        if not verdict.is_photo:
+            logger.debug(f"Photo check: indexing {item.path} ({verdict.describe()})")
+            return False
+        IgnoredItem.objects.get_or_create(
+            drive=self.drive,
+            external_id=item.external_id,
+            defaults={"path": item.path, "reason": IgnoredItem.Reason.HEURISTIC},
+        )
+        self.ignored.add(item.external_id)
+        copy.unlink(missing_ok=True)
+        logger.info(f"Skipping {item.path}: looks like a photo ({verdict.describe()})")
+        return True
 
     # --- consumption -----------------------------------------------------
 
@@ -314,8 +366,9 @@ class IndexingHandler(EventHandler):
         *,
         overrides: DocumentMetadataOverrides | None = None,
         root_document_id: int | None = None,
+        copy: Path | None = None,
     ) -> None:
-        copy = self.borrow(item)
+        copy = copy if copy is not None else self.borrow(item)
         overrides = overrides or DocumentMetadataOverrides()
         overrides.filename = item.name
         input_doc = ConsumableDocument(

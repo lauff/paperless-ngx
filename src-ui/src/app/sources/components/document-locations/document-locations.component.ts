@@ -9,8 +9,10 @@ import { SourcesService } from '../../services/sources.service'
 
 /**
  * Where the original of a document lives: all its locations in sources, with
- * a link to open each in the source and an action to ignore a file. Embedded
- * in the document detail; renders nothing for documents stored by paperless.
+ * a link to open each in the source and an action to ignore a file. For new
+ * uploads it shows the upload to the source (target preview, state, approval).
+ * Embedded in the document detail; renders nothing for other documents
+ * stored by paperless.
  */
 @Component({
   selector: 'pngx-sources-document-locations',
@@ -25,6 +27,7 @@ export class DocumentLocationsComponent {
 
   readonly documentId = input<number | undefined>(undefined)
   readonly sources = signal<DocumentSources | null>(null)
+  readonly approving = signal(false)
 
   constructor() {
     effect(() => {
@@ -48,6 +51,42 @@ export class DocumentLocationsComponent {
     return location.adapter_type === 'onedrive'
       ? $localize`:@@sources.locations.openOneDrive:Open in OneDrive`
       : $localize`:@@sources.locations.open:Open in source`
+  }
+
+  uploadPending(): boolean {
+    const upload = this.sources()?.upload
+    return !!upload && upload.status !== 'done'
+  }
+
+  canApprove(): boolean {
+    const upload = this.sources()?.upload
+    if (!upload) return false
+    return (
+      upload.status === 'failed' ||
+      (upload.status === 'waiting' && !upload.approved && !!upload.target)
+    )
+  }
+
+  approveUpload() {
+    const id = this.documentId()
+    if (!id) return
+    this.approving.set(true)
+    this.sourcesService.approveUpload(id).subscribe({
+      next: () => {
+        this.approving.set(false)
+        this.toastService.showInfo(
+          $localize`:@@sources.upload.approved:The upload to the source has been started.`
+        )
+        this.load(id)
+      },
+      error: (e) => {
+        this.approving.set(false)
+        this.toastService.showError(
+          $localize`:@@sources.upload.approveFailed:The upload could not be started.`,
+          e
+        )
+      },
+    })
   }
 
   ignore(location: DocumentLocation) {

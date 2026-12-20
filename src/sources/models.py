@@ -127,6 +127,8 @@ class SourceDrive(models.Model):
     # Lower value = preferred when a document has several locations.
     priority = models.IntegerField(_("priority"), default=100)
     case_sensitive = models.BooleanField(_("case-sensitive path rules"), default=False)
+    # Skip new images that look like photos (camera EXIF, no text), see #36.
+    photo_heuristic = models.BooleanField(_("skip photos automatically"), default=False)
     created = models.DateTimeField(_("created"), auto_now_add=True)
 
     class Meta:
@@ -340,6 +342,36 @@ class IgnoredItem(models.Model):
 
     def __str__(self) -> str:
         return f"{self.drive.short_name}:{self.path}"
+
+
+class PhotoCheckExemption(models.Model):
+    """A file the user re-included after the photo heuristic ignored it (#36).
+
+    The heuristic never ignores it again. Keyed by external ID like
+    ``IgnoredItem``.
+    """
+
+    drive = models.ForeignKey(
+        SourceDrive,
+        on_delete=models.CASCADE,
+        related_name="photo_exemptions",
+        verbose_name=_("drive"),
+    )
+    external_id = models.CharField(_("external ID"), max_length=1024)
+    created = models.DateTimeField(_("created"), auto_now_add=True)
+
+    class Meta:
+        verbose_name = _("photo check exemption")
+        verbose_name_plural = _("photo check exemptions")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["drive", "external_id"],
+                name="sources_photo_exemption_unique_external_id",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.drive.short_name}:{self.external_id}"
 
 
 class OutboxItem(SoftDeleteModel):

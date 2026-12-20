@@ -74,6 +74,7 @@ export interface SourceDrive {
   active?: boolean
   priority?: number
   case_sensitive?: boolean
+  photo_heuristic?: boolean
   health?: DriveHealth
   sync_state?: SyncState | null
   rule_count?: number
@@ -155,7 +156,7 @@ export interface IgnoredItem {
   drive_name: string
   external_id: string
   path: string
-  reason: 'manual' | 'heuristic'
+  reason: 'manual' | 'heuristic' | 'deleted'
   created: string
 }
 
@@ -178,6 +179,21 @@ export interface DocumentLocation {
   preferred: boolean
 }
 
+/** Outbox state of an uploaded document (see _fork/UPLOADS.md) */
+export interface DocumentUpload {
+  status: 'waiting' | 'queued' | 'uploading' | 'done' | 'failed'
+  /** Approval mode: inbox, immediate or manual */
+  approval: string
+  approved: boolean
+  /** /<drive short name>/<path>: preview while waiting, the uploaded file afterwards */
+  target: string | null
+  drive: number | null
+  drive_name: string | null
+  error: string
+  attempts: number
+  uploaded_at: string | null
+}
+
 export interface DocumentSources {
   document: number
   external: boolean
@@ -187,6 +203,8 @@ export interface DocumentSources {
   blocked_operations: string[]
   duplicate: boolean
   locations: DocumentLocation[]
+  /** null if the document never was in the upload outbox */
+  upload: DocumentUpload | null
 }
 
 export interface IndexedDocuments {
