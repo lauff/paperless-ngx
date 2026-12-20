@@ -3,7 +3,7 @@
 export type RuleKind = 'include' | 'exclude'
 
 export type DriveHealth =
-  'ok' | 'error' | 'never' | 'inactive' | 'reauth_required'
+  'ok' | 'error' | 'never' | 'inactive' | 'reauth_required' | 'offline'
 
 export type AccountKind = 'personal' | 'business' | 'other'
 
@@ -178,6 +178,21 @@ export interface DocumentLocation {
   preferred: boolean
 }
 
+/** Outbox state of an uploaded document (see _fork/UPLOADS.md) */
+export interface DocumentUpload {
+  status: 'waiting' | 'queued' | 'uploading' | 'done' | 'failed'
+  /** Approval mode: inbox, immediate or manual */
+  approval: string
+  approved: boolean
+  /** /<drive short name>/<path>: preview while waiting, the uploaded file afterwards */
+  target: string | null
+  drive: number | null
+  drive_name: string | null
+  error: string
+  attempts: number
+  uploaded_at: string | null
+}
+
 export interface DocumentSources {
   document: number
   external: boolean
@@ -187,6 +202,8 @@ export interface DocumentSources {
   blocked_operations: string[]
   duplicate: boolean
   locations: DocumentLocation[]
+  /** null if the document never was in the upload outbox */
+  upload: DocumentUpload | null
 }
 
 export interface IndexedDocuments {

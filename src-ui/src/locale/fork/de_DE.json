@@ -183,5 +183,18 @@
   "sources.agent.deviceRevoked": "Die Kopplung dieses PCs wurde aufgehoben.",
   "sources.agent.enableFailed": "Der Ordner konnte nicht aktiviert werden.",
   "sources.agent.disabled": "„{name}“ wird nicht mehr indiziert. Seine Dokumente bleiben in Paperless.",
-  "sources.agent.disableFailed": "Der Ordner konnte nicht deaktiviert werden."
+  "sources.agent.disableFailed": "Der Ordner konnte nicht deaktiviert werden.",
+  "sources.upload.title": "Upload in eine Quelle",
+  "sources.upload.waiting": "wartet auf Freigabe",
+  "sources.upload.queued": "eingeplant",
+  "sources.upload.uploading": "wird hochgeladen",
+  "sources.upload.failed": "nicht möglich",
+  "sources.upload.target": "Ziel:",
+  "sources.upload.hintInbox": "Die Datei wird einmalig in die Quelle geschrieben, sobald kein Posteingangs-Tag mehr gesetzt ist. Das Ziel bestimmt der Speicherpfad; danach ändert Paperless die Datei nie mehr.",
+  "sources.upload.hintManual": "Die Datei wird nach der Freigabe einmalig in die Quelle geschrieben. Das Ziel bestimmt der Speicherpfad; danach ändert Paperless die Datei nie mehr.",
+  "sources.upload.retry": "Erneut versuchen",
+  "sources.upload.approve": "Jetzt hochladen",
+  "sources.upload.approved": "Der Upload in die Quelle wurde gestartet.",
+  "sources.upload.approveFailed": "Der Upload konnte nicht gestartet werden.",
+  "sources.status.offline": "Offline"
 }

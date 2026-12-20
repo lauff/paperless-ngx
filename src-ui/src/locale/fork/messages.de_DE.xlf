@@ -698,6 +698,10 @@
         <source>Not synced yet</source>
         <target state="translated">Noch nicht synchronisiert</target>
       </trans-unit>
+      <trans-unit id="sources.status.offline" datatype="html">
+        <source>Offline</source>
+        <target state="translated">Offline</target>
+      </trans-unit>
       <trans-unit id="sources.status.ok" datatype="html">
         <source>OK</source>
         <target state="translated">OK</target>
@@ -741,6 +745,54 @@
       <trans-unit id="sources.test.noInclude" datatype="html">
         <source>No include rule matches.</source>
         <target state="translated">Keine Einschluss-Regel passt.</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.approve" datatype="html">
+        <source>Upload now</source>
+        <target state="translated">Jetzt hochladen</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.approveFailed" datatype="html">
+        <source>The upload could not be started.</source>
+        <target state="translated">Der Upload konnte nicht gestartet werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.approved" datatype="html">
+        <source>The upload to the source has been started.</source>
+        <target state="translated">Der Upload in die Quelle wurde gestartet.</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.failed" datatype="html">
+        <source>not possible</source>
+        <target state="translated">nicht möglich</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.hintInbox" datatype="html">
+        <source>The file is written once into the source as soon as no inbox tag is left. The storage path decides the target; afterwards Paperless never changes the file.</source>
+        <target state="translated">Die Datei wird einmalig in die Quelle geschrieben, sobald kein Posteingangs-Tag mehr gesetzt ist. Das Ziel bestimmt der Speicherpfad; danach ändert Paperless die Datei nie mehr.</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.hintManual" datatype="html">
+        <source>The file is written once into the source after approval. The storage path decides the target; afterwards Paperless never changes the file.</source>
+        <target state="translated">Die Datei wird nach der Freigabe einmalig in die Quelle geschrieben. Das Ziel bestimmt der Speicherpfad; danach ändert Paperless die Datei nie mehr.</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.queued" datatype="html">
+        <source>queued</source>
+        <target state="translated">eingeplant</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.retry" datatype="html">
+        <source>Try again</source>
+        <target state="translated">Erneut versuchen</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.target" datatype="html">
+        <source>Target:</source>
+        <target state="translated">Ziel:</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.title" datatype="html">
+        <source>Upload to a source</source>
+        <target state="translated">Upload in eine Quelle</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.uploading" datatype="html">
+        <source>uploading</source>
+        <target state="translated">wird hochgeladen</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.waiting" datatype="html">
+        <source>waiting for approval</source>
+        <target state="translated">wartet auf Freigabe</target>
       </trans-unit>
     </body>
   </file>

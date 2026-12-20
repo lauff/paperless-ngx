@@ -294,6 +294,7 @@ export class SourcesPageComponent implements OnInit {
       case 'error':
         return 'text-bg-danger'
       case 'reauth_required':
+      case 'offline':
         return 'text-bg-warning'
       default:
         return 'text-bg-secondary'

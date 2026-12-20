@@ -385,6 +385,7 @@ describe('SourcesPageComponent', () => {
     create()
     expect(component.healthClass('reauth_required')).toBe('text-bg-warning')
     expect(component.healthClass('error')).toBe('text-bg-danger')
+    expect(component.healthClass('offline')).toBe('text-bg-warning')
     expect(component.healthClass('never')).toBe('text-bg-secondary')
     expect(component.adapterOf(accounts[1])?.display_name).toBe('OneDrive')
   })

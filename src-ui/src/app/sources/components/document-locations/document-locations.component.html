@@ -1,3 +1,52 @@
+@if (uploadPending()) {
+  <div class="card mb-3 sources-document-upload">
+    <div class="card-body py-2">
+      <div class="small fw-semibold mb-1 d-flex align-items-center gap-2">
+        <pngx-bs-icon name="box-arrow-up" class="me-1"></pngx-bs-icon>
+        <ng-container i18n="@@sources.upload.title">Upload to a source</ng-container>
+        @switch (sources().upload.status) {
+          @case ('waiting') {
+            <span class="badge text-bg-secondary upload-status" i18n="@@sources.upload.waiting">waiting for approval</span>
+          }
+          @case ('queued') {
+            <span class="badge text-bg-info upload-status" i18n="@@sources.upload.queued">queued</span>
+          }
+          @case ('uploading') {
+            <span class="badge text-bg-info upload-status" i18n="@@sources.upload.uploading">uploading</span>
+          }
+          @case ('failed') {
+            <span class="badge text-bg-danger upload-status" i18n="@@sources.upload.failed">not possible</span>
+          }
+        }
+      </div>
+      @if (sources().upload.target) {
+        <div class="small upload-target">
+          <span class="text-muted" i18n="@@sources.upload.target">Target:</span>
+          <span class="font-monospace text-break ms-1">{{ sources().upload.target }}</span>
+        </div>
+      }
+      @if (sources().upload.error) {
+        <p class="small text-danger mb-1 upload-error">{{ sources().upload.error }}</p>
+      }
+      @if (sources().upload.status === 'waiting' && !sources().upload.approved) {
+        @if (sources().upload.approval === 'inbox') {
+          <p class="small text-muted mb-1 upload-hint" i18n="@@sources.upload.hintInbox">The file is written once into the source as soon as no inbox tag is left. The storage path decides the target; afterwards Paperless never changes the file.</p>
+        } @else {
+          <p class="small text-muted mb-1 upload-hint" i18n="@@sources.upload.hintManual">The file is written once into the source after approval. The storage path decides the target; afterwards Paperless never changes the file.</p>
+        }
+      }
+      @if (canApprove()) {
+        <button type="button" class="btn btn-sm btn-outline-primary approve-upload" [disabled]="approving()" (click)="approveUpload()">
+          @if (sources().upload.status === 'failed') {
+            <ng-container i18n="@@sources.upload.retry">Try again</ng-container>
+          } @else {
+            <ng-container i18n="@@sources.upload.approve">Upload now</ng-container>
+          }
+        </button>
+      }
+    </div>
+  </div>
+}
 @if (sources()?.external) {
   <div class="card mb-3 sources-document-locations">
     <div class="card-body py-2">
