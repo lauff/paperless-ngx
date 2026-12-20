@@ -358,13 +358,16 @@ class TestIndexOnlyConsumption:
         assert not Document.objects.exists()
         assert not DocumentLocation.objects.exists()
 
-    def test_same_item_twice_creates_no_second_location(
+    def test_same_item_with_new_content_keeps_one_location(
         self,
         paperless_dirs: PaperlessDirs,
         drive,
         source_root: Path,
         simple_digital_pdf_file: Path,
     ) -> None:
+        # The (drive, external ID) row is reused: the item's location moves to
+        # the document of its current content. The event handling (#34)
+        # decides what happens to a document left without locations.
         first = source_root / "a.pdf"
         second = source_root / "b.png"
         shutil.copy2(simple_digital_pdf_file, first)
@@ -373,17 +376,18 @@ class TestIndexOnlyConsumption:
             borrow(first, paperless_dirs.scratch_dir),
             spec_for(drive, "/a.pdf", external_id="SAME"),
         )
-        with pytest.raises(ConsumerError):
-            consume(
-                borrow(second, paperless_dirs.scratch_dir),
-                spec_for(drive, "/b.png", external_id="SAME"),
-            )
-        assert Document.objects.count() == 1
-        assert DocumentLocation.objects.count() == 1
+        consume(
+            borrow(second, paperless_dirs.scratch_dir),
+            spec_for(drive, "/b.png", external_id="SAME"),
+        )
+        assert Document.objects.count() == 2
+        location = DocumentLocation.objects.get()
+        assert location.path == "/b.png"
+        assert location.document.checksum == sha256(second)
         assert files_below(paperless_dirs.originals_dir) == []
 
     @pytest.mark.parametrize("delete_duplicates", [False, True])
-    def test_duplicate_content_only_deletes_the_copy(
+    def test_duplicate_content_becomes_another_location(
         self,
         paperless_dirs: PaperlessDirs,
         drive,
@@ -392,9 +396,9 @@ class TestIndexOnlyConsumption:
         simple_digital_pdf_file: Path,
         delete_duplicates: bool,  # noqa: FBT001
     ) -> None:
-        # Identical files become one document with several locations in #39,
-        # before the consumer runs. The consumer itself keeps upstream's
-        # duplicate behaviour; either way only the borrowed copy is deleted.
+        # Upstream's duplicate setting does not matter for indexed files (#39):
+        # the copy is attached to the existing document, only the borrowed
+        # copy is deleted.
         settings.CONSUMER_DELETE_DUPLICATES = delete_duplicates
         first = source_root / "a.pdf"
         second = source_root / "copy of a.pdf"
@@ -403,12 +407,12 @@ class TestIndexOnlyConsumption:
         consume(borrow(first, paperless_dirs.scratch_dir), spec_for(drive, "/a.pdf"))
         borrowed = borrow(second, paperless_dirs.scratch_dir)
         result = consume(borrowed, spec_for(drive, "/copy of a.pdf"))
-        if delete_duplicates:
-            assert result["duplicate_of"] == Document.objects.get().pk
-            assert DocumentLocation.objects.count() == 1
-        else:
-            assert Document.objects.count() == 2
-            assert DocumentLocation.objects.count() == 2
+        document = Document.objects.get()
+        assert "attached it as another location" in result["reason"]
+        assert sorted(document.source_locations.values_list("path", flat=True)) == [
+            "/a.pdf",
+            "/copy of a.pdf",
+        ]
         assert not borrowed.exists()
         assert second.is_file()
         assert first.is_file()
