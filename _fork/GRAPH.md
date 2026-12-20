@@ -9,7 +9,7 @@ The OneDrive/SharePoint adapter (`src/sources_onedrive/`) reads files through Mi
 2. **Name**: e.g. `paperless-ngx`.
 3. **Supported account types**: _Accounts in any organizational directory (Any Microsoft Entra ID tenant - Multitenant) and personal Microsoft accounts (e.g. Skype, Xbox)_.
    - Only work accounts of one organization? Choose _single tenant_ and set `PAPERLESS_SOURCES_ONEDRIVE_TENANT` to that tenant (see below). Personal accounts then cannot sign in.
-4. **Redirect URI**: platform **Web**, value `https://<your-paperless-host>/api/sources/oauth/callback/`.
+4. **Redirect URI**: platform **Web**, value `https://<your-paperless-host>/api/sources/oauth/callback/`. paperless builds it from `PAPERLESS_URL` (set it when paperless runs behind a reverse proxy), otherwise from the request.
    - Must match exactly (scheme, host, trailing slash). Personal accounts require `https://` except for `http://localhost`.
 5. **Register**, then note the **Application (client) ID** from the overview page.
 
@@ -44,17 +44,16 @@ Afterwards every user of that tenant can connect their account without a consent
 
 ## 5. Configure paperless
 
-| Variable                                     | Default  | Meaning                                                                                                                  |
-| -------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `PAPERLESS_SOURCES_ONEDRIVE_CLIENT_ID`       | –        | Application (client) ID. Without it the OneDrive adapter cannot connect accounts.                                        |
-| `PAPERLESS_SOURCES_ONEDRIVE_CLIENT_SECRET`   | –        | Client secret value                                                                                                      |
-| `PAPERLESS_SOURCES_ONEDRIVE_TENANT`          | `common` | `common` (personal + work), `organizations`, `consumers`, or a tenant ID/domain for single-tenant apps                   |
-| `PAPERLESS_SOURCES_ONEDRIVE_REDIRECT_URI`    | derived  | Set it when paperless runs behind a proxy and the derived URL (`<scheme>://<host>/api/sources/oauth/callback/`) is wrong |
-| `PAPERLESS_SOURCES_ONEDRIVE_UPLOAD`          | `false`  | Request write permissions for uploads. Changing it requires signing in again.                                            |
-| `PAPERLESS_SOURCES_ONEDRIVE_MAX_RETRIES`     | `5`      | Attempts per Graph request on 429/5xx/network errors                                                                     |
-| `PAPERLESS_SOURCES_ONEDRIVE_MAX_RETRY_WAIT`  | `120`    | Longest `Retry-After` (seconds) a worker waits; longer waits end the sync run and it is retried later                    |
-| `PAPERLESS_SOURCES_ONEDRIVE_MAX_CONCURRENCY` | `4`      | Parallel Graph calls per account and worker process                                                                      |
-| `PAPERLESS_SOURCES_ONEDRIVE_TIMEOUT`         | `60`     | HTTP timeout in seconds                                                                                                  |
+| Variable                                     | Default  | Meaning                                                                                                |
+| -------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------ |
+| `PAPERLESS_SOURCES_ONEDRIVE_CLIENT_ID`       | –        | Application (client) ID. Without it the OneDrive adapter cannot connect accounts.                      |
+| `PAPERLESS_SOURCES_ONEDRIVE_CLIENT_SECRET`   | –        | Client secret value                                                                                    |
+| `PAPERLESS_SOURCES_ONEDRIVE_TENANT`          | `common` | `common` (personal + work), `organizations`, `consumers`, or a tenant ID/domain for single-tenant apps |
+| `PAPERLESS_SOURCES_ONEDRIVE_UPLOAD`          | `false`  | Request write permissions for uploads. Changing it requires signing in again.                          |
+| `PAPERLESS_SOURCES_ONEDRIVE_MAX_RETRIES`     | `5`      | Attempts per Graph request on 429/5xx/network errors                                                   |
+| `PAPERLESS_SOURCES_ONEDRIVE_MAX_RETRY_WAIT`  | `120`    | Longest `Retry-After` (seconds) a worker waits; longer waits end the sync run and it is retried later  |
+| `PAPERLESS_SOURCES_ONEDRIVE_MAX_CONCURRENCY` | `4`      | Parallel Graph calls per account and worker process                                                    |
+| `PAPERLESS_SOURCES_ONEDRIVE_TIMEOUT`         | `60`     | HTTP timeout in seconds                                                                                |
 
 Refresh tokens are stored encrypted in `SourceAccount` (key `PAPERLESS_SOURCES_SECRET_KEY`, fallback `PAPERLESS_SECRET_KEY`). Losing or changing that key means every account has to sign in again.
 

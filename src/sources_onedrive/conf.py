@@ -36,10 +36,6 @@ def tenant() -> str:
     return str(_get("TENANT", "common")) or "common"
 
 
-def redirect_uri() -> str:
-    return str(_get("REDIRECT_URI", ""))
-
-
 def upload_enabled() -> bool:
     return bool(_get("UPLOAD", default=False))
 

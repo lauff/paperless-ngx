@@ -25,7 +25,6 @@ __all__ = [
     "SOURCES_ONEDRIVE_MAX_CONCURRENCY",
     "SOURCES_ONEDRIVE_MAX_RETRIES",
     "SOURCES_ONEDRIVE_MAX_RETRY_WAIT",
-    "SOURCES_ONEDRIVE_REDIRECT_URI",
     "SOURCES_ONEDRIVE_TENANT",
     "SOURCES_ONEDRIVE_TIMEOUT",
     "SOURCES_ONEDRIVE_UPLOAD",
@@ -68,12 +67,6 @@ SOURCES_ONEDRIVE_CLIENT_SECRET: str = os.getenv(
 # "common" (personal + work accounts), "organizations", "consumers" or a
 # tenant ID/domain for a single-tenant app registration.
 SOURCES_ONEDRIVE_TENANT: str = os.getenv("PAPERLESS_SOURCES_ONEDRIVE_TENANT", "common")
-# Redirect URI registered in Entra. Empty: derived from the request
-# (<scheme>://<host>/api/sources/oauth/callback/).
-SOURCES_ONEDRIVE_REDIRECT_URI: str = os.getenv(
-    "PAPERLESS_SOURCES_ONEDRIVE_REDIRECT_URI",
-    "",
-)
 # Request write permissions (needed for uploads, #31). Off: read-only scopes.
 SOURCES_ONEDRIVE_UPLOAD: bool = get_bool_from_env(
     "PAPERLESS_SOURCES_ONEDRIVE_UPLOAD",

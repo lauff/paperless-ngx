@@ -17,7 +17,6 @@ KEYS = (
     "CLIENT_ID",
     "CLIENT_SECRET",
     "TENANT",
-    "REDIRECT_URI",
     "UPLOAD",
     "MAX_RETRIES",
     "MAX_RETRY_WAIT",
@@ -45,7 +44,6 @@ class TestEnvironment:
         assert mod.SOURCES_ONEDRIVE_CLIENT_ID == ""
         assert mod.SOURCES_ONEDRIVE_CLIENT_SECRET == ""
         assert mod.SOURCES_ONEDRIVE_TENANT == "common"
-        assert mod.SOURCES_ONEDRIVE_REDIRECT_URI == ""
         assert mod.SOURCES_ONEDRIVE_UPLOAD is False
         assert mod.SOURCES_ONEDRIVE_MAX_RETRIES == 5
         assert mod.SOURCES_ONEDRIVE_MAX_RETRY_WAIT == 120
@@ -57,7 +55,6 @@ class TestEnvironment:
             "CLIENT_ID": "cid",
             "CLIENT_SECRET": "sec",
             "TENANT": "contoso.onmicrosoft.com",
-            "REDIRECT_URI": "https://p.example/api/sources/oauth/callback/",
             "UPLOAD": "true",
             "MAX_RETRIES": "2",
             "MAX_RETRY_WAIT": "30",
@@ -70,7 +67,6 @@ class TestEnvironment:
         assert mod.SOURCES_ONEDRIVE_CLIENT_ID == "cid"
         assert mod.SOURCES_ONEDRIVE_CLIENT_SECRET == "sec"
         assert mod.SOURCES_ONEDRIVE_TENANT == "contoso.onmicrosoft.com"
-        assert mod.SOURCES_ONEDRIVE_REDIRECT_URI.endswith("/oauth/callback/")
         assert mod.SOURCES_ONEDRIVE_UPLOAD is True
         assert mod.SOURCES_ONEDRIVE_MAX_RETRIES == 2
         assert mod.SOURCES_ONEDRIVE_MAX_RETRY_WAIT == 30
