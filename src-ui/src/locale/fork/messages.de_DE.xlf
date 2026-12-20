@@ -2,6 +2,10 @@
 <xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">
   <file source-language="en-US" target-language="de-DE" datatype="plaintext" original="ng2.template">
     <body>
+      <trans-unit id="sources.actions.blocked" datatype="html">
+        <source>Not available: the original lives in a source and is never changed by Paperless.</source>
+        <target state="translated">Nicht verfügbar: Das Original liegt in einer Quelle und wird von Paperless nie verändert.</target>
+      </trans-unit>
       <trans-unit id="sources.add.account" datatype="html">
         <source>Account</source>
         <target state="translated">Konto</target>
@@ -81,6 +85,10 @@
       <trans-unit id="sources.close" datatype="html">
         <source>Close</source>
         <target state="translated">Schließen</target>
+      </trans-unit>
+      <trans-unit id="sources.delete.note" datatype="html">
+        <source>The original file stays untouched in its source; this only affects the document in Paperless.</source>
+        <target state="translated">Die Originaldatei bleibt in ihrer Quelle unverändert; betroffen ist nur das Dokument in Paperless.</target>
       </trans-unit>
       <trans-unit id="sources.ignored.help" datatype="html">
         <source>Single files that are not indexed although the rules include them. Re-including a file indexes it with the next sync.</source>

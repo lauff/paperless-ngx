@@ -58,6 +58,7 @@ from sources.models import IgnoredItem
 from sources.models import PathRule
 from sources.models import SourceAccount
 from sources.models import SourceDrive
+from sources.operations import BLOCKED_OPERATIONS
 from sources.preview import PREVIEW_MAX_FILES
 from sources.preview import RuleErrors
 from sources.preview import preview
@@ -715,10 +716,14 @@ class DocumentSourcesView(APIView):
             .order_by("drive__priority", "drive_id", "pk"),
         )
         preferred = preferred_location(document)
+        # Same rule as the backend check in sources.operations
+        indexed = bool(locations) and not document.filename
         data = DocumentSourcesSerializer(
             {
                 "document": document.pk,
                 "external": bool(locations),
+                "indexed": indexed,
+                "blocked_operations": sorted(BLOCKED_OPERATIONS) if indexed else [],
                 "duplicate": len(locations) > 1,
                 "locations": locations,
             },

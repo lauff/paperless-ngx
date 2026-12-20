@@ -36,6 +36,8 @@ function location(overrides: Partial<DocumentLocation> = {}): DocumentLocation {
 const external: DocumentSources = {
   document: 12,
   external: true,
+  indexed: true,
+  blocked_operations: ['edit_pdf'],
   duplicate: true,
   locations: [
     location(),
@@ -123,7 +125,14 @@ describe('DocumentLocationsComponent', () => {
   it('renders nothing for documents stored by paperless or on errors', () => {
     setup(
       false,
-      of({ document: 12, external: false, duplicate: false, locations: [] })
+      of({
+        document: 12,
+        external: false,
+        indexed: false,
+        blocked_operations: [],
+        duplicate: false,
+        locations: [],
+      })
     )
     expect(fixture.nativeElement.textContent.trim()).toBe('')
     ;(service.documentSources as jest.Mock).mockReturnValue(

@@ -685,5 +685,13 @@ class DocumentLocationSerializer(serializers.ModelSerializer):
 class DocumentSourcesSerializer(serializers.Serializer):
     document = serializers.IntegerField()
     external = serializers.BooleanField()
+    indexed = serializers.BooleanField(
+        help_text="The original lives only in a source (no stored file); "
+        "file operations are blocked.",
+    )
+    blocked_operations = serializers.ListField(
+        child=serializers.CharField(),
+        help_text="bulk_edit methods rejected for this document.",
+    )
     duplicate = serializers.BooleanField()
     locations = DocumentLocationSerializer(many=True)

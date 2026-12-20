@@ -63,9 +63,11 @@
         <pngx-bs-icon width="1em" height="1em" name="diagram-3" class="me-2"></pngx-bs-icon><span i18n>More like this</span>
       </button>
 
-      <button ngbDropdownItem (click)="editPdf()" [disabled]="!userIsOwner || !userCanEdit || originalContentRenderType !== ContentRenderType.PDF">
+      <!-- FORK(sources): begin, file operations are blocked for indexed documents -->
+      <button ngbDropdownItem (click)="editPdf()" [disabled]="!userIsOwner || !userCanEdit || originalContentRenderType !== ContentRenderType.PDF || sourcesState.blocks(documentId(), 'edit_pdf')" [title]="sourcesState.blockedHint(documentId(), 'edit_pdf') ?? ''">
         <pngx-bs-icon name="pencil" class="me-2"></pngx-bs-icon><ng-container i18n>PDF Editor</ng-container>
       </button>
+      <!-- FORK(sources): end -->
 
       <div class="d-flex" *pngxIfPermissions="{ action: PermissionAction.View, type: PermissionType.OcrTemplate }">
         <button ngbDropdownItem (click)="runZoneOcr()" [disabled]="!userCanEdit || networkActive()">
@@ -84,9 +86,11 @@
       </div>
 
       @if (userIsOwner && (requiresPassword || password)) {
-        <button ngbDropdownItem (click)="removePassword()" [disabled]="!password">
+        <!-- FORK(sources): begin, file operations are blocked for indexed documents -->
+        <button ngbDropdownItem (click)="removePassword()" [disabled]="!password || sourcesState.blocks(documentId(), 'remove_password')" [title]="sourcesState.blockedHint(documentId(), 'remove_password') ?? ''">
           <pngx-bs-icon name="unlock" class="me-2"></pngx-bs-icon><ng-container i18n>Remove Password</ng-container>
         </button>
+        <!-- FORK(sources): end -->
       }
     </div>
   </div>
