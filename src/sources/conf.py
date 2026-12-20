@@ -1,0 +1,43 @@
+"""Resolved settings of the sources app.
+
+``paperless.settings.sources`` only reads the environment. Fallbacks that
+depend on other settings are applied here, at call time, so tests can
+override them with ``settings`` fixtures.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from django.conf import settings
+
+
+def enabled() -> bool:
+    """Whether syncing of external sources is switched on."""
+    return bool(getattr(settings, "SOURCES_ENABLED", False))
+
+
+def tmp_dir() -> Path:
+    """Directory for temporary copies of external originals.
+
+    Defaults to ``<SCRATCH_DIR>/sources``. It is never a source root and never
+    inside ``MEDIA_ROOT``.
+    """
+    configured = getattr(settings, "SOURCES_TMP_DIR", None)
+    if configured:
+        return Path(configured)
+    return Path(settings.SCRATCH_DIR) / "sources"
+
+
+def secret_key() -> str:
+    """Key material for encrypting stored credentials."""
+    return getattr(settings, "SOURCES_SECRET_KEY", None) or settings.SECRET_KEY
+
+
+def cache_max_bytes() -> int:
+    """Upper bound of the fetched-originals cache; 0 means disabled."""
+    return max(0, int(getattr(settings, "SOURCES_CACHE_MAX_MB", 0) or 0)) * 1024 * 1024
+
+
+def cache_ttl_seconds() -> int:
+    return max(0, int(getattr(settings, "SOURCES_CACHE_TTL_SECONDS", 300) or 0))
