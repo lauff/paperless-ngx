@@ -128,7 +128,13 @@ class DummyAdapter(SourceAdapter):
         stable_ids=True,
         upload=True,
         streaming=True,
+        preview=True,
     )
+
+    def list_paths(self, limit: int | None = None):
+        self._check()
+        paths = sorted(f.path for f in self.backend.files.values())
+        return iter(paths if limit is None else paths[:limit])
 
     @property
     def backend(self) -> DummyBackend:

@@ -47,6 +47,19 @@ A source adapter connects one kind of storage (OneDrive/SharePoint, a local fold
 | `upload(folder, name, file)`    | Optional (`capabilities.upload`). Create a **new** file; on name conflicts pick another name.                                                                                                                                                                          |
 | `native_to_source_path(native)` | Optional. Translate a native absolute path (file system path, web URL) into a source path for path rules; `None` if not a native form of this adapter, `ValueError` if outside the source.                                                                             |
 
+| `list_paths(limit)` | Optional (`capabilities.preview`). Source paths of all files for the path rule preview, before a drive is saved. Must be cheap and side-effect free: no hashing, no stored state, no cursor. Rules are applied by the caller. Default raises `PreviewNotSupported`. |
+| `web_url(item)` | Optional. Link that opens the file in the source's web UI ("Open in OneDrive"), or `None` (default). Must be cheap. |
+
+Adapters whose accounts are connected through a browser sign-in (OAuth) set `capabilities.interactive_auth=True` and implement these **class methods** (they run before a drive exists; the data classes are in [`src/sources/connect.py`](../src/sources/connect.py)). The views own state, session and redirects; adapters stay stateless. Defaults raise `ConnectNotSupported`.
+
+| Class method                                         | Contract                                                                                                                                                                  |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `start_auth(*, redirect_uri, state, kind)`           | Returns `AuthStart(authorize_url, session_data)`. `session_data` (e.g. a PKCE verifier) is kept in the user's session until the callback.                                 |
+| `finish_auth(*, redirect_uri, params, session_data)` | `params` is the callback's full query. Returns `AccountInfo(name, kind, tenant_id, username, credentials)`. Raises `AuthExpired` or `ValueError` with a readable message. |
+| `admin_consent_url(*, redirect_uri, state, tenant)`  | Optional. URL where a tenant admin grants consent.                                                                                                                        |
+| `list_available_drives(account, *, search=None)`     | `AvailableDrive(external_id, name, kind, web_url, site_name)` entries that can be added as sources.                                                                       |
+| `list_folders(account, drive_external_id, path="/")` | `FolderEntry(name, path)` sub folders, for choosing the root folder.                                                                                                      |
+
 `SourceItem.external_id` identifies a file within its drive. If the storage has stable IDs that survive moves (OneDrive item IDs), set `capabilities.stable_ids=True` and report moves as `MOVED` with the same ID. Without stable IDs, report a move either as `MOVED` or as `DELETED` + `CREATED`; the core matches by content hash.
 
 Fill in `sha256` and `source_hash` (e.g. `quickXorHash`) when they are cheap to get: they are used to group duplicates without downloading.
