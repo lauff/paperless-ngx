@@ -129,6 +129,64 @@ class TestCheck:
         assert fc.find_markers(tmp_path) == {}
 
 
+class TestUpstreamBase:
+    """Base selection with a release ref and a dev ref."""
+
+    @pytest.fixture
+    def layered(self, repo: Path) -> Path:
+        # Upstream history: 'release' -> 'updev' (a fix on upstream dev).
+        # The fork has merged both, as after an early upstream-dev sync.
+        run(repo, "checkout", "-q", "-b", "updev", "upstream")
+        (repo / "other.py").write_text("B = 2  # upstream fix\n")
+        run(repo, "commit", "-qam", "upstream fix")
+        run(repo, "branch", "release", "upstream")
+        run(repo, "checkout", "-q", "main")
+        run(repo, "merge", "-q", "--no-edit", "updev")
+        return repo
+
+    def test_single_release_ref_reports_upstream_dev_fixes(
+        self,
+        layered: Path,
+    ) -> None:
+        assert fc.check(layered, upstream="release") == [
+            f"other.py: differs from release but is not listed in {fc.DOC}",
+        ]
+
+    def test_newest_merge_base_wins(self, layered: Path) -> None:
+        assert fc.check(layered, upstream=["release", "updev"]) == []
+        assert fc.check(layered, upstream=["updev", "release"]) == []
+
+    def test_upstream_base_picks_descendant(self, layered: Path) -> None:
+        updev = subprocess.run(
+            ["git", "rev-parse", "updev"],
+            cwd=layered,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        assert fc.upstream_base(layered, ["release", "updev"]) == updev
+
+    def test_diverged_refs_use_first(self, layered: Path) -> None:
+        run(layered, "checkout", "-q", "-b", "side", "upstream")
+        (layered / "side.py").write_text("S = 1\n")
+        run(layered, "add", ".")
+        run(layered, "commit", "-qm", "side")
+        run(layered, "checkout", "-q", "main")
+        run(layered, "merge", "-q", "--no-edit", "side")
+        # 'updev' and 'side' are both merged but neither contains the other.
+        assert fc.check(layered, upstream=["updev", "side"]) == [
+            f"side.py: differs from updev, side but is not listed in {fc.DOC}",
+        ]
+        assert fc.check(layered, upstream=["side", "updev"]) == [
+            f"other.py: differs from side, updev but is not listed in {fc.DOC}",
+        ]
+
+    def test_cli_accepts_repeated_upstream(self, layered: Path) -> None:
+        args = ["--repo", str(layered), "check"]
+        assert fc.main([*args, "--upstream", "release"]) == 1
+        assert fc.main([*args, "--upstream", "release", "--upstream", "updev"]) == 0
+
+
 class TestCli:
     def test_list(self, repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
         assert fc.main(["--repo", str(repo), "list"]) == 0

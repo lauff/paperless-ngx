@@ -1,15 +1,16 @@
-# Monthly test merge of upstream paperless-ngx into the fork. Opens an issue
-# when the merge has conflicts or the touch-point check fails. The merge
-# itself is never pushed; see _fork/UPSTREAM.md for the manual process.
+# Weekly check for a new upstream paperless-ngx release. The fork only pulls
+# in releases (never upstream dev). When a release is newer than what dev
+# contains, a test merge is made (never pushed) and an issue is opened with
+# the result; see _fork/UPSTREAM.md for the manual process.
 name: Fork upstream check
 on:
   schedule:
-    - cron: '0 6 1 * *'
+    - cron: '0 6 * * 1'
   workflow_dispatch:
 permissions: {}
 jobs:
   test-merge:
-    name: Test merge upstream/dev
+    name: Test merge latest upstream release
     if: github.repository == 'lauff/paperless-ngx'
     runs-on: ubuntu-26.04
     permissions:
@@ -28,31 +29,45 @@ jobs:
           git config user.name "fork-upstream-check"
           git config user.email "fork-upstream-check@users.noreply.github.com"
           git remote add upstream https://github.com/paperless-ngx/paperless-ngx.git
-          git fetch --quiet upstream dev
-          echo "behind=$(git rev-list --count HEAD..upstream/dev)" >> "$GITHUB_OUTPUT"
-          if git merge --no-commit --no-ff upstream/dev > merge.log 2>&1; then
+          git fetch --quiet --tags upstream main
+          # Latest stable release tag (vX.Y.Z, no pre-releases).
+          release="$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+          echo "release=${release}" >> "$GITHUB_OUTPUT"
+          if git merge-base --is-ancestor "${release}" HEAD; then
+            echo "Fork already contains ${release}"
+            echo "new=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "new=yes" >> "$GITHUB_OUTPUT"
+          if git merge --no-commit --no-ff "${release}" > merge.log 2>&1; then
             echo "conflicts=" >> "$GITHUB_OUTPUT"
-            python3 _fork/tools/fork_changes.py check --upstream upstream/dev > check.log 2>&1 && echo "check=ok" >> "$GITHUB_OUTPUT" || echo "check=failed" >> "$GITHUB_OUTPUT"
+            if python3 _fork/tools/fork_changes.py check --upstream "${release}" > check.log 2>&1; then
+              echo "check=ok" >> "$GITHUB_OUTPUT"
+            else
+              echo "check=failed" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "conflicts=$(git diff --name-only --diff-filter=U | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
             echo "check=skipped" >> "$GITHUB_OUTPUT"
           fi
-      - name: Open issue on problems
-        if: steps.merge.outputs.conflicts != '' || steps.merge.outputs.check == 'failed'
+      - name: Open issue for the new release
+        if: steps.merge.outputs.new == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ steps.merge.outputs.release }}
           CONFLICTS: ${{ steps.merge.outputs.conflicts }}
           CHECK: ${{ steps.merge.outputs.check }}
-          BEHIND: ${{ steps.merge.outputs.behind }}
           REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          title="Upstream merge needs attention"
+          title="Merge upstream release ${RELEASE}"
           if gh issue list --repo "$REPO" --state open --search "\"$title\" in:title" --json number --jq '.[].number' | grep -q .; then
             echo "Issue already open"; exit 0
           fi
           {
-            echo "The monthly test merge of upstream \`dev\` (${BEHIND} commits behind) needs attention."
+            echo "Upstream paperless-ngx released \`${RELEASE}\` ([release notes](https://github.com/paperless-ngx/paperless-ngx/releases/tag/${RELEASE}))."
+            echo
+            echo "Test merge into \`dev\`:"
             echo
             echo "- Conflicting files: ${CONFLICTS:-none}"
             echo "- Touch-point check: ${CHECK}"
