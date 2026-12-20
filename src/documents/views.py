@@ -289,6 +289,7 @@ from sources.access import complete_file_response  # FORK(sources)
 from sources.access import local_original  # FORK(sources)
 from sources.access import open_original  # FORK(sources)
 from sources.access import original_size  # FORK(sources)
+from sources.operations import reject_file_operations  # FORK(sources)
 
 if settings.AUDIT_LOG_ENABLED:
     from auditlog.models import LogEntry
@@ -3176,6 +3177,7 @@ class DocumentOperationPermissionMixin(PassUserMixin, DocumentSelectionMixin):
             parameters=parameters,
         ):
             return HttpResponseForbidden("Insufficient permissions")
+        reject_file_operations(method, documents, parameters)  # FORK(sources)
 
         try:
             return self._queue_bulk_operation(
@@ -3247,6 +3249,7 @@ class BulkEditView(DocumentOperationPermissionMixin):
             parameters=parameters,
         ):
             return HttpResponseForbidden("Insufficient permissions")
+        reject_file_operations(method, documents, parameters)  # FORK(sources)
 
         try:
             return self._queue_bulk_operation(

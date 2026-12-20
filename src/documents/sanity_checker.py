@@ -24,6 +24,8 @@ from documents.utils import IterWrapper
 from documents.utils import compute_checksum
 from documents.utils import identity
 from paperless.config import GeneralConfig
+from sources.sanity import check_indexed_original  # FORK(sources)
+from sources.sanity import check_locations  # FORK(sources)
 
 logger = logging.getLogger("paperless.sanity_checker")
 
@@ -201,6 +203,8 @@ def _check_original(
     present_files: set[Path],
 ) -> None:
     """Verify the original file exists, is readable, and has matching checksum."""
+    if check_indexed_original(doc, messages):  # FORK(sources): file is in a source
+        return
     # doc.source_path already returns a resolved Path; no need to re-resolve.
     source_path: Final[Path] = doc.source_path
     if not source_path.is_file():
@@ -312,6 +316,7 @@ def check_sanity(
     ).iterator(chunk_size=500)
     for doc in iter_wrapper(documents):
         _check_document(doc, messages, present_files)
+    check_locations(messages)  # FORK(sources): consistency of source locations
 
     for extra_file in present_files:
         messages.warning(None, f"Orphaned file in media dir: {extra_file}")

@@ -59,3 +59,28 @@ If no location can be read, `OriginalUnavailable` is raised. It is a
 `FileNotFoundError`, so upstream code answers exactly as for a missing stored
 original (e.g. 404 on downloads). A document that has a stored original is
 always read from `MEDIA_ROOT`, even if a source contains a copy.
+
+## Page and file operations
+
+Rotate, delete pages, edit PDF, remove password, merge, merge as versions and
+split are rejected for indexed documents with HTTP 400 and the usual
+validation error format (`{"documents": ["..."]}`), before anything is
+queued. These operations would produce a changed file, which paperless can't
+write back to the source. Other bulk operations (tags, metadata, permissions,
+reprocess, zone OCR, delete) work as upstream. The check is in
+`sources.operations`.
+
+## Sanity checker
+
+`document_sanity_checker` checks indexed documents without fetching anything
+from a source (`sources.sanity`). Thumbnail, archive and content are checked
+as upstream. Instead of the original file it reports, as warnings:
+
+- no present location left (all deleted or unreachable),
+- present only on inactive drives,
+- a location whose SHA-256 differs from the document (the next sync turns it
+  into a new version),
+- a location whose trash state differs from its document's.
+
+A document without stored original and without any location is reported as
+upstream does ("Original of document does not exist.").
