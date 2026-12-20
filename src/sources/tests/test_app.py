@@ -48,7 +48,7 @@ class TestStatusEndpoint:
         settings.SOURCES_ENABLED = enabled
         response = user_client.get("/api/sources/status/")
         assert response.status_code == status.HTTP_200_OK
-        assert response.json() == {"enabled": enabled}
+        assert response.json() == {"enabled": enabled, "drives": []}
 
 
 @pytest.mark.django_db

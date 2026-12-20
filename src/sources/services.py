@@ -126,3 +126,32 @@ def create_drive(
         SyncState.objects.create(drive=drive)
         replace_rules(drive, DEFAULT_PATH_RULES if rules is None else rules)
     return drive
+
+
+def queue_sync(drive: SourceDrive) -> str | None:
+    """Queue a sync of ``drive``; returns the Celery task ID.
+
+    Returns ``None`` (nothing queued) when sources are disabled or the drive
+    is inactive. The task is sent after the current transaction commits.
+    """
+    from sources import conf
+
+    if not conf.enabled() or not drive.active:
+        return None
+    from celery import uuid as celery_uuid
+
+    from sources.tasks import sync_drive
+
+    task_id = celery_uuid()
+    transaction.on_commit(
+        lambda: sync_drive.apply_async(args=(drive.pk,), task_id=task_id),
+    )
+    return task_id
+
+
+def rules_changed(drive: SourceDrive) -> str | None:
+    """Called after the path rules or ignored files of ``drive`` changed.
+
+    Queues a sync so the change takes effect. Returns the task ID or ``None``.
+    """
+    return queue_sync(drive)

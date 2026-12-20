@@ -1,11 +1,33 @@
 """URLs of the sources app, mounted under ``/api/sources/``."""
 
 from django.urls import path
+from rest_framework.routers import SimpleRouter
 
+from sources.views import AdapterTypesView
+from sources.views import DocumentSourcesView
+from sources.views import IgnoredItemViewSet
+from sources.views import OAuthCallbackView
+from sources.views import PathRuleViewSet
+from sources.views import SourceAccountViewSet
+from sources.views import SourceDriveViewSet
 from sources.views import SourcesStatusView
 
 app_name = "sources"
 
+router = SimpleRouter()
+router.register("accounts", SourceAccountViewSet, basename="account")
+router.register("drives", SourceDriveViewSet, basename="drive")
+router.register("rules", PathRuleViewSet, basename="rule")
+router.register("ignored", IgnoredItemViewSet, basename="ignored")
+
 urlpatterns = [
     path("status/", SourcesStatusView.as_view(), name="status"),
+    path("adapters/", AdapterTypesView.as_view(), name="adapters"),
+    path("oauth/callback/", OAuthCallbackView.as_view(), name="oauth-callback"),
+    path(
+        "documents/<int:document_id>/",
+        DocumentSourcesView.as_view(),
+        name="document",
+    ),
+    *router.urls,
 ]
