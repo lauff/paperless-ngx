@@ -7,7 +7,11 @@ import { of, throwError } from 'rxjs'
 import { User } from 'src/app/data/user'
 import { PermissionsService } from 'src/app/services/permissions.service'
 import { ToastService } from 'src/app/services/toast.service'
-import { DocumentLocation, DocumentSources } from '../../data/sources'
+import {
+  DocumentLocation,
+  DocumentSources,
+  DocumentUpload,
+} from '../../data/sources'
 import { SourcesService } from '../../services/sources.service'
 import { DocumentLocationsComponent } from './document-locations.component'
 
@@ -53,6 +57,30 @@ const external: DocumentSources = {
       preferred: false,
     }),
   ],
+  upload: null,
+}
+
+function upload(overrides: Partial<DocumentUpload> = {}): DocumentSources {
+  return {
+    document: 12,
+    external: false,
+    indexed: false,
+    blocked_operations: [],
+    duplicate: false,
+    locations: [],
+    upload: {
+      status: 'waiting',
+      approval: 'inbox',
+      approved: false,
+      target: '/business/Invoices/ACME/2026/bill.pdf',
+      drive: 3,
+      drive_name: 'Business',
+      error: '',
+      attempts: 0,
+      uploaded_at: null,
+      ...overrides,
+    },
+  }
 }
 
 describe('DocumentLocationsComponent', () => {
@@ -132,6 +160,7 @@ describe('DocumentLocationsComponent', () => {
         blocked_operations: [],
         duplicate: false,
         locations: [],
+        upload: null,
       })
     )
     expect(fixture.nativeElement.textContent.trim()).toBe('')
@@ -180,5 +209,115 @@ describe('DocumentLocationsComponent', () => {
     modal.componentInstance.confirmClicked.emit()
     expect(error).toHaveBeenCalled()
     expect(modal.componentInstance.buttonsEnabled()).toBe(true)
+  })
+
+  it('shows the target of a waiting upload with the inbox hint', () => {
+    setup(false, of(upload()))
+    const card = fixture.debugElement.query(By.css('.sources-document-upload'))
+    expect(card).not.toBeNull()
+    expect(card.nativeElement.textContent).toContain('Upload to a source')
+    expect(
+      card.query(By.css('.upload-target')).nativeElement.textContent
+    ).toContain('/business/Invoices/ACME/2026/bill.pdf')
+    expect(
+      card.query(By.css('.upload-status')).nativeElement.textContent
+    ).toContain('waiting for approval')
+    expect(
+      card.query(By.css('.upload-hint')).nativeElement.textContent
+    ).toContain('no inbox tag is left')
+    expect(
+      card.query(By.css('.approve-upload')).nativeElement.textContent
+    ).toContain('Upload now')
+    // no locations yet
+    expect(fixture.debugElement.query(By.css('.location'))).toBeNull()
+  })
+
+  it('shows the manual hint and the error of a failed target', () => {
+    setup(false, of(upload({ approval: 'manual' })))
+    expect(
+      fixture.debugElement.query(By.css('.upload-hint')).nativeElement
+        .textContent
+    ).toContain('after approval')
+    ;(service.documentSources as jest.Mock).mockReturnValue(
+      of(upload({ status: 'failed', target: null, error: 'No storage path' }))
+    )
+    fixture.componentRef.setInput('documentId', 13)
+    fixture.detectChanges()
+    expect(
+      fixture.debugElement.query(By.css('.upload-error')).nativeElement
+        .textContent
+    ).toContain('No storage path')
+    expect(fixture.debugElement.query(By.css('.upload-target'))).toBeNull()
+    expect(
+      fixture.debugElement.query(By.css('.approve-upload')).nativeElement
+        .textContent
+    ).toContain('Try again')
+  })
+
+  it.each(['queued', 'uploading'] as const)(
+    'shows a %s upload without actions',
+    (status) => {
+      setup(false, of(upload({ status, approved: true })))
+      expect(
+        fixture.debugElement.query(By.css('.upload-status')).nativeElement
+          .textContent
+      ).toContain(status)
+      expect(fixture.debugElement.query(By.css('.approve-upload'))).toBeNull()
+      expect(fixture.debugElement.query(By.css('.upload-hint'))).toBeNull()
+    }
+  )
+
+  it('does not offer approval without a target', () => {
+    setup(false, of(upload({ target: null })))
+    expect(component.canApprove()).toBe(false)
+  })
+
+  it('hides the upload card once the upload is done', () => {
+    setup(
+      false,
+      of({
+        ...external,
+        upload: upload({ status: 'done', approved: true }).upload,
+      })
+    )
+    expect(
+      fixture.debugElement.query(By.css('.sources-document-upload'))
+    ).toBeNull()
+    expect(fixture.debugElement.queryAll(By.css('.location'))).toHaveLength(2)
+  })
+
+  it('approves an upload and reloads', () => {
+    setup(false, of(upload()))
+    const approve = jest
+      .spyOn(service, 'approveUpload')
+      .mockReturnValue(of(upload({ status: 'queued' }).upload))
+    const info = jest.spyOn(TestBed.inject(ToastService), 'showInfo')
+    fixture.debugElement.query(By.css('.approve-upload')).nativeElement.click()
+    expect(approve).toHaveBeenCalledWith(12)
+    expect(info).toHaveBeenCalled()
+    expect(service.documentSources).toHaveBeenCalledTimes(2)
+    expect(component.approving()).toBe(false)
+  })
+
+  it('reports a failed approval', () => {
+    setup(false, of(upload()))
+    jest
+      .spyOn(service, 'approveUpload')
+      .mockReturnValue(throwError(() => ({ status: 403 })))
+    const error = jest.spyOn(TestBed.inject(ToastService), 'showError')
+    component.approveUpload()
+    expect(error).toHaveBeenCalled()
+    expect(component.approving()).toBe(false)
+  })
+
+  it('does not approve without a document id', () => {
+    setup(false, of(upload()))
+    const approve = jest.spyOn(service, 'approveUpload')
+    fixture.componentRef.setInput('documentId', undefined)
+    fixture.detectChanges()
+    component.approveUpload()
+    expect(approve).not.toHaveBeenCalled()
+    expect(component.uploadPending()).toBe(false)
+    expect(component.canApprove()).toBe(false)
   })
 })

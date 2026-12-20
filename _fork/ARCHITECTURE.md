@@ -66,6 +66,7 @@ OneDrive / SharePoint (account 1..n)
 - The **storage path** determines the target, with the account as first path segment, e.g. `business/Invoices/{{ correspondent }}/{{ created_year }}`.
 - The file stays in a local **outbox** until the document is approved (inbox tag removed). Then it is uploaded via Graph with conflict behavior "rename" (never overwrite); afterwards the document is switched to the new item ID and the outbox file is deleted.
 - **Exception to the core rule (confirmed by the owner, 2026-12-18):** paperless creates a **new** file here once, after approval and in the folder given by the storage path. From then on it is user-managed and never moved, renamed or deleted.
+- Implemented as described in [UPLOADS.md](UPLOADS.md): the outbox is paperless' own stored original in `ORIGINALS_DIR` (no consumer change), approval by default when the inbox tag is removed.
 
 ## Sources as plugins
 
