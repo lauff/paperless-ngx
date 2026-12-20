@@ -6,6 +6,7 @@ from rest_framework.routers import SimpleRouter
 
 from sources.views import AdapterTypesView
 from sources.views import DocumentSourcesView
+from sources.views import DocumentUploadView
 from sources.views import IgnoredItemViewSet
 from sources.views import IndexedDocumentsView
 from sources.views import OAuthCallbackView
@@ -35,6 +36,11 @@ urlpatterns = [
         "documents/<int:document_id>/",
         DocumentSourcesView.as_view(),
         name="document",
+    ),
+    path(
+        "documents/<int:document_id>/upload/",
+        DocumentUploadView.as_view(),
+        name="document-upload",
     ),
     path("onedrive/", include("sources_onedrive.urls")),
     path("agent/", include("sources_windows_agent.urls")),
