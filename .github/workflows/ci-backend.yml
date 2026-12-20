@@ -122,6 +122,18 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "${{ matrix.python-version }}"
+      # FORK(sources): begin, keep the persistent uv cache on the self-hosted runner when it is writable
+      - name: Choose uv cache directory
+        if: runner.environment == 'self-hosted'
+        run: |
+          cache_dir="${UV_CACHE_DIR:-${XDG_CACHE_HOME:-${HOME}/.cache}/uv}"
+          if mkdir -p "${cache_dir}" 2>/dev/null && [[ -w "${cache_dir}" ]]; then
+            echo "Using uv cache ${cache_dir}"
+          else
+            echo "::warning::uv cache ${cache_dir} is not writable, using a temporary cache for this run"
+            echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
+          fi
+      # FORK(sources): end
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
