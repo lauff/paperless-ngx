@@ -26,6 +26,7 @@ from paperless.settings.parsers import get_int_from_env
 from paperless.settings.parsers import get_json_from_env
 from paperless.settings.parsers import get_list_from_env
 from paperless.settings.parsers import get_path_from_env
+from paperless.settings.sources import *  # noqa: F403  # FORK(sources): index-only sources settings
 
 logger = logging.getLogger("paperless.settings")
 
@@ -145,6 +146,7 @@ INSTALLED_APPS = [
     "paperless",
     "documents.apps.DocumentsConfig",
     "paperless_mail.apps.PaperlessMailConfig",
+    "sources.apps.SourcesConfig",  # FORK(sources): index-only sources core
     "django.contrib.admin",
     "rest_framework",
     "rest_framework.authtoken",
