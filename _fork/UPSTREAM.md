@@ -66,6 +66,13 @@ The tag push starts `.github/workflows/fork-docker-image.yml`, which pushes `ghc
    cd src && uv run pytest -m "not live" --no-cov
    ```
 
+   If the REST API changed, `src/sources/tests/test_api_compat.py` fails until the OpenAPI baseline matches the new release. Regenerate it and review the diff (upstream's own API changes, see [API.md](API.md#compatibility-with-upstream-clients)):
+
+   ```bash
+   uv run python _fork/tools/upstream_openapi.py $RELEASE
+   git diff --stat _fork/openapi/upstream.json
+   ```
+
    Also check that no migration is missing (`uv run python manage.py makemigrations --check --dry-run`) and that fork migrations still apply: `src/sources/migrations/0001_initial.py` depends only on `documents.0001_initial`, so upstream migration additions and squashes do not conflict.
 
 6. **Open a PR** from the sync branch to `dev` titled "Merge upstream paperless-ngx vX.Y.Z", listing notable upstream changes and resolved conflicts. Merge it with a merge commit (no squash), so upstream history stays intact and the next merge base is correct. The new upstream version reaches `main` with the next fork release (`v<new upstream version>-fork.1`).
