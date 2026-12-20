@@ -22,6 +22,7 @@ KEYS = (
     "MAX_RETRY_WAIT",
     "MAX_CONCURRENCY",
     "TIMEOUT",
+    "WEBHOOK_URL",
 )
 
 
@@ -49,6 +50,7 @@ class TestEnvironment:
         assert mod.SOURCES_ONEDRIVE_MAX_RETRY_WAIT == 120
         assert mod.SOURCES_ONEDRIVE_MAX_CONCURRENCY == 4
         assert mod.SOURCES_ONEDRIVE_TIMEOUT == 60
+        assert mod.SOURCES_ONEDRIVE_WEBHOOK_URL == ""
 
     def test_values(self, reload_settings, monkeypatch: pytest.MonkeyPatch) -> None:
         env = {
@@ -60,6 +62,7 @@ class TestEnvironment:
             "MAX_RETRY_WAIT": "30",
             "MAX_CONCURRENCY": "8",
             "TIMEOUT": "10",
+            "WEBHOOK_URL": "https://p.example/api/sources/onedrive/webhook/",
         }
         for key, value in env.items():
             monkeypatch.setenv(f"PAPERLESS_SOURCES_ONEDRIVE_{key}", value)
@@ -72,6 +75,7 @@ class TestEnvironment:
         assert mod.SOURCES_ONEDRIVE_MAX_RETRY_WAIT == 30
         assert mod.SOURCES_ONEDRIVE_MAX_CONCURRENCY == 8
         assert mod.SOURCES_ONEDRIVE_TIMEOUT == 10
+        assert mod.SOURCES_ONEDRIVE_WEBHOOK_URL.endswith("/onedrive/webhook/")
 
     def test_exported(self) -> None:
         for key in KEYS:

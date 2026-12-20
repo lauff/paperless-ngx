@@ -139,7 +139,7 @@ class OneDriveAdapter(SourceAdapter):
     type_key = "onedrive"
     display_name = _("OneDrive / SharePoint")
     capabilities = Capabilities(
-        push_notifications=False,
+        push_notifications=True,
         stable_ids=True,
         upload=True,
         streaming=True,

@@ -21,6 +21,7 @@ __all__ = [
     "SOURCES_CACHE_TTL_SECONDS",
     "SOURCES_ENABLED",
     "SOURCES_ENUM_NAME_OVERRIDES",
+    "SOURCES_IGNORE_DELETED",
     "SOURCES_ONEDRIVE_CLIENT_ID",
     "SOURCES_ONEDRIVE_CLIENT_SECRET",
     "SOURCES_ONEDRIVE_MAX_CONCURRENCY",
@@ -29,6 +30,7 @@ __all__ = [
     "SOURCES_ONEDRIVE_TENANT",
     "SOURCES_ONEDRIVE_TIMEOUT",
     "SOURCES_ONEDRIVE_UPLOAD",
+    "SOURCES_ONEDRIVE_WEBHOOK_URL",
     "SOURCES_SECRET_KEY",
     "SOURCES_SYNC_CRON",
     "SOURCES_TMP_DIR",
@@ -53,6 +55,13 @@ SOURCES_CACHE_TTL_SECONDS: int = get_int_from_env(
     300,
 )
 
+# When a document is deleted permanently (trash emptied), add its files to the
+# ignore list of their drives, so the next sync does not index them again.
+SOURCES_IGNORE_DELETED: bool = get_bool_from_env(
+    "PAPERLESS_SOURCES_IGNORE_DELETED",
+    "true",
+)
+
 # How often all active drives are synced (crontab, or "disable").
 SOURCES_SYNC_CRON: str = os.getenv("PAPERLESS_SOURCES_SYNC_CRON", "*/5 * * * *")
 
@@ -72,6 +81,12 @@ SOURCES_ONEDRIVE_TENANT: str = os.getenv("PAPERLESS_SOURCES_ONEDRIVE_TENANT", "c
 SOURCES_ONEDRIVE_UPLOAD: bool = get_bool_from_env(
     "PAPERLESS_SOURCES_ONEDRIVE_UPLOAD",
     "false",
+)
+# Public https URL of /api/sources/onedrive/webhook/ for change notifications
+# (#30). Empty: no webhooks, changes are found by polling only.
+SOURCES_ONEDRIVE_WEBHOOK_URL: str = os.getenv(
+    "PAPERLESS_SOURCES_ONEDRIVE_WEBHOOK_URL",
+    "",
 )
 # Graph client: attempts per request on 429/503/504/network errors, longest
 # Retry-After the worker waits for (longer: raise Throttled and retry the
@@ -96,10 +111,20 @@ SOURCES_ONEDRIVE_TIMEOUT: int = get_int_from_env(
 
 def parse_sources_beat_schedule(value: str) -> dict:
     """Celery beat entries of the sources app, merged into CELERY_BEAT_SCHEDULE."""
-    if not SOURCES_ENABLED or value.strip() == "disable":
+    if not SOURCES_ENABLED:
         return {}
+    schedule: dict = {}
+    if SOURCES_ONEDRIVE_WEBHOOK_URL:
+        # Create missing and renew expiring OneDrive webhook subscriptions.
+        schedule["Renew OneDrive webhook subscriptions"] = {
+            "task": "sources_onedrive.tasks.renew_subscriptions",
+            "schedule": crontab(minute="17"),
+            "options": {"expires": 50 * 60.0},
+        }
+    if value.strip() == "disable":
+        return schedule
     minute, hour, day_month, month, day_week = value.split()
-    return {
+    return schedule | {
         "Sync external sources": {
             "task": "sources.tasks.sync_all_drives",
             "schedule": crontab(minute, hour, day_week, day_month, month),

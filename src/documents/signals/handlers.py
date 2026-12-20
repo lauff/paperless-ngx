@@ -340,7 +340,8 @@ def set_storage_path(
 # see empty_trash in documents/tasks.py for signal handling
 def cleanup_document_deletion(sender, instance, **kwargs) -> None:
     with media_lock():
-        if settings.EMPTY_TRASH_DIR:
+        # FORK(sources): documents indexed from a source have no stored original
+        if settings.EMPTY_TRASH_DIR and instance.filename:  # FORK(sources)
             # Find a non-conflicting filename in case a document with the same
             # name was moved to trash earlier
             counter = 0
