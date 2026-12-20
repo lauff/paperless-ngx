@@ -1,5 +1,688 @@
+"""Serializers of the ``/api/sources/`` endpoints (#53).
+
+Credentials are never serialized. Drives and rules are created through
+:mod:`sources.services`, so the sync state and normalized rule expressions
+stay consistent with what the sync expects.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from django.db import transaction
+from django.utils.text import slugify
+from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
+
+from sources import services
+from sources.adapters import normalize_path
+from sources.exceptions import UnknownAdapter
+from sources.models import DocumentLocation
+from sources.models import IgnoredItem
+from sources.models import PathRule
+from sources.models import SourceAccount
+from sources.models import SourceDrive
+from sources.models import SyncState
+from sources.pathrules import InvalidRule
+from sources.registry import registry
+
+# --------------------------------------------------------------------------
+# Status (existing endpoint, extended additively)
+# --------------------------------------------------------------------------
+
+
+class SyncStateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SyncState
+        fields = (
+            "last_run",
+            "last_success",
+            "last_error",
+            "items_total",
+            "last_counts",
+            "warnings",
+        )
+        read_only_fields = fields
+
+
+def drive_health(drive: SourceDrive) -> str:
+    """One word for the UI: inactive, reauth_required, error, never, ok."""
+    if not drive.active:
+        return "inactive"
+    if drive.account.status == SourceAccount.Status.REAUTH_REQUIRED:
+        return "reauth_required"
+    state = getattr(drive, "sync_state", None)
+    if drive.account.status == SourceAccount.Status.ERROR:
+        return "error"
+    if state is None or state.last_run is None:
+        return "never"
+    if state.last_error:
+        return "error"
+    return "ok"
+
+
+class DriveStatusSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    short_name = serializers.CharField()
+    kind = serializers.CharField()
+    active = serializers.BooleanField()
+    account = serializers.IntegerField(source="account_id")
+    account_name = serializers.CharField(source="account.name")
+    adapter_type = serializers.CharField(source="account.adapter_type")
+    health = serializers.SerializerMethodField()
+    sync_state = SyncStateSerializer(read_only=True, allow_null=True, default=None)
+
+    def get_health(self, drive: SourceDrive) -> str:
+        return drive_health(drive)
 
 
 class SourcesStatusSerializer(serializers.Serializer):
     enabled = serializers.BooleanField(read_only=True)
+    drives = DriveStatusSerializer(many=True, read_only=True)
+
+
+# --------------------------------------------------------------------------
+# Adapters
+# --------------------------------------------------------------------------
+
+
+class CapabilitiesSerializer(serializers.Serializer):
+    push_notifications = serializers.BooleanField()
+    stable_ids = serializers.BooleanField()
+    upload = serializers.BooleanField()
+    streaming = serializers.BooleanField()
+    preview = serializers.BooleanField()
+    interactive_auth = serializers.BooleanField()
+
+
+class AdapterTypeSerializer(serializers.Serializer):
+    type_key = serializers.CharField()
+    display_name = serializers.CharField()
+    capabilities = CapabilitiesSerializer()
+
+
+# --------------------------------------------------------------------------
+# Accounts
+# --------------------------------------------------------------------------
+
+
+def _adapter_cls(type_key: str):
+    try:
+        return registry.get(type_key)
+    except UnknownAdapter:
+        raise serializers.ValidationError(
+            {"adapter_type": _("Unknown source type.")},
+        ) from None
+
+
+class SourceAccountSerializer(serializers.ModelSerializer):
+    adapter_name = serializers.SerializerMethodField()
+    has_credentials = serializers.BooleanField(read_only=True)
+    drive_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SourceAccount
+        fields = (
+            "id",
+            "adapter_type",
+            "adapter_name",
+            "name",
+            "kind",
+            "tenant_id",
+            "username",
+            "status",
+            "status_message",
+            "has_credentials",
+            "drive_count",
+            "created",
+            "modified",
+        )
+        read_only_fields = (
+            "tenant_id",
+            "username",
+            "status",
+            "status_message",
+            "created",
+            "modified",
+        )
+
+    def get_adapter_name(self, account: SourceAccount) -> str:
+        try:
+            return str(registry.get(account.adapter_type).display_name)
+        except UnknownAdapter:
+            return account.adapter_type
+
+    def get_drive_count(self, account: SourceAccount) -> int:
+        return account.drives.count()
+
+    def validate_adapter_type(self, value: str) -> str:
+        if self.instance is not None and value != self.instance.adapter_type:
+            raise serializers.ValidationError(_("The source type cannot be changed."))
+        cls = _adapter_cls(value)
+        if self.instance is None and cls.capabilities.interactive_auth:
+            raise serializers.ValidationError(
+                _("Accounts of this type are connected by signing in."),
+            )
+        return value
+
+    def create(self, validated_data: dict[str, Any]) -> SourceAccount:
+        request = self.context.get("request")
+        if request is not None:
+            validated_data.setdefault("owner", request.user)
+        return super().create(validated_data)
+
+
+class ConnectSerializer(serializers.Serializer):
+    adapter_type = serializers.CharField()
+    kind = serializers.ChoiceField(
+        choices=SourceAccount.Kind.choices,
+        required=False,
+        allow_null=True,
+        default=None,
+    )
+    # Re-authenticate this account instead of connecting a new one.
+    account = serializers.PrimaryKeyRelatedField(
+        queryset=SourceAccount.objects.all(),
+        required=False,
+        allow_null=True,
+        default=None,
+    )
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        cls = _adapter_cls(attrs["adapter_type"])
+        if not cls.capabilities.interactive_auth:
+            raise serializers.ValidationError(
+                {"adapter_type": _("This source type has no sign-in.")},
+            )
+        account = attrs.get("account")
+        if account is not None and account.adapter_type != attrs["adapter_type"]:
+            raise serializers.ValidationError(
+                {"account": _("The account belongs to another source type.")},
+            )
+        return attrs
+
+
+class AdminConsentSerializer(serializers.Serializer):
+    adapter_type = serializers.CharField()
+    tenant = serializers.CharField(max_length=128)
+
+    def validate_adapter_type(self, value: str) -> str:
+        if not _adapter_cls(value).capabilities.interactive_auth:
+            raise serializers.ValidationError(_("This source type has no sign-in."))
+        return value
+
+
+class AuthorizeUrlSerializer(serializers.Serializer):
+    authorize_url = serializers.CharField()
+
+
+class AvailableDriveSerializer(serializers.Serializer):
+    external_id = serializers.CharField()
+    name = serializers.CharField()
+    kind = serializers.CharField()
+    web_url = serializers.CharField(allow_blank=True)
+    site_name = serializers.CharField(allow_blank=True)
+
+
+class FolderEntrySerializer(serializers.Serializer):
+    name = serializers.CharField()
+    path = serializers.CharField()
+
+
+# --------------------------------------------------------------------------
+# Rules
+# --------------------------------------------------------------------------
+
+
+class RuleSpecSerializer(serializers.Serializer):
+    """A rule as typed by the user (not stored)."""
+
+    kind = serializers.ChoiceField(choices=PathRule.Kind.choices)
+    expression = serializers.CharField(max_length=2048, trim_whitespace=True)
+    comment = serializers.CharField(
+        max_length=512,
+        required=False,
+        allow_blank=True,
+        default="",
+    )
+
+
+def validate_rule_specs(
+    drive: SourceDrive,
+    specs: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Normalize each expression for ``drive``; collect errors per rule."""
+    from sources.preview import RuleErrors
+    from sources.preview import compile_rules
+
+    try:
+        compile_rules(drive, specs)
+    except RuleErrors as exc:
+        raise serializers.ValidationError(
+            {
+                "rules": [
+                    {"expression": [exc.errors[i]]} if i in exc.errors else {}
+                    for i in range(len(specs))
+                ],
+            },
+        ) from exc
+    return specs
+
+
+class PathRuleSerializer(serializers.ModelSerializer):
+    """A stored rule. ``expression`` is what the user typed, ``normalized``
+    the form used for matching."""
+
+    expression = serializers.CharField(
+        source="original",
+        max_length=2048,
+        trim_whitespace=True,
+    )
+    normalized = serializers.CharField(source="expression", read_only=True)
+
+    class Meta:
+        model = PathRule
+        fields = (
+            "id",
+            "drive",
+            "kind",
+            "expression",
+            "normalized",
+            "comment",
+            "position",
+            "created",
+        )
+        read_only_fields = ("created",)
+        extra_kwargs = {"position": {"required": False}}
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        drive = attrs.get("drive") or getattr(self.instance, "drive", None)
+        if (
+            self.instance is not None
+            and "drive" in attrs
+            and attrs["drive"] != self.instance.drive
+        ):
+            raise serializers.ValidationError(
+                {"drive": _("A rule cannot be moved to another source.")},
+            )
+        original = attrs.get("original")
+        if original is not None and drive is not None:
+            try:
+                attrs["expression"] = services.normalize_expression(drive, original)
+            except InvalidRule as exc:
+                raise serializers.ValidationError({"expression": [str(exc)]}) from exc
+        return attrs
+
+    def create(self, validated_data: dict[str, Any]) -> PathRule:
+        return services.add_rule(
+            validated_data["drive"],
+            kind=validated_data["kind"],
+            expression=validated_data["original"],
+            comment=validated_data.get("comment", ""),
+            position=validated_data.get("position"),
+        )
+
+
+class RulesReplaceSerializer(serializers.Serializer):
+    rules = RuleSpecSerializer(many=True)
+
+
+class PreviewRequestSerializer(serializers.Serializer):
+    """Rules to preview; omit ``rules`` to preview the stored rules."""
+
+    rules = RuleSpecSerializer(many=True, required=False, allow_null=True)
+    limit = serializers.IntegerField(required=False, min_value=1)
+
+
+class UnsavedDriveSerializer(serializers.Serializer):
+    """Identifies a drive that is not saved yet (add-source dialog)."""
+
+    account = serializers.PrimaryKeyRelatedField(queryset=SourceAccount.objects.all())
+    kind = serializers.ChoiceField(
+        choices=SourceDrive.Kind.choices,
+        default=SourceDrive.Kind.OTHER,
+    )
+    external_id = serializers.CharField(max_length=1024)
+    root_path = serializers.CharField(max_length=1024, default="/")
+    case_sensitive = serializers.BooleanField(default=False)
+
+    def validate_root_path(self, value: str) -> str:
+        return _normalize_root(value)
+
+    def build(self) -> SourceDrive:
+        data = self.validated_data
+        return SourceDrive(
+            account=data["account"],
+            kind=data["kind"],
+            external_id=data["external_id"],
+            root_path=data["root_path"],
+            case_sensitive=data["case_sensitive"],
+            name="preview",
+            short_name="preview",
+        )
+
+
+class UnsavedPreviewRequestSerializer(UnsavedDriveSerializer, PreviewRequestSerializer):
+    pass
+
+
+class PreviewSampleSerializer(serializers.Serializer):
+    path = serializers.CharField()
+    rule = serializers.IntegerField(allow_null=True)
+
+
+class PreviewSerializer(serializers.Serializer):
+    total = serializers.IntegerField()
+    included = serializers.IntegerField()
+    excluded = serializers.IntegerField()
+    not_included = serializers.IntegerField()
+    truncated = serializers.BooleanField()
+    limit = serializers.IntegerField()
+    included_samples = serializers.ListField(child=serializers.CharField())
+    excluded_samples = PreviewSampleSerializer(many=True)
+    rule_counts = serializers.ListField(child=serializers.IntegerField())
+
+
+class RuleTestRequestSerializer(serializers.Serializer):
+    """Test one path against a saved drive or an unsaved one.
+
+    Give ``drive``, or ``account`` + ``external_id`` (+ ``root_path``) for a
+    drive that is not saved yet. Omit ``rules`` to use the stored rules.
+    """
+
+    path = serializers.CharField(max_length=4096)
+    drive = serializers.PrimaryKeyRelatedField(
+        queryset=SourceDrive.objects.select_related("account"),
+        required=False,
+        allow_null=True,
+    )
+    account = serializers.PrimaryKeyRelatedField(
+        queryset=SourceAccount.objects.all(),
+        required=False,
+        allow_null=True,
+    )
+    external_id = serializers.CharField(max_length=1024, required=False)
+    root_path = serializers.CharField(max_length=1024, default="/")
+    case_sensitive = serializers.BooleanField(required=False, allow_null=True)
+    rules = RuleSpecSerializer(many=True, required=False, allow_null=True)
+
+    def validate_root_path(self, value: str) -> str:
+        return _normalize_root(value)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if attrs.get("drive") is None:
+            if attrs.get("account") is None or not attrs.get("external_id"):
+                raise serializers.ValidationError(
+                    _("Give a source, or an account and a drive."),
+                )
+            if attrs.get("rules") is None:
+                raise serializers.ValidationError(
+                    {"rules": _("Rules are required for an unsaved source.")},
+                )
+        return attrs
+
+    def build_drive(self) -> SourceDrive:
+        data = self.validated_data
+        drive = data.get("drive")
+        if drive is None:
+            drive = SourceDrive(
+                account=data["account"],
+                external_id=data["external_id"],
+                root_path=data["root_path"],
+                name="test",
+                short_name="test",
+            )
+        if data.get("case_sensitive") is not None:
+            drive.case_sensitive = data["case_sensitive"]
+        return drive
+
+
+class RuleTestResultSerializer(serializers.Serializer):
+    path = serializers.CharField()
+    included = serializers.BooleanField()
+    rule = serializers.IntegerField(allow_null=True)
+    kind = serializers.CharField(allow_null=True)
+    expression = serializers.CharField(allow_null=True)
+
+
+# --------------------------------------------------------------------------
+# Drives
+# --------------------------------------------------------------------------
+
+
+def _normalize_root(value: str) -> str:
+    try:
+        return normalize_path(value or "/")
+    except ValueError as exc:
+        raise serializers.ValidationError(str(exc)) from exc
+
+
+def unique_short_name(name: str) -> str:
+    base = slugify(name)[:56] or "source"
+    candidate = base
+    n = 2
+    while SourceDrive.objects.filter(short_name=candidate).exists():
+        candidate = f"{base}-{n}"
+        n += 1
+    return candidate
+
+
+class SourceDriveSerializer(serializers.ModelSerializer):
+    adapter_type = serializers.CharField(source="account.adapter_type", read_only=True)
+    account_name = serializers.CharField(source="account.name", read_only=True)
+    sync_state = SyncStateSerializer(read_only=True, allow_null=True, default=None)
+    health = serializers.SerializerMethodField()
+    rule_count = serializers.SerializerMethodField()
+    ignored_count = serializers.SerializerMethodField()
+    document_count = serializers.SerializerMethodField()
+    short_name = serializers.SlugField(max_length=64, required=False)
+    # Only on create: initial rules; omit to copy the defaults.
+    rules = RuleSpecSerializer(
+        many=True,
+        write_only=True,
+        required=False,
+        allow_null=True,
+    )
+    sync_task_id = serializers.SerializerMethodField()
+
+    #: Fields that identify the source; changing them would orphan locations.
+    IDENTITY_FIELDS = ("account", "external_id", "root_path")
+
+    class Meta:
+        model = SourceDrive
+        fields = (
+            "id",
+            "account",
+            "account_name",
+            "adapter_type",
+            "kind",
+            "external_id",
+            "root_path",
+            "name",
+            "short_name",
+            "web_url",
+            "active",
+            "priority",
+            "case_sensitive",
+            "created",
+            "health",
+            "sync_state",
+            "rule_count",
+            "ignored_count",
+            "document_count",
+            "rules",
+            "sync_task_id",
+        )
+        read_only_fields = ("created",)
+
+    def get_health(self, drive: SourceDrive) -> str:
+        return drive_health(drive)
+
+    def get_rule_count(self, drive: SourceDrive) -> int:
+        return drive.path_rules.count()
+
+    def get_ignored_count(self, drive: SourceDrive) -> int:
+        return drive.ignored_items.count()
+
+    def get_document_count(self, drive: SourceDrive) -> int:
+        return (
+            drive.locations.filter(status=DocumentLocation.Status.PRESENT)
+            .values("document_id")
+            .distinct()
+            .count()
+        )
+
+    def get_sync_task_id(self, drive: SourceDrive) -> str | None:
+        return getattr(drive, "_sync_task_id", None)
+
+    def validate_root_path(self, value: str) -> str:
+        return _normalize_root(value)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if self.instance is not None:
+            for name in self.IDENTITY_FIELDS:
+                if name in attrs and attrs[name] != getattr(self.instance, name):
+                    raise serializers.ValidationError(
+                        {
+                            name: _(
+                                "This cannot be changed. Remove the source and "
+                                "add it again instead.",
+                            ),
+                        },
+                    )
+            if attrs.get("rules") is not None:
+                raise serializers.ValidationError(
+                    {"rules": _("Edit rules through the rules endpoint.")},
+                )
+            return attrs
+        account = attrs["account"]
+        try:
+            registry.get(account.adapter_type)
+        except UnknownAdapter:
+            raise serializers.ValidationError(
+                {"account": _("No adapter is installed for this account.")},
+            ) from None
+        root = attrs.get("root_path", "/")
+        if SourceDrive.objects.filter(
+            account=account,
+            external_id=attrs["external_id"],
+            root_path=root,
+        ).exists():
+            raise serializers.ValidationError(
+                _("This folder is already a source."),
+            )
+        if attrs.get("rules") is not None:
+            unsaved = SourceDrive(
+                account=account,
+                external_id=attrs["external_id"],
+                root_path=root,
+                case_sensitive=attrs.get("case_sensitive", False),
+            )
+            validate_rule_specs(unsaved, attrs["rules"])
+        return attrs
+
+    def create(self, validated_data: dict[str, Any]) -> SourceDrive:
+        rules = validated_data.pop("rules", None)
+        if not validated_data.get("short_name"):
+            validated_data["short_name"] = unique_short_name(validated_data["name"])
+        account = validated_data.pop("account")
+        with transaction.atomic():
+            drive = services.create_drive(account, rules=rules, **validated_data)
+            drive._sync_task_id = services.queue_sync(drive)
+        return drive
+
+
+# --------------------------------------------------------------------------
+# Ignored files
+# --------------------------------------------------------------------------
+
+
+class IgnoredItemSerializer(serializers.ModelSerializer):
+    drive_name = serializers.CharField(source="drive.name", read_only=True)
+
+    class Meta:
+        model = IgnoredItem
+        fields = (
+            "id",
+            "drive",
+            "drive_name",
+            "external_id",
+            "path",
+            "reason",
+            "created",
+        )
+        read_only_fields = ("created",)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if self.instance is not None:
+            for name in ("drive", "external_id"):
+                if name in attrs and attrs[name] != getattr(self.instance, name):
+                    raise serializers.ValidationError(
+                        {name: _("This cannot be changed.")},
+                    )
+        if "path" in attrs:
+            try:
+                attrs["path"] = normalize_path(attrs["path"])
+            except ValueError as exc:
+                raise serializers.ValidationError({"path": [str(exc)]}) from exc
+        return attrs
+
+
+# --------------------------------------------------------------------------
+# Document locations
+# --------------------------------------------------------------------------
+
+
+class DocumentLocationSerializer(serializers.ModelSerializer):
+    drive_name = serializers.CharField(source="drive.name", read_only=True)
+    drive_short_name = serializers.CharField(source="drive.short_name", read_only=True)
+    drive_active = serializers.BooleanField(source="drive.active", read_only=True)
+    account_name = serializers.CharField(source="drive.account.name", read_only=True)
+    adapter_type = serializers.CharField(
+        source="drive.account.adapter_type",
+        read_only=True,
+    )
+    web_url = serializers.SerializerMethodField()
+    preferred = serializers.SerializerMethodField()
+
+    class Meta:
+        model = DocumentLocation
+        fields = (
+            "id",
+            "drive",
+            "drive_name",
+            "drive_short_name",
+            "drive_active",
+            "account_name",
+            "adapter_type",
+            "path",
+            "file_name",
+            "status",
+            "size",
+            "modified",
+            "last_seen",
+            "web_url",
+            "preferred",
+        )
+        read_only_fields = fields
+
+    def get_web_url(self, location: DocumentLocation) -> str | None:
+        try:
+            adapter = location.drive.get_adapter()
+        except UnknownAdapter:
+            return None
+        try:
+            return adapter.web_url(location.as_item()) or None
+        except Exception:
+            return None
+
+    def get_preferred(self, location: DocumentLocation) -> bool:
+        return location.pk == self.context.get("preferred_id")
+
+
+class DocumentSourcesSerializer(serializers.Serializer):
+    document = serializers.IntegerField()
+    external = serializers.BooleanField()
+    duplicate = serializers.BooleanField()
+    locations = DocumentLocationSerializer(many=True)
