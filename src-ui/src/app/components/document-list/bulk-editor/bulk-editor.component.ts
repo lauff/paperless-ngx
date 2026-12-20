@@ -82,6 +82,7 @@ import { PermissionsDialogComponent } from '../../common/permissions-dialog/perm
 import { ShareLinkBundleDialogComponent } from '../../common/share-link-bundle-dialog/share-link-bundle-dialog.component'
 import { ComponentWithPermissions } from '../../with-permissions/with-permissions.component'
 import { CustomFieldsBulkEditDialogComponent } from './custom-fields-bulk-edit-dialog/custom-fields-bulk-edit-dialog.component'
+import { SourcesSelectionService } from 'src/app/sources/services/sources-selection.service' // FORK(sources)
 
 @Component({
   selector: 'pngx-bulk-editor',
@@ -116,6 +117,7 @@ export class BulkEditorComponent
   private readonly shareLinkBundleService = inject(ShareLinkBundleService)
   private readonly workflowService = inject(WorkflowService)
   private readonly router = inject(Router)
+  readonly sourcesSelection = inject(SourcesSelectionService) // FORK(sources)
 
   public manualWorkflows: Workflow[] = []
 

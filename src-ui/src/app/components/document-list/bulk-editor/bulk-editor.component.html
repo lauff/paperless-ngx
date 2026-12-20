@@ -81,7 +81,7 @@
   </div>
   <div class="d-flex align-items-center gap-2 ms-auto">
     <div class="btn-toolbar">
-      <div ngbDropdown>
+      <div ngbDropdown (openChange)="sourcesSelection.check($event, list.selected, list.allSelected)"> <!-- FORK(sources): check the selection for indexed documents -->
         <button class="btn btn-sm btn-outline-primary" id="dropdownSelect" [disabled]="!userCanEdit && !userCanAdd" ngbDropdownToggle aria-label="Actions" i18n-aria-label>
           <pngx-bs-icon name="three-dots"></pngx-bs-icon><div class="d-none d-sm-inline ms-1"><ng-container i18n>Actions</ng-container></div>
         </button>
@@ -89,15 +89,17 @@
           <button ngbDropdownItem (click)="reprocessSelected()" [disabled]="!userCanEditAll && !userCanEditAll">
             <pngx-bs-icon name="body-text" class="me-2"></pngx-bs-icon><ng-container i18n>Reprocess</ng-container>
           </button>
-          <button ngbDropdownItem (click)="rotateSelected()" [disabled]="!userOwnsAll && !userCanEditAll">
+          <!-- FORK(sources): begin, file operations are blocked for indexed documents -->
+          <button ngbDropdownItem (click)="rotateSelected()" [disabled]="!userOwnsAll && !userCanEditAll || sourcesSelection.blocks(list.selected, 'rotate', list.allSelected)" [title]="sourcesSelection.blockedHint(list.selected, 'rotate', list.allSelected) ?? ''">
             <pngx-bs-icon name="arrow-clockwise" class="me-2"></pngx-bs-icon><ng-container i18n>Rotate</ng-container>
           </button>
-          <button ngbDropdownItem (click)="mergeSelected()" [disabled]="!userCanAdd || list.allSelected || list.selectedCount < 2">
+          <button ngbDropdownItem (click)="mergeSelected()" [disabled]="!userCanAdd || list.allSelected || list.selectedCount < 2 || sourcesSelection.blocks(list.selected, 'merge')" [title]="sourcesSelection.blockedHint(list.selected, 'merge') ?? ''">
             <pngx-bs-icon name="journals" class="me-2"></pngx-bs-icon><ng-container i18n>Merge</ng-container>
           </button>
-          <button ngbDropdownItem (click)="mergeSelectedAsVersions()" [disabled]="!userOwnsAll || !userCanEditAll || !userCanDelete || list.allSelected || list.selectedCount < 2">
+          <button ngbDropdownItem (click)="mergeSelectedAsVersions()" [disabled]="!userOwnsAll || !userCanEditAll || !userCanDelete || list.allSelected || list.selectedCount < 2 || sourcesSelection.blocks(list.selected, 'merge_as_versions')" [title]="sourcesSelection.blockedHint(list.selected, 'merge_as_versions') ?? ''">
             <pngx-bs-icon name="journal-bookmark-fill" class="me-2"></pngx-bs-icon><ng-container i18n>Merge as versions</ng-container>
           </button>
+          <!-- FORK(sources): end -->
           @if (manualWorkflows.length > 0) {
             <button ngbDropdownItem (click)="runWorkflowSelected()" [disabled]="!canRunWorkflow">
               <pngx-bs-icon name="play-circle" class="me-2"></pngx-bs-icon><ng-container i18n>Run workflow</ng-container>

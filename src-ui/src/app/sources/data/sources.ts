@@ -189,6 +189,12 @@ export interface DocumentSources {
   locations: DocumentLocation[]
 }
 
+export interface IndexedDocuments {
+  /** The requested documents whose original lives only in a source */
+  indexed: number[]
+  blocked_operations: string[]
+}
+
 export interface Paginated<T> {
   count: number
   next: string | null
