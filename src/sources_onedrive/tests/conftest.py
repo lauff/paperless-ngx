@@ -6,13 +6,55 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sources_onedrive.tests.fakes import MemoryAccount
 from sources_onedrive.tests.graph_mock import FakeAccount
 from sources_onedrive.tests.graph_mock import GraphMock
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
     import httpx
+    from pytest_django.fixtures import Settings
+
+
+@pytest.fixture(autouse=True)
+def _onedrive_settings(settings: Settings, tmp_path: Path) -> None:
+    """App registration matching the fake, isolated data/temp folders and
+    a retry budget that keeps tests fast."""
+    settings.SOURCES_ONEDRIVE_CLIENT_ID = "test-client-id"
+    settings.SOURCES_ONEDRIVE_CLIENT_SECRET = "test-client-secret"
+    settings.SOURCES_ONEDRIVE_TENANT = "common"
+    settings.SOURCES_ONEDRIVE_UPLOAD = False
+    settings.SOURCES_ONEDRIVE_MAX_RETRIES = 4
+    settings.SOURCES_ONEDRIVE_MAX_RETRY_WAIT = 120
+    settings.DATA_DIR = tmp_path / "data"
+    settings.SOURCES_TMP_DIR = tmp_path / "sources-tmp"
+
+
+@pytest.fixture
+def sleeps() -> list[float]:
+    """Collects the waits of a ``GraphClient`` instead of sleeping."""
+    return []
+
+
+def memory_account(fake: FakeAccount) -> MemoryAccount:
+    """Credentials as stored after a sign-in of ``fake`` (refresh token only)."""
+    return MemoryAccount(
+        {"refresh_token": fake.refresh_token, "token_tenant": "common"},
+    )
+
+
+@pytest.fixture
+def ms_account(graph_account: FakeAccount) -> MemoryAccount:
+    """Stored credentials of ``graph_account``."""
+    return memory_account(graph_account)
+
+
+@pytest.fixture
+def ms_business_account(graph_business_account: FakeAccount) -> MemoryAccount:
+    """Stored credentials of ``graph_business_account``."""
+    return memory_account(graph_business_account)
 
 
 @pytest.fixture
