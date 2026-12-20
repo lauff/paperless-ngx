@@ -27,6 +27,7 @@ from sources.models import IgnoredItem
 from sources.models import PathRule
 from sources.models import SourceAccount
 from sources.models import SourceDrive
+from sources.operations import BLOCKED_OPERATIONS
 from sources.registry import registry
 from sources.testing.dummy import DummyAdapter
 from sources.testing.dummy import DummyBackend
@@ -1549,6 +1550,9 @@ class TestDocumentLocations:
         data = admin_client.get(f"{API}/documents/{document.pk}/").json()
         assert data["document"] == document.pk
         assert data["external"] is True
+        assert data["indexed"] is True
+        assert data["blocked_operations"] == sorted(BLOCKED_OPERATIONS)
+        assert "edit_pdf" in data["blocked_operations"]
         assert data["duplicate"] is True
         assert [loc["id"] for loc in data["locations"]] == [first.pk, second.pk]
         assert data["locations"][0]["preferred"] is True
@@ -1564,9 +1568,22 @@ class TestDocumentLocations:
         assert data == {
             "document": document.pk,
             "external": False,
+            "indexed": False,
+            "blocked_operations": [],
             "duplicate": False,
             "locations": [],
         }
+
+    def test_stored_original_with_location_is_not_indexed(
+        self,
+        admin_client: APIClient,
+    ) -> None:
+        """A document with its own stored file is never blocked (#51)."""
+        location = DocumentLocationFactory(document__filename="0000001.pdf")
+        data = admin_client.get(f"{API}/documents/{location.document_id}/").json()
+        assert data["external"] is True
+        assert data["indexed"] is False
+        assert data["blocked_operations"] == []
 
     def test_missing_document(self, admin_client: APIClient) -> None:
         assert admin_client.get(f"{API}/documents/999999/").status_code == 404

@@ -181,6 +181,10 @@ export interface DocumentLocation {
 export interface DocumentSources {
   document: number
   external: boolean
+  /** Original only in a source: file operations are blocked (#51) */
+  indexed: boolean
+  /** bulk_edit methods the backend rejects for this document */
+  blocked_operations: string[]
   duplicate: boolean
   locations: DocumentLocation[]
 }
