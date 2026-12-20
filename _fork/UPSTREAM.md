@@ -110,6 +110,7 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src/documents/management/commands/document_thumbnails.py` | 5 | Thumbnail regeneration reads originals via `local_original`, releases them per document |
 | `src/documents/workflows/actions.py` | 5 | Email and webhook actions attach the original of indexed documents |
 | `src/documents/zone_ocr.py` | 2 | Zone OCR falls back to the original of indexed documents |
+| `src/documents/sanity_checker.py` | 4 | Check the source locations of indexed documents instead of a stored original; location/trash consistency |
 | `src/documents/signals/handlers.py` | 2 | Do not move a (non-existent) original to `EMPTY_TRASH_DIR` for indexed documents |
 | `.github/workflows/issue-bot.yml` | 1 | Skip upstream issue bot |
 | `.github/workflows/pr-bot.yml` | 2 | Skip anti-slop auto-close and PR bot |

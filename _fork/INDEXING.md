@@ -69,3 +69,18 @@ queued. These operations would produce a changed file, which paperless can't
 write back to the source. Other bulk operations (tags, metadata, permissions,
 reprocess, zone OCR, delete) work as upstream. The check is in
 `sources.operations`.
+
+## Sanity checker
+
+`document_sanity_checker` checks indexed documents without fetching anything
+from a source (`sources.sanity`). Thumbnail, archive and content are checked
+as upstream. Instead of the original file it reports, as warnings:
+
+- no present location left (all deleted or unreachable),
+- present only on inactive drives,
+- a location whose SHA-256 differs from the document (the next sync turns it
+  into a new version),
+- a location whose trash state differs from its document's.
+
+A document without stored original and without any location is reported as
+upstream does ("Original of document does not exist.").
