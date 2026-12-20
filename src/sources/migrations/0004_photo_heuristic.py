@@ -7,7 +7,7 @@ from django.db import models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("sources", "0002_ignored_reason_deleted"),
+        ("sources", "0003_outbox"),
     ]
 
     operations = [

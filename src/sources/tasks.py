@@ -51,3 +51,40 @@ def sync_all_drives() -> int:
     for drive_id in ids:
         sync_drive.delay(drive_id)
     return len(ids)
+
+
+# --- upload outbox (#45-#48) --------------------------------------------------
+
+
+@shared_task(bind=True, ignore_result=False, max_retries=5)
+def upload_document(self, item_id: int) -> str:
+    """Upload one approved document to its source (see ``sources.outbox``).
+
+    Throttling and interrupted uploads that are still being checked are
+    retried by the task; other source errors leave the item ``queued`` for
+    the next ``process_outbox`` run.
+    """
+    if not conf.upload_enabled():
+        return "disabled"
+    from sources import outbox
+
+    try:
+        return outbox.upload(item_id)
+    except Throttled as exc:
+        countdown = max(1.0, exc.retry_after or 60.0)
+        raise self.retry(exc=exc, countdown=countdown) from exc
+    except outbox.UploadPending as exc:
+        raise self.retry(exc=exc, countdown=60.0) from exc
+    except SourceError as exc:
+        logger.warning("Upload of outbox item %s failed, will retry: %s", item_id, exc)
+        return f"error {type(exc).__name__}"
+
+
+@shared_task
+def process_outbox() -> dict[str, int]:
+    """Periodic: approvals without signal, retries, crashed uploads."""
+    if not conf.upload_enabled():
+        return {}
+    from sources import outbox
+
+    return outbox.process_outbox()

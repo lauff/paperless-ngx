@@ -1618,6 +1618,7 @@ class TestDocumentLocations:
             "blocked_operations": [],
             "duplicate": False,
             "locations": [],
+            "upload": None,
         }
 
     def test_stored_original_with_location_is_not_indexed(
