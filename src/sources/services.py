@@ -100,16 +100,14 @@ def add_rule(
 
 
 def normalize_expression(drive: SourceDrive, expression: str) -> str:
-    """Normalize a rule expression for ``drive``.
+    """Normalize a rule expression for ``drive`` (see ``sources.pathrules``).
 
-    Delegates to the path rule engine once available (#64); until then the
-    expression is only stripped and validated as non-empty.
+    Raises ``pathrules.InvalidRule`` (a ``ValueError``) on invalid input, so
+    bad rules are rejected on save, not at sync time.
     """
-    value = expression.strip()
-    if not value:
-        msg = "Empty rule expression"
-        raise ValueError(msg)
-    return value
+    from sources.pathrules import normalize
+
+    return normalize(drive, expression)
 
 
 def create_drive(
