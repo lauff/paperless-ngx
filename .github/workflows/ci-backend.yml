@@ -99,6 +99,11 @@ jobs:
         run: |
           docker compose --file docker/compose/docker-compose.ci-test.yml pull --quiet
           docker compose --file docker/compose/docker-compose.ci-test.yml up --detach
+      # FORK(sources): begin, the runner user must own its cache volume
+      - name: Fix cache ownership
+        if: runner.environment == 'self-hosted'
+        run: sudo mkdir -p "$HOME/.cache" && sudo chown -R "$(id -u):$(id -g)" "$HOME/.cache"
+      # FORK(sources): end
       - name: Set up Python
         id: setup-python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

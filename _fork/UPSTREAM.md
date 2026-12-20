@@ -104,7 +104,7 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `pyproject.toml` | 3 | Fork test folders in `testpaths` |
 | `.github/workflows/ci-release.yml` | 1 | Skip releases in the fork |
 | `.github/workflows/ci-docs.yml` | 2 | Skip GitHub Pages setup (not configured in the fork); push runs only on `dev`/`main` |
-| `.github/workflows/ci-backend.yml` | 7 | Push runs only on `dev`/`main`; test only the Docker image's Python version; tests on the self-hosted runner without containers and live tests (fallback `vars.CI_RUNNER`), with the system packages GitHub runners have preinstalled |
+| `.github/workflows/ci-backend.yml` | 9 | Push runs only on `dev`/`main`; test only the Docker image's Python version; tests on the self-hosted runner without containers and live tests (fallback `vars.CI_RUNNER`), with the system packages GitHub runners have preinstalled, and the cache volume owned by the runner user |
 | `.github/workflows/ci-docker.yml` | 1 | Skip upstream image builds (fork images: `fork-docker-image.yml`) |
 | `.github/workflows/ci-frontend.yml` | 1 | Push runs only on `dev`/`main` |
 | `.github/workflows/ci-lint.yml` | 1 | Push runs only on `dev`/`main` |
