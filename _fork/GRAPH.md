@@ -23,13 +23,13 @@ Certificate credentials are not supported yet.
 
 **API permissions → Add a permission → Microsoft Graph → Delegated permissions**:
 
-| Permission                                       | Why                                                                       |
-| ------------------------------------------------ | ------------------------------------------------------------------------- |
-| `User.Read`, `openid`, `profile`                 | Account name, tenant and account kind at sign-in                          |
-| `offline_access`                                 | Refresh token, so syncing keeps running without signing in again          |
-| `Files.Read.All`                                 | Read the user's OneDrive and files shared with them                       |
-| `Sites.Read.All`                                 | Find SharePoint sites and read their document libraries                   |
-| `Files.ReadWrite.All`, `Sites.ReadWrite.All`     | Only for uploads (`PAPERLESS_SOURCES_ONEDRIVE_UPLOAD=true`, #31)          |
+| Permission                                   | Why                                                              |
+| -------------------------------------------- | ---------------------------------------------------------------- |
+| `User.Read`, `openid`, `profile`             | Account name, tenant and account kind at sign-in                 |
+| `offline_access`                             | Refresh token, so syncing keeps running without signing in again |
+| `Files.Read.All`                             | Read the user's OneDrive and files shared with them              |
+| `Sites.Read.All`                             | Find SharePoint sites and read their document libraries          |
+| `Files.ReadWrite.All`, `Sites.ReadWrite.All` | Only for uploads (`PAPERLESS_SOURCES_ONEDRIVE_UPLOAD=true`, #31) |
 
 paperless requests the read-only set unless uploads are switched on. Even with write permissions it only ever **creates new files** (conflict behavior "rename") and never changes, moves or deletes existing ones.
 
@@ -44,30 +44,30 @@ Afterwards every user of that tenant can connect their account without a consent
 
 ## 5. Configure paperless
 
-| Variable                                    | Default  | Meaning                                                                                                   |
-| ------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------- |
-| `PAPERLESS_SOURCES_ONEDRIVE_CLIENT_ID`      | –        | Application (client) ID. Without it the OneDrive adapter cannot connect accounts.                        |
-| `PAPERLESS_SOURCES_ONEDRIVE_CLIENT_SECRET`  | –        | Client secret value                                                                                       |
-| `PAPERLESS_SOURCES_ONEDRIVE_TENANT`         | `common` | `common` (personal + work), `organizations`, `consumers`, or a tenant ID/domain for single-tenant apps   |
-| `PAPERLESS_SOURCES_ONEDRIVE_REDIRECT_URI`   | derived  | Set it when paperless runs behind a proxy and the derived URL (`<scheme>://<host>/api/sources/oauth/callback/`) is wrong |
-| `PAPERLESS_SOURCES_ONEDRIVE_UPLOAD`         | `false`  | Request write permissions for uploads. Changing it requires signing in again.                            |
-| `PAPERLESS_SOURCES_ONEDRIVE_MAX_RETRIES`    | `5`      | Attempts per Graph request on 429/5xx/network errors                                                      |
-| `PAPERLESS_SOURCES_ONEDRIVE_MAX_RETRY_WAIT` | `120`    | Longest `Retry-After` (seconds) a worker waits; longer waits end the sync run and it is retried later     |
-| `PAPERLESS_SOURCES_ONEDRIVE_MAX_CONCURRENCY`| `4`      | Parallel Graph calls per account and worker process                                                       |
-| `PAPERLESS_SOURCES_ONEDRIVE_TIMEOUT`        | `60`     | HTTP timeout in seconds                                                                                   |
+| Variable                                     | Default  | Meaning                                                                                                                  |
+| -------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `PAPERLESS_SOURCES_ONEDRIVE_CLIENT_ID`       | –        | Application (client) ID. Without it the OneDrive adapter cannot connect accounts.                                        |
+| `PAPERLESS_SOURCES_ONEDRIVE_CLIENT_SECRET`   | –        | Client secret value                                                                                                      |
+| `PAPERLESS_SOURCES_ONEDRIVE_TENANT`          | `common` | `common` (personal + work), `organizations`, `consumers`, or a tenant ID/domain for single-tenant apps                   |
+| `PAPERLESS_SOURCES_ONEDRIVE_REDIRECT_URI`    | derived  | Set it when paperless runs behind a proxy and the derived URL (`<scheme>://<host>/api/sources/oauth/callback/`) is wrong |
+| `PAPERLESS_SOURCES_ONEDRIVE_UPLOAD`          | `false`  | Request write permissions for uploads. Changing it requires signing in again.                                            |
+| `PAPERLESS_SOURCES_ONEDRIVE_MAX_RETRIES`     | `5`      | Attempts per Graph request on 429/5xx/network errors                                                                     |
+| `PAPERLESS_SOURCES_ONEDRIVE_MAX_RETRY_WAIT`  | `120`    | Longest `Retry-After` (seconds) a worker waits; longer waits end the sync run and it is retried later                    |
+| `PAPERLESS_SOURCES_ONEDRIVE_MAX_CONCURRENCY` | `4`      | Parallel Graph calls per account and worker process                                                                      |
+| `PAPERLESS_SOURCES_ONEDRIVE_TIMEOUT`         | `60`     | HTTP timeout in seconds                                                                                                  |
 
 Refresh tokens are stored encrypted in `SourceAccount` (key `PAPERLESS_SOURCES_SECRET_KEY`, fallback `PAPERLESS_SECRET_KEY`). Losing or changing that key means every account has to sign in again.
 
 ## Personal vs. work accounts
 
-|                          | Personal (outlook.com, live.com …)                          | Work/school (Entra ID)                                                   |
-| ------------------------ | ----------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Login endpoint           | `consumers` (via `common`)                                  | `organizations` or the tenant (via `common`)                             |
-| Tenant ID (`tid`)        | always `9188040d-6c67-4c5b-b112-36a304b66dad`               | the organization's tenant ID                                             |
-| Consent                  | the user consents                                           | user consent if allowed by the tenant, otherwise admin consent (step 4)  |
-| Drives                   | one OneDrive                                                | OneDrive for Business plus SharePoint document libraries                 |
-| File hashes              | `quickXorHash`, `sha1Hash`                                  | `quickXorHash`, often `sha256Hash`                                       |
-| Refresh token lifetime   | 90 days sliding; revoked on password change                 | 90 days sliding; tenant policies (Conditional Access) may shorten it     |
+|                        | Personal (outlook.com, live.com …)            | Work/school (Entra ID)                                                  |
+| ---------------------- | --------------------------------------------- | ----------------------------------------------------------------------- |
+| Login endpoint         | `consumers` (via `common`)                    | `organizations` or the tenant (via `common`)                            |
+| Tenant ID (`tid`)      | always `9188040d-6c67-4c5b-b112-36a304b66dad` | the organization's tenant ID                                            |
+| Consent                | the user consents                             | user consent if allowed by the tenant, otherwise admin consent (step 4) |
+| Drives                 | one OneDrive                                  | OneDrive for Business plus SharePoint document libraries                |
+| File hashes            | `quickXorHash`, `sha1Hash`                    | `quickXorHash`, often `sha256Hash`                                      |
+| Refresh token lifetime | 90 days sliding; revoked on password change   | 90 days sliding; tenant policies (Conditional Access) may shorten it    |
 
 paperless reads the account kind and tenant from the ID token at sign-in. If a refresh token is revoked or expires, the account shows "Sign-in required" and syncing of its drives pauses until the user connects it again; documents and locations are kept.
 
