@@ -83,7 +83,7 @@ Bug fixes that cannot wait for the next release may be cherry-picked from upstre
 
 ## Upstream touch points
 
-Fork-owned paths (not upstream changes): `_fork/`, `src/sources/`, `src/sources_local/`, `src/sources_onedrive/`, `src/paperless/settings/sources.py`, `src-ui/src/app/sources/`, `src-ui/src/locale/fork/`, `.github/workflows/fork-*`, `CLAUDE.md`.
+Fork-owned paths (not upstream changes): `_fork/`, `src/sources/`, `src/sources_local/`, `src/sources_onedrive/`, `src/paperless/settings/sources.py`, `src-ui/src/app/sources/`, `src-ui/src/locale/fork/`, `.github/workflows/fork-*`, the s6 services `docker/rootfs/etc/s6-overlay/s6-rc.d/svc-sources-*` (plus their `user/contents.d/svc-sources-*` entries), `CLAUDE.md`.
 
 Every other difference to upstream is listed here with its number of `FORK(sources)` markers. `_fork/tools/fork_changes.py check` keeps this table honest. Rows are kept unpadded (`prettier-ignore`), so parallel PRs that add rows do not conflict on every line.
 

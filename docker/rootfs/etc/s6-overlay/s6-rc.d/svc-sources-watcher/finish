@@ -1,0 +1,10 @@
+#!/command/with-contenv /usr/bin/bash
+# shellcheck shell=bash
+# Fork (sources): exit status 0 means "disabled" (or a clean stop), so do not
+# restart (exit 125 tells s6-supervise to keep the service down). Any other
+# status (crash) lets s6 restart the watcher.
+
+if [[ "${1}" == "0" ]]; then
+	echo "[svc-sources-watcher] Watcher is disabled or stopped, not restarting"
+	exit 125
+fi

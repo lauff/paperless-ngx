@@ -22,6 +22,10 @@ __all__ = [
     "SOURCES_ENABLED",
     "SOURCES_ENUM_NAME_OVERRIDES",
     "SOURCES_IGNORE_DELETED",
+    "SOURCES_LOCAL_DEBOUNCE",
+    "SOURCES_LOCAL_POLLING",
+    "SOURCES_LOCAL_POLLING_INTERVAL",
+    "SOURCES_LOCAL_WATCH",
     "SOURCES_ONEDRIVE_CLIENT_ID",
     "SOURCES_ONEDRIVE_CLIENT_SECRET",
     "SOURCES_ONEDRIVE_MAX_CONCURRENCY",
@@ -64,6 +68,30 @@ SOURCES_IGNORE_DELETED: bool = get_bool_from_env(
 
 # How often all active drives are synced (crontab, or "disable").
 SOURCES_SYNC_CRON: str = os.getenv("PAPERLESS_SOURCES_SYNC_CRON", "*/5 * * * *")
+
+
+# --- Local folder adapter, see _fork/ADAPTER.md ("Immediate changes") ---
+
+# Watch local folders for changes and sync them right away (process
+# ``sources_local_watch``). The periodic sync above stays the fallback.
+SOURCES_LOCAL_WATCH: bool = get_bool_from_env("PAPERLESS_SOURCES_LOCAL_WATCH", "true")
+
+# Force polling instead of file system events (inotify) for all local folders.
+# Network file systems (SMB/CIFS, NFS, sshfs ...) are polled automatically.
+SOURCES_LOCAL_POLLING: bool = get_bool_from_env(
+    "PAPERLESS_SOURCES_LOCAL_POLLING",
+    "false",
+)
+
+# Seconds between two polls of a polled folder.
+SOURCES_LOCAL_POLLING_INTERVAL: int = get_int_from_env(
+    "PAPERLESS_SOURCES_LOCAL_POLLING_INTERVAL",
+    30,
+)
+
+# Seconds without changes (and with unchanged file sizes) before a sync is
+# queued, so half-written files are not indexed.
+SOURCES_LOCAL_DEBOUNCE: int = get_int_from_env("PAPERLESS_SOURCES_LOCAL_DEBOUNCE", 3)
 
 
 # --- OneDrive / SharePoint adapter (Microsoft Graph), see _fork/GRAPH.md ---
