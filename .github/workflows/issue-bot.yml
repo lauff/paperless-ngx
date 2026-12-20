@@ -4,6 +4,7 @@ on:
     types: [opened]
 jobs:
   Anti-slop:
+    if: github.repository_owner == 'paperless-ngx' # FORK(sources): upstream-only, skipped in the fork
     # Note: peakoss/anti-slop does not support the `issues` event yet (all of its
     # issue inputs are still commented out upstream), so the checks that the PR Bot
     # workflow gets from the action are implemented manually here.

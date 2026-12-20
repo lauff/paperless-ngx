@@ -13,6 +13,7 @@ env:
 permissions: {}
 jobs:
   wait-for-docker:
+    if: github.repository_owner == 'paperless-ngx' # FORK(sources): upstream-only, skipped in the fork
     name: Wait for Docker Build
     runs-on: ubuntu-26.04
     permissions:
