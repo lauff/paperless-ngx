@@ -41,6 +41,8 @@ FORK_OWNED = (
     "src/sources_local/",
     "src/sources_onedrive/",
     "src/paperless/settings/sources.py",
+    "src-ui/src/app/sources/",
+    "src-ui/src/locale/fork/",
     ".github/workflows/fork-",
     "CLAUDE.md",
 )

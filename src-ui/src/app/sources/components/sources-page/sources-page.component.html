@@ -1,0 +1,137 @@
+<pngx-page-header
+  title="Sources"
+  i18n-title="@@sources.page.title"
+  info="Folders and drives whose documents are indexed in place. paperless never moves, renames or deletes files there."
+  i18n-info="@@sources.page.info"
+  [loading]="loading()">
+  <button type="button" class="btn btn-sm btn-primary add-source" (click)="addSource()">
+    <pngx-bs-icon name="plus-circle" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.page.addSource">Add source</ng-container>
+  </button>
+</pngx-page-header>
+
+@if (!enabled()) {
+  <div class="alert alert-warning sources-disabled" i18n="@@sources.page.disabled">Syncing is switched off (<code>PAPERLESS_SOURCES_ENABLED</code>). Sources can be set up, but are not synced.</div>
+}
+
+<!-- accounts -->
+<div class="card mb-4">
+  <div class="card-header d-flex align-items-center">
+    <h5 class="mb-0 me-auto" i18n="@@sources.page.accounts">Accounts</h5>
+    @for (adapter of signInAdapters(); track adapter.type_key) {
+      <div ngbDropdown class="d-inline-block ms-2">
+        <button type="button" class="btn btn-sm btn-outline-primary connect-account" ngbDropdownToggle>
+          <pngx-bs-icon name="person" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.page.connect">Connect {{ adapter.display_name }}</ng-container>
+        </button>
+        <div ngbDropdownMenu>
+          <button ngbDropdownItem class="connect-personal" (click)="connect(adapter, 'personal')" i18n="@@sources.page.personal">Personal account</button>
+          <button ngbDropdownItem class="connect-business" (click)="connect(adapter, 'business')" i18n="@@sources.page.business">Work or school account</button>
+        </div>
+      </div>
+    }
+  </div>
+  <ul class="list-group list-group-flush accounts">
+    @for (account of accounts(); track account.id) {
+      <li class="list-group-item d-flex align-items-center flex-wrap gap-2">
+        <div class="me-auto">
+          <div class="fw-semibold">{{ account.name }}</div>
+          <div class="small text-muted">
+            {{ account.adapter_name || account.adapter_type }}
+            @if (account.username) {
+              · {{ account.username }}
+            }
+          </div>
+        </div>
+        @switch (account.status) {
+          @case ('reauth_required') {
+            <span class="badge text-bg-warning account-status" i18n="@@sources.status.reauth">Sign-in required</span>
+          }
+          @case ('error') {
+            <span class="badge text-bg-danger account-status" [title]="account.status_message || ''" i18n="@@sources.status.error">Error</span>
+          }
+          @default {
+            <span class="badge text-bg-success account-status" i18n="@@sources.status.ok">OK</span>
+          }
+        }
+        @if (adapterOf(account)?.capabilities?.interactive_auth) {
+          <button type="button" class="btn btn-sm reauth" [class.btn-warning]="account.status === 'reauth_required'" [class.btn-outline-secondary]="account.status !== 'reauth_required'" (click)="reauthenticate(account)" i18n="@@sources.page.reauth">Sign in again</button>
+        }
+        <button type="button" class="btn btn-sm btn-outline-danger delete-account" (click)="deleteAccount(account)" title="Remove account" i18n-title="@@sources.page.deleteAccountTitle">
+          <pngx-bs-icon name="trash"></pngx-bs-icon>
+        </button>
+      </li>
+    } @empty {
+      @if (!loading()) {
+        <li class="list-group-item text-muted no-accounts" i18n="@@sources.page.noAccounts">No accounts yet. Connect an account, or add a local folder as a source.</li>
+      }
+    }
+  </ul>
+</div>
+
+<!-- sources -->
+<div class="card">
+  <div class="card-header">
+    <h5 class="mb-0" i18n="@@sources.page.sources">Sources</h5>
+  </div>
+  <ul class="list-group list-group-flush drives">
+    @for (drive of drives(); track drive.id) {
+      <li class="list-group-item drive" [class.opacity-75]="!drive.active">
+        <div class="d-flex align-items-start flex-wrap gap-2">
+          <div class="me-auto">
+            <div class="fw-semibold">
+              {{ drive.name }}
+              <span class="badge ms-1 drive-health {{ healthClass(drive.health) }}">
+                @switch (drive.health) {
+                  @case ('ok') { <ng-container i18n="@@sources.status.ok">OK</ng-container> }
+                  @case ('error') { <ng-container i18n="@@sources.status.error">Error</ng-container> }
+                  @case ('reauth_required') { <ng-container i18n="@@sources.status.reauth">Sign-in required</ng-container> }
+                  @case ('inactive') { <ng-container i18n="@@sources.status.inactive">Inactive</ng-container> }
+                  @default { <ng-container i18n="@@sources.status.never">Not synced yet</ng-container> }
+                }
+              </span>
+            </div>
+            <div class="small text-muted">
+              {{ drive.account_name }} · <code>{{ drive.root_path }}</code>
+              @if (drive.web_url) {
+                · <a [href]="drive.web_url" target="_blank" rel="noopener noreferrer" i18n="@@sources.page.openSource">Open</a>
+              }
+            </div>
+            <div class="small mt-1 drive-stats">
+              <ng-container i18n="@@sources.page.stats">{{ drive.sync_state?.items_total ?? 0 }} files indexed · {{ drive.rule_count ?? 0 }} rules · {{ drive.ignored_count ?? 0 }} ignored</ng-container>
+              @if (drive.sync_state?.last_run) {
+                · <ng-container i18n="@@sources.page.lastRun">last sync {{ drive.sync_state.last_run | customDate:'medium' }}</ng-container>
+              }
+              @if (countsSummary(drive)) {
+                <span class="text-muted"> ({{ countsSummary(drive) }})</span>
+              }
+            </div>
+            @if (drive.sync_state?.last_error) {
+              <div class="small text-danger mt-1 drive-error">{{ drive.sync_state.last_error }}</div>
+            }
+            @for (warning of drive.sync_state?.warnings ?? []; track warning) {
+              <div class="small text-warning mt-1 drive-warning">{{ warning }}</div>
+            }
+          </div>
+          <div class="btn-toolbar gap-2">
+            <button type="button" class="btn btn-sm btn-outline-primary sync-now" (click)="syncNow(drive)" [disabled]="!drive.active || syncing().has(drive.id)">
+              <pngx-bs-icon name="arrow-repeat" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.page.syncNow">Sync now</ng-container>
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary edit-rules" (click)="editRules(drive)">
+              <pngx-bs-icon name="funnel" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.page.rules">Rules</ng-container>
+            </button>
+            <div class="form-check form-switch mb-0 align-self-center">
+              <input type="checkbox" class="form-check-input toggle-active" [id]="'driveActive' + drive.id" [checked]="drive.active" (change)="toggleActive(drive)">
+              <label class="form-check-label small" [for]="'driveActive' + drive.id" i18n="@@sources.page.active">Active</label>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-danger delete-drive" (click)="deleteDrive(drive)" title="Remove source" i18n-title="@@sources.page.deleteDriveTitle">
+              <pngx-bs-icon name="trash"></pngx-bs-icon>
+            </button>
+          </div>
+        </div>
+      </li>
+    } @empty {
+      @if (!loading()) {
+        <li class="list-group-item text-muted no-drives" i18n="@@sources.page.noSources">No sources yet.</li>
+      }
+    }
+  </ul>
+</div>

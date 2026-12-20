@@ -81,26 +81,29 @@ Bug fixes that cannot wait for the next release may be cherry-picked from upstre
 
 ## Upstream touch points
 
-Fork-owned paths (not upstream changes): `_fork/`, `src/sources/`, `src/sources_local/`, `src/sources_onedrive/`, `src/paperless/settings/sources.py`, `.github/workflows/fork-*`, `CLAUDE.md`.
+Fork-owned paths (not upstream changes): `_fork/`, `src/sources/`, `src/sources_local/`, `src/sources_onedrive/`, `src/paperless/settings/sources.py`, `src-ui/src/app/sources/`, `src-ui/src/locale/fork/`, `.github/workflows/fork-*`, `CLAUDE.md`.
 
 Every other difference to upstream is listed here with its number of `FORK(sources)` markers. `_fork/tools/fork_changes.py check` keeps this table honest.
 
 <!-- fork-changes:start -->
 
-| File                                      | Markers | Why                                                                                                                                                         |
-| ----------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/paperless/settings/__init__.py`      | 5       | Import fork settings; `sources` and `sources_local` in `INSTALLED_APPS`; sync entry in `CELERY_BEAT_SCHEDULE`; OpenAPI enum names in `SPECTACULAR_SETTINGS` |
-| `src/paperless/urls.py`                   | 1       | Mount `/api/sources/`                                                                                                                                       |
-| `pyproject.toml`                          | 3       | Fork test folders in `testpaths`                                                                                                                            |
-| `.github/workflows/ci-release.yml`        | 1       | Skip releases in the fork                                                                                                                                   |
-| `.github/workflows/ci-docs.yml`           | 1       | Skip GitHub Pages setup (not configured in the fork)                                                                                                        |
-| `README.md`                               | 1       | Fork preface at the top                                                                                                                                     |
-| `src/documents/consumer.py`               | 5       | Index-only: do not store the original (begin/end block), create the `DocumentLocation`                                                                      |
-| `src/documents/data_models.py`            | 2       | `ConsumableDocument.source_location` for index-only consumption                                                                                             |
-| `src/documents/tasks.py`                  | 4       | Validate index-only requests, skip barcode splitting and collation                                                                                          |
-| `.github/workflows/issue-bot.yml`         | 1       | Skip upstream issue bot                                                                                                                                     |
-| `.github/workflows/pr-bot.yml`            | 2       | Skip anti-slop auto-close and PR bot                                                                                                                        |
-| `.github/workflows/project-actions.yml`   | 1       | Skip release-drafter labeling                                                                                                                               |
-| `.github/workflows/translate-strings.yml` | 1       | Skip translation string commits                                                                                                                             |
+| File                                                           | Markers | Why                                                                                                                                                         |
+| -------------------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/paperless/settings/__init__.py`                           | 5       | Import fork settings; `sources` and `sources_local` in `INSTALLED_APPS`; sync entry in `CELERY_BEAT_SCHEDULE`; OpenAPI enum names in `SPECTACULAR_SETTINGS` |
+| `src/paperless/urls.py`                                        | 1       | Mount `/api/sources/`                                                                                                                                       |
+| `pyproject.toml`                                               | 3       | Fork test folders in `testpaths`                                                                                                                            |
+| `.github/workflows/ci-release.yml`                             | 1       | Skip releases in the fork                                                                                                                                   |
+| `.github/workflows/ci-docs.yml`                                | 1       | Skip GitHub Pages setup (not configured in the fork)                                                                                                        |
+| `README.md`                                                    | 1       | Fork preface at the top                                                                                                                                     |
+| `src/documents/consumer.py`                                    | 5       | Index-only: do not store the original (begin/end block), create the `DocumentLocation`                                                                      |
+| `src/documents/data_models.py`                                 | 2       | `ConsumableDocument.source_location` for index-only consumption                                                                                             |
+| `src/documents/tasks.py`                                       | 4       | Validate index-only requests, skip barcode splitting and collation                                                                                          |
+| `.github/workflows/issue-bot.yml`                              | 1       | Skip upstream issue bot                                                                                                                                     |
+| `.github/workflows/pr-bot.yml`                                 | 2       | Skip anti-slop auto-close and PR bot                                                                                                                        |
+| `.github/workflows/project-actions.yml`                        | 1       | Skip release-drafter labeling                                                                                                                               |
+| `.github/workflows/translate-strings.yml`                      | 1       | Skip translation string commits                                                                                                                             |
+| `src-ui/src/app/app-routing.module.ts`                         | 2       | Route `/sources` (import + spread of `SOURCES_ROUTES`)                                                                                                      |
+| `src-ui/src/app/components/app-frame/app-frame.component.html` | 2       | Sidebar entry "Sources" for admins (begin/end comments)                                                                                                     |
+| `src-ui/angular.json`                                          | 0       | Load the fork's German strings (`src/locale/fork/messages.de_DE.xlf`) next to upstream's for `de-DE`; JSON has no comments                                  |
 
 <!-- fork-changes:end -->

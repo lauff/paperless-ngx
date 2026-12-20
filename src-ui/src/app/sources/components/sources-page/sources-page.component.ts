@@ -1,0 +1,295 @@
+import { Component, OnInit, computed, inject, signal } from '@angular/core'
+import { FormsModule } from '@angular/forms'
+import { ActivatedRoute, Router } from '@angular/router'
+import { NgbDropdownModule, NgbModal } from '@ng-bootstrap/ng-bootstrap'
+import { forkJoin } from 'rxjs'
+import { BootstrapIconComponent } from 'src/app/components/common/bootstrap-icon/bootstrap-icon.component'
+import { ConfirmDialogComponent } from 'src/app/components/common/confirm-dialog/confirm-dialog.component'
+import { PageHeaderComponent } from 'src/app/components/common/page-header/page-header.component'
+import { CustomDatePipe } from 'src/app/pipes/custom-date.pipe'
+import { ToastService } from 'src/app/services/toast.service'
+import {
+  AccountKind,
+  DriveHealth,
+  SourceAccount,
+  SourceAdapterType,
+  SourceDrive,
+} from '../../data/sources'
+import { SourcesService } from '../../services/sources.service'
+import { AddSourceDialogComponent } from '../add-source-dialog/add-source-dialog.component'
+import { DriveRulesDialogComponent } from '../drive-rules-dialog/drive-rules-dialog.component'
+
+/** Navigates the browser; replaced in tests. */
+export const browserNavigation = {
+  assign(url: string) {
+    window.location.assign(url)
+  },
+}
+
+/**
+ * Sources page: connected accounts, indexed sources with their sync status,
+ * and the entry points for adding sources and editing their rules.
+ */
+@Component({
+  selector: 'pngx-sources-page',
+  templateUrl: './sources-page.component.html',
+  imports: [
+    FormsModule,
+    NgbDropdownModule,
+    BootstrapIconComponent,
+    PageHeaderComponent,
+    CustomDatePipe,
+  ],
+})
+export class SourcesPageComponent implements OnInit {
+  private readonly sourcesService = inject(SourcesService)
+  private readonly modalService = inject(NgbModal)
+  private readonly toastService = inject(ToastService)
+  private readonly route = inject(ActivatedRoute)
+  private readonly router = inject(Router)
+
+  readonly loading = signal(true)
+  readonly enabled = signal(true)
+  readonly accounts = signal<SourceAccount[]>([])
+  readonly drives = signal<SourceDrive[]>([])
+  readonly adapters = signal<SourceAdapterType[]>([])
+  readonly syncing = signal<Set<number>>(new Set())
+
+  readonly signInAdapters = computed(() =>
+    this.adapters().filter((a) => a.capabilities.interactive_auth)
+  )
+
+  ngOnInit() {
+    this.handleReturnFromSignIn()
+    this.reload()
+  }
+
+  reload() {
+    this.loading.set(true)
+    forkJoin({
+      status: this.sourcesService.status(),
+      accounts: this.sourcesService.listAccounts(),
+      drives: this.sourcesService.listDrives(),
+      adapters: this.sourcesService.adapters(),
+    }).subscribe({
+      next: ({ status, accounts, drives, adapters }) => {
+        this.enabled.set(status.enabled)
+        this.accounts.set(accounts)
+        this.drives.set(drives)
+        this.adapters.set(adapters)
+        this.loading.set(false)
+      },
+      error: (e) => {
+        this.loading.set(false)
+        this.toastService.showError(
+          $localize`:@@sources.page.loadFailed:Sources could not be loaded.`,
+          e
+        )
+      },
+    })
+  }
+
+  /** Shows the result of a sign-in and removes the query parameters. */
+  private handleReturnFromSignIn() {
+    const params = this.route.snapshot.queryParamMap
+    const connected = params.get('connected')
+    const error = params.get('connect_error')
+    const consent = params.get('admin_consent')
+    if (!connected && !error && !consent) return
+    if (connected) {
+      this.toastService.showInfo(
+        $localize`:@@sources.page.connected:Account connected. You can now add its drives as sources.`
+      )
+    } else if (consent) {
+      this.toastService.showInfo(
+        $localize`:@@sources.page.adminConsent:Admin consent granted. Users of the organization can now connect their accounts.`
+      )
+    } else {
+      this.toastService.showError(
+        $localize`:@@sources.page.connectFailed:Signing in failed: ${error}:error:`
+      )
+    }
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: {},
+      replaceUrl: true,
+    })
+  }
+
+  // --- accounts ---
+
+  connect(
+    adapter: SourceAdapterType,
+    kind: AccountKind | null,
+    account: SourceAccount | null = null
+  ) {
+    this.sourcesService
+      .connect(adapter.type_key, kind, account?.id ?? null)
+      .subscribe({
+        next: ({ authorize_url }) => browserNavigation.assign(authorize_url),
+        error: (e) =>
+          this.toastService.showError(
+            $localize`:@@sources.page.connectStartFailed:The sign-in could not be started.`,
+            e
+          ),
+      })
+  }
+
+  reauthenticate(account: SourceAccount) {
+    const adapter = this.adapterOf(account)
+    if (adapter) this.connect(adapter, account.kind, account)
+  }
+
+  adapterOf(account: SourceAccount): SourceAdapterType | undefined {
+    return this.adapters().find((a) => a.type_key === account.adapter_type)
+  }
+
+  deleteAccount(account: SourceAccount) {
+    const modal = this.modalService.open(ConfirmDialogComponent, {
+      backdrop: 'static',
+    })
+    modal.componentInstance.title = $localize`:@@sources.page.deleteAccountTitle:Remove account`
+    modal.componentInstance.messageBold = $localize`:@@sources.page.deleteAccountBold:Remove "${account.name}:name:" and all its sources from paperless?`
+    modal.componentInstance.message = $localize`:@@sources.page.deleteKeepsFiles:The files in the source are not touched. Documents that are only indexed from there lose their original.`
+    modal.componentInstance.btnClass = 'btn-danger'
+    modal.componentInstance.btnCaption = $localize`:@@sources.page.remove:Remove`
+    modal.componentInstance.confirmClicked.subscribe(() => {
+      modal.componentInstance.buttonsEnabled.set(false)
+      this.sourcesService.deleteAccount(account.id).subscribe({
+        next: () => {
+          modal.close()
+          this.reload()
+        },
+        error: (e) => {
+          modal.componentInstance.buttonsEnabled.set(true)
+          this.toastService.showError(
+            $localize`:@@sources.page.deleteFailed:Removing failed.`,
+            e
+          )
+        },
+      })
+    })
+  }
+
+  // --- drives ---
+
+  addSource() {
+    const modal = this.modalService.open(AddSourceDialogComponent, {
+      backdrop: 'static',
+      size: 'xl',
+      scrollable: true,
+    })
+    const dialog: AddSourceDialogComponent = modal.componentInstance
+    dialog.accounts.set(this.accounts())
+    dialog.adapters.set(this.adapters())
+    dialog.succeeded.subscribe((drive) => {
+      this.toastService.showInfo(
+        $localize`:@@sources.page.added:Source "${drive.name}:name:" added.`
+      )
+      this.reload()
+    })
+  }
+
+  editRules(drive: SourceDrive) {
+    const modal = this.modalService.open(DriveRulesDialogComponent, {
+      backdrop: 'static',
+      size: 'xl',
+      scrollable: true,
+    })
+    modal.componentInstance.drive.set(drive)
+    modal.closed.subscribe(() => this.reload())
+  }
+
+  syncNow(drive: SourceDrive) {
+    this.setSyncing(drive.id, true)
+    this.sourcesService.syncDrive(drive.id).subscribe({
+      next: () => {
+        this.setSyncing(drive.id, false)
+        this.toastService.showInfo(
+          $localize`:@@sources.page.syncQueued:Sync of "${drive.name}:name:" started.`
+        )
+      },
+      error: (e) => {
+        this.setSyncing(drive.id, false)
+        const message =
+          e?.error?.code === 'disabled'
+            ? $localize`:@@sources.page.syncDisabled:Syncing is switched off (PAPERLESS_SOURCES_ENABLED).`
+            : $localize`:@@sources.page.syncFailed:The sync could not be started.`
+        this.toastService.showError(message, e)
+      },
+    })
+  }
+
+  private setSyncing(id: number, value: boolean) {
+    const next = new Set(this.syncing())
+    if (value) {
+      next.add(id)
+    } else {
+      next.delete(id)
+    }
+    this.syncing.set(next)
+  }
+
+  toggleActive(drive: SourceDrive) {
+    this.sourcesService
+      .updateDrive(drive.id, { active: !drive.active })
+      .subscribe({
+        next: () => this.reload(),
+        error: (e) =>
+          this.toastService.showError(
+            $localize`:@@sources.page.updateFailed:Saving failed.`,
+            e
+          ),
+      })
+  }
+
+  deleteDrive(drive: SourceDrive) {
+    const modal = this.modalService.open(ConfirmDialogComponent, {
+      backdrop: 'static',
+    })
+    modal.componentInstance.title = $localize`:@@sources.page.deleteDriveTitle:Remove source`
+    modal.componentInstance.messageBold = $localize`:@@sources.page.deleteDriveBold:Remove "${drive.name}:name:" from paperless?`
+    modal.componentInstance.message = $localize`:@@sources.page.deleteKeepsFiles:The files in the source are not touched. Documents that are only indexed from there lose their original.`
+    modal.componentInstance.btnClass = 'btn-danger'
+    modal.componentInstance.btnCaption = $localize`:@@sources.page.remove:Remove`
+    modal.componentInstance.confirmClicked.subscribe(() => {
+      modal.componentInstance.buttonsEnabled.set(false)
+      this.sourcesService.deleteDrive(drive.id).subscribe({
+        next: () => {
+          modal.close()
+          this.reload()
+        },
+        error: (e) => {
+          modal.componentInstance.buttonsEnabled.set(true)
+          this.toastService.showError(
+            $localize`:@@sources.page.deleteFailed:Removing failed.`,
+            e
+          )
+        },
+      })
+    })
+  }
+
+  // --- display helpers ---
+
+  healthClass(health: DriveHealth | undefined): string {
+    switch (health) {
+      case 'ok':
+        return 'text-bg-success'
+      case 'error':
+        return 'text-bg-danger'
+      case 'reauth_required':
+        return 'text-bg-warning'
+      default:
+        return 'text-bg-secondary'
+    }
+  }
+
+  countsSummary(drive: SourceDrive): string {
+    const counts = drive.sync_state?.last_counts ?? {}
+    return Object.entries(counts)
+      .filter(([, value]) => value)
+      .map(([key, value]) => `${key}: ${value}`)
+      .join(', ')
+  }
+}

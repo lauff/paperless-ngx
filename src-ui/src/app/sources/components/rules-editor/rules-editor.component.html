@@ -1,0 +1,57 @@
+<div class="sources-rules-editor">
+  <p class="small text-muted mb-2" i18n="@@sources.rules.help">Patterns like <code>*.pdf</code> or <code>Scans/</code> apply at any depth, patterns starting with <code>/</code> apply from the root of the source. Absolute paths of the source (e.g. <code>/mnt/docs/Photos/</code>) are converted. <code>**</code> matches across folders, <code>{{ alternativesExample }}</code> alternatives. Exclude rules always win.</p>
+
+  <div class="row g-3">
+    @for (group of [
+      { kind: 'include', rows: includes() },
+      { kind: 'exclude', rows: excludes() }
+    ]; track group.kind) {
+      <div class="col-lg-6" [attr.data-kind]="group.kind">
+        <div class="d-flex align-items-center mb-1">
+          <h6 class="mb-0 me-auto">
+            @if (group.kind === 'include') {
+              <ng-container i18n="@@sources.rules.include">Include</ng-container>
+            } @else {
+              <ng-container i18n="@@sources.rules.exclude">Exclude</ng-container>
+            }
+          </h6>
+          <button type="button" class="btn btn-sm btn-outline-primary" [disabled]="disabled()" (click)="add($any(group.kind))">
+            <pngx-bs-icon name="plus" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.rules.add">Add rule</ng-container>
+          </button>
+        </div>
+        @if (group.rows.length === 0) {
+          <p class="small text-muted fst-italic mb-0">
+            @if (group.kind === 'include') {
+              <ng-container i18n="@@sources.rules.noIncludes">No include rules: all files are candidates.</ng-container>
+            } @else {
+              <ng-container i18n="@@sources.rules.noExcludes">No exclude rules.</ng-container>
+            }
+          </p>
+        }
+        @for (row of group.rows; track row.index) {
+          <div class="input-group input-group-sm mb-1 has-validation rule-row">
+            <input type="text" class="form-control font-monospace rule-expression" [class.is-invalid]="errorFor(row.index)"
+              [ngModel]="row.rule.expression" (ngModelChange)="update(row.index, { expression: $event })" [disabled]="disabled()"
+              placeholder="*.pdf" i18n-placeholder="@@sources.rules.expressionPlaceholder" i18n-aria-label="@@sources.rules.expression" aria-label="Expression">
+            <input type="text" class="form-control rule-comment" [ngModel]="row.rule.comment" (ngModelChange)="update(row.index, { comment: $event })" [disabled]="disabled()"
+              placeholder="Comment" i18n-placeholder="@@sources.rules.comment" i18n-aria-label="@@sources.rules.comment" aria-label="Comment">
+            @if (countFor(row.index) !== null) {
+              <span class="input-group-text rule-count" title="Files decided by this rule in the preview" i18n-title="@@sources.rules.countTitle">{{ countFor(row.index) }}</span>
+            }
+            <button type="button" class="btn btn-outline-danger rule-remove" [disabled]="disabled()" (click)="remove(row.index)" title="Remove rule" i18n-title="@@sources.rules.remove">
+              <pngx-bs-icon name="trash"></pngx-bs-icon>
+            </button>
+            @if (errorFor(row.index)) {
+              <div class="invalid-feedback">{{ errorFor(row.index) }}</div>
+            }
+          </div>
+        }
+      </div>
+    }
+  </div>
+
+  <div class="mt-2 d-flex gap-2">
+    <button type="button" class="btn btn-sm btn-link px-0 load-defaults" [disabled]="disabled()" (click)="loadDefaults()" i18n="@@sources.rules.loadDefaults">Load default rules</button>
+    <button type="button" class="btn btn-sm btn-link px-0 text-danger clear-rules" [disabled]="disabled()" (click)="clear()" i18n="@@sources.rules.clear">Remove all</button>
+  </div>
+</div>

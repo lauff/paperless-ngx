@@ -1,0 +1,229 @@
+import { HttpClient, HttpParams } from '@angular/common/http'
+import { Injectable, inject } from '@angular/core'
+import { Observable } from 'rxjs'
+import { environment } from 'src/environments/environment'
+import {
+  AvailableDrive,
+  DocumentSources,
+  DriveTarget,
+  FolderEntry,
+  IgnoredItem,
+  Paginated,
+  PathRule,
+  RulePreview,
+  RuleSpec,
+  RuleTestResult,
+  SourceAccount,
+  SourceAdapterType,
+  SourceDrive,
+  SourcesStatus,
+} from '../data/sources'
+
+/** Client of the fork's /api/sources/ endpoints. */
+@Injectable({ providedIn: 'root' })
+export class SourcesService {
+  private readonly http = inject(HttpClient)
+
+  private url(path: string): string {
+    return `${environment.apiBaseUrl}sources/${path}`
+  }
+
+  // --- status and adapters ---
+
+  status(): Observable<SourcesStatus> {
+    return this.http.get<SourcesStatus>(this.url('status/'))
+  }
+
+  adapters(): Observable<SourceAdapterType[]> {
+    return this.http.get<SourceAdapterType[]>(this.url('adapters/'))
+  }
+
+  // --- accounts ---
+
+  listAccounts(): Observable<SourceAccount[]> {
+    return this.http.get<SourceAccount[]>(this.url('accounts/'))
+  }
+
+  createAccount(account: Partial<SourceAccount>): Observable<SourceAccount> {
+    return this.http.post<SourceAccount>(this.url('accounts/'), account)
+  }
+
+  updateAccount(
+    id: number,
+    changes: Partial<SourceAccount>
+  ): Observable<SourceAccount> {
+    return this.http.patch<SourceAccount>(this.url(`accounts/${id}/`), changes)
+  }
+
+  deleteAccount(id: number): Observable<void> {
+    return this.http.delete<void>(this.url(`accounts/${id}/`))
+  }
+
+  connect(
+    adapterType: string,
+    kind: string | null,
+    accountId: number | null = null
+  ): Observable<{ authorize_url: string }> {
+    return this.http.post<{ authorize_url: string }>(
+      this.url('accounts/connect/'),
+      { adapter_type: adapterType, kind, account: accountId }
+    )
+  }
+
+  adminConsent(
+    adapterType: string,
+    tenant: string
+  ): Observable<{ authorize_url: string }> {
+    return this.http.post<{ authorize_url: string }>(
+      this.url('accounts/admin-consent/'),
+      { adapter_type: adapterType, tenant }
+    )
+  }
+
+  availableDrives(
+    accountId: number,
+    search: string | null = null
+  ): Observable<AvailableDrive[]> {
+    let params = new HttpParams()
+    if (search) params = params.set('search', search)
+    return this.http.get<AvailableDrive[]>(
+      this.url(`accounts/${accountId}/available-drives/`),
+      { params }
+    )
+  }
+
+  folders(
+    accountId: number,
+    driveExternalId: string,
+    path: string = '/'
+  ): Observable<FolderEntry[]> {
+    const params = new HttpParams()
+      .set('drive', driveExternalId)
+      .set('path', path)
+    return this.http.get<FolderEntry[]>(
+      this.url(`accounts/${accountId}/folders/`),
+      { params }
+    )
+  }
+
+  // --- drives ---
+
+  listDrives(): Observable<SourceDrive[]> {
+    return this.http.get<SourceDrive[]>(this.url('drives/'))
+  }
+
+  createDrive(drive: SourceDrive): Observable<SourceDrive> {
+    return this.http.post<SourceDrive>(this.url('drives/'), drive)
+  }
+
+  updateDrive(
+    id: number,
+    changes: Partial<SourceDrive>
+  ): Observable<SourceDrive> {
+    return this.http.patch<SourceDrive>(this.url(`drives/${id}/`), changes)
+  }
+
+  deleteDrive(id: number): Observable<void> {
+    return this.http.delete<void>(this.url(`drives/${id}/`))
+  }
+
+  syncDrive(id: number): Observable<{ task_id: string | null }> {
+    return this.http.post<{ task_id: string | null }>(
+      this.url(`drives/${id}/sync/`),
+      {}
+    )
+  }
+
+  defaultRules(): Observable<RuleSpec[]> {
+    return this.http.get<RuleSpec[]>(this.url('drives/default-rules/'))
+  }
+
+  // --- rules ---
+
+  getRules(driveId: number): Observable<PathRule[]> {
+    return this.http.get<PathRule[]>(this.url(`drives/${driveId}/rules/`))
+  }
+
+  replaceRules(driveId: number, rules: RuleSpec[]): Observable<PathRule[]> {
+    return this.http.put<PathRule[]>(this.url(`drives/${driveId}/rules/`), {
+      rules,
+    })
+  }
+
+  /** Dry run of ``rules`` (or the stored rules if null) for a drive. */
+  preview(
+    target: DriveTarget,
+    rules: RuleSpec[] | null,
+    limit: number | null = null
+  ): Observable<RulePreview> {
+    const body: Record<string, unknown> = { rules }
+    if (limit) body['limit'] = limit
+    if (target.id) {
+      return this.http.post<RulePreview>(
+        this.url(`drives/${target.id}/rules/preview/`),
+        body
+      )
+    }
+    return this.http.post<RulePreview>(this.url('drives/preview/'), {
+      ...body,
+      account: target.account,
+      kind: target.kind,
+      external_id: target.external_id,
+      root_path: target.root_path || '/',
+      case_sensitive: !!target.case_sensitive,
+    })
+  }
+
+  testPath(
+    target: DriveTarget,
+    path: string,
+    rules: RuleSpec[] | null
+  ): Observable<RuleTestResult> {
+    const body: Record<string, unknown> = { path, rules }
+    if (target.id) {
+      body['drive'] = target.id
+    } else {
+      body['account'] = target.account
+      body['external_id'] = target.external_id
+      body['root_path'] = target.root_path || '/'
+    }
+    if (target.case_sensitive !== undefined) {
+      body['case_sensitive'] = target.case_sensitive
+    }
+    return this.http.post<RuleTestResult>(this.url('rules/test/'), body)
+  }
+
+  // --- ignored files ---
+
+  listIgnored(
+    driveId: number,
+    page: number = 1,
+    pageSize: number = 50
+  ): Observable<Paginated<IgnoredItem>> {
+    const params = new HttpParams()
+      .set('drive', driveId)
+      .set('page', page)
+      .set('page_size', pageSize)
+    return this.http.get<Paginated<IgnoredItem>>(this.url('ignored/'), {
+      params,
+    })
+  }
+
+  ignore(item: {
+    drive: number
+    external_id: string
+    path: string
+  }): Observable<IgnoredItem> {
+    return this.http.post<IgnoredItem>(this.url('ignored/'), item)
+  }
+
+  reinclude(id: number): Observable<void> {
+    return this.http.delete<void>(this.url(`ignored/${id}/`))
+  }
+
+  // --- documents ---
+
+  documentSources(documentId: number): Observable<DocumentSources> {
+    return this.http.get<DocumentSources>(this.url(`documents/${documentId}/`))
+  }
+}
