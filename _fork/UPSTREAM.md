@@ -95,6 +95,9 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `.github/workflows/ci-release.yml`        | 1       | Skip releases in the fork                                                                                     |
 | `.github/workflows/ci-docs.yml`           | 1       | Skip GitHub Pages setup (not configured in the fork)                                                          |
 | `README.md`                               | 1       | Fork preface at the top                                                                                       |
+| `src/documents/consumer.py`               | 5       | Index-only: do not store the original (begin/end block), create the `DocumentLocation`                        |
+| `src/documents/data_models.py`            | 2       | `ConsumableDocument.source_location` for index-only consumption                                               |
+| `src/documents/tasks.py`                  | 4       | Validate index-only requests, skip barcode splitting and collation                                            |
 | `.github/workflows/issue-bot.yml`         | 1       | Skip upstream issue bot                                                                                       |
 | `.github/workflows/pr-bot.yml`            | 2       | Skip anti-slop auto-close and PR bot                                                                          |
 | `.github/workflows/project-actions.yml`   | 1       | Skip release-drafter labeling                                                                                 |
