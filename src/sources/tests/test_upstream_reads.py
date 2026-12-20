@@ -238,6 +238,33 @@ class TestDownload:
         indexed.assert_source_untouched()
 
 
+class TestShareLinkBundle:
+    """#43: share link bundles zip originals like bulk downloads."""
+
+    def test_bundle_contains_original(
+        self,
+        indexed: Indexed,
+        tmp_root: Path,
+        paperless_dirs,
+    ) -> None:
+        from documents.models import ShareLinkBundle
+        from documents.tasks import build_share_link_bundle
+
+        bundle = ShareLinkBundle.objects.create(
+            slug="bundleoforiginals",
+            file_version=ShareLink.FileVersion.ORIGINAL,
+        )
+        bundle.documents.add(indexed.document)
+        build_share_link_bundle.apply(args=[bundle.pk])
+        bundle.refresh_from_db()
+        assert bundle.status == ShareLinkBundle.Status.READY, bundle.last_error
+        with zipfile.ZipFile(bundle.absolute_file_path) as zipf:
+            (name,) = zipf.namelist()
+            assert zipf.read(name) == indexed.content
+        assert leases(tmp_root) == [], "released at the end of the task"
+        indexed.assert_source_untouched()
+
+
 # --------------------------------------------------------------------------
 # Metadata, bulk download, email (#37)
 # --------------------------------------------------------------------------
