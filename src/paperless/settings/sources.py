@@ -1,0 +1,41 @@
+"""Settings for the index-only ``sources`` app of this fork.
+
+Kept in a separate module so the upstream settings file only needs a single
+import line. Values that depend on other settings (temp directory, secret key)
+are resolved lazily in :mod:`sources.conf`, so this module only reads the
+environment.
+"""
+
+import os
+from pathlib import Path
+
+from paperless.settings.parsers import get_bool_from_env
+from paperless.settings.parsers import get_int_from_env
+from paperless.settings.parsers import get_path_from_env
+
+__all__ = [
+    "SOURCES_CACHE_MAX_MB",
+    "SOURCES_CACHE_TTL_SECONDS",
+    "SOURCES_ENABLED",
+    "SOURCES_SECRET_KEY",
+    "SOURCES_TMP_DIR",
+]
+
+# Master switch. When off, no source is synced and paperless behaves like upstream.
+SOURCES_ENABLED: bool = get_bool_from_env("PAPERLESS_SOURCES_ENABLED", "false")
+
+# Directory for temporary copies of external originals (OCR, downloads).
+# Must be outside every source root and outside MEDIA_ROOT. Defaults to
+# <SCRATCH_DIR>/sources when unset (see sources.conf.tmp_dir).
+SOURCES_TMP_DIR: Path | None = get_path_from_env("PAPERLESS_SOURCES_TMP_DIR", None)
+
+# Key used to encrypt stored credentials (refresh tokens). Falls back to SECRET_KEY.
+SOURCES_SECRET_KEY: str | None = os.getenv("PAPERLESS_SOURCES_SECRET_KEY") or None
+
+# Optional short-lived cache of fetched originals, so OCR and thumbnail
+# generation do not download the same file twice. 0 disables the cache.
+SOURCES_CACHE_MAX_MB: int = get_int_from_env("PAPERLESS_SOURCES_CACHE_MAX_MB", 0)
+SOURCES_CACHE_TTL_SECONDS: int = get_int_from_env(
+    "PAPERLESS_SOURCES_CACHE_TTL_SECONDS",
+    300,
+)

@@ -11,3 +11,10 @@ Summary:
 - Language: all development artifacts (code, comments, docs, issues, commits, PRs) are in **English**. Only the UI is German (English i18n source strings plus a German translation). Chat with the owner is in German.
 
 The general rules in [AGENTS.md](../AGENTS.md) still apply. PRs go only to this fork (`lauff/paperless-ngx`), never to the upstream project.
+
+## Code layout and upstream changes
+
+- Fork logic lives in its own Django apps: the core `src/sources/` and one app per adapter (`src/sources_local/`, `src/sources_onedrive/` …). Migrations only in those apps.
+- Fork settings are prefixed `PAPERLESS_SOURCES_*` and defined in `src/paperless/settings/sources.py`; fallbacks that depend on other settings are resolved in `src/sources/conf.py`.
+- Every changed or added line in upstream code is marked with `# FORK(sources): <reason>` (or a trailing `# FORK(sources)` when the reason is obvious). This keeps upstream merges reviewable: `git grep -n "FORK(sources)"` lists every touch point.
+- Fork tests live next to the fork apps (`src/sources/tests/` …) and are registered in `testpaths` in `pyproject.toml`.
