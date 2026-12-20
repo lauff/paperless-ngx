@@ -1,10 +1,14 @@
 """Central access to originals.
 
-Every place in paperless that reads an original should go through this
-module (switching upstream callers over happens in #37):
+Every place in paperless that reads an original goes through this module
+(upstream call sites are marked with ``# FORK(sources)``):
 
 * :func:`original_file` - context manager yielding a local path.
+* :func:`local_original` - local path for upstream call sites that cannot be
+  wrapped in a ``with`` block (a *lease*, released at the end of the task or
+  request).
 * :func:`open_original` - binary stream, for downloads without a temp file.
+* :func:`original_size` - size of the original without fetching it.
 * :func:`is_external` - whether a document lives in a source.
 
 For upstream documents the behavior is identical to ``document.source_path``
@@ -16,16 +20,21 @@ on exceptions; the original itself is never touched.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import logging
 import os
 import shutil
+import threading
 import time
+import uuid
 from contextlib import ExitStack
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import BinaryIO
+from typing import ParamSpec
+from typing import TypeVar
 
 from sources import conf
 from sources.exceptions import AuthExpired
@@ -38,12 +47,16 @@ from sources.locations import has_locations
 from sources.locations import present_locations
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from collections.abc import Iterator
 
     from documents.models import Document
     from sources.models import DocumentLocation
 
 logger = logging.getLogger("paperless.sources.access")
+
+P = ParamSpec("P")
+R = TypeVar("R")
 
 #: Errors after which the next location is tried.
 FALLBACK_ERRORS: tuple[type[Exception], ...] = (
@@ -56,8 +69,12 @@ FALLBACK_ERRORS: tuple[type[Exception], ...] = (
 )
 
 
-class OriginalUnavailable(SourceError):
-    """No location of an external document could be read."""
+class OriginalUnavailable(SourceError, FileNotFoundError):
+    """No location of an external document could be read.
+
+    Also a :class:`FileNotFoundError`, so upstream code that handles a missing
+    original (e.g. answering 404 on downloads) handles it the same way.
+    """
 
     def __init__(self, document: Document, errors: list[tuple[str, Exception]]) -> None:
         self.document = document
@@ -72,8 +89,14 @@ class OriginalUnavailable(SourceError):
 
 
 def is_external(document: Document) -> bool:
-    """Whether the document's original lives in a source (not in MEDIA_ROOT)."""
-    if document.pk is None:
+    """Whether the document's original lives in a source (not in MEDIA_ROOT).
+
+    A document with a stored original (``filename`` set) is read from
+    MEDIA_ROOT even if it has locations, e.g. an upstream document that a
+    source file turned out to duplicate. This also spares the query for all
+    upstream documents.
+    """
+    if document.pk is None or document.filename:
         return False
     return has_locations(document)
 
@@ -135,6 +158,117 @@ def _fetch_location(location: DocumentLocation) -> Iterator[Path]:
 
 
 # --------------------------------------------------------------------------
+# Leases: local copies for call sites without a ``with`` block
+# --------------------------------------------------------------------------
+
+#: Subdirectory of the temp dir with leased copies.
+LEASES_DIR = "leases"
+#: Leases not released by then (e.g. a crashed worker) are removed.
+LEASE_MAX_AGE_SECONDS = 6 * 3600
+
+_leases: dict[tuple[int, int, str], Path] = {}
+_leases_lock = threading.Lock()
+
+
+def local_original(document: Document, *, missing_ok: bool = False) -> Path:
+    """Local path to the original of ``document``, for upstream call sites.
+
+    Upstream documents: ``document.source_path``, nothing is copied.
+    External documents: a private copy below ``<tmp>/leases``. The copy stays
+    until :func:`release_leases` runs for the current thread (connected to the
+    end of every Celery task and HTTP request) or it is older than
+    :data:`LEASE_MAX_AGE_SECONDS`. Repeated calls for the same document in the
+    same thread return the same copy, so a call site may call this several
+    times without fetching the file again.
+
+    The copy is never the original itself, so parsers can't change it.
+    If no location can be read, :class:`OriginalUnavailable` is raised, or,
+    with ``missing_ok``, ``document.source_path`` is returned, which does not
+    exist and makes upstream code behave as for a missing file.
+    """
+    if not is_external(document):
+        return Path(document.source_path)
+    key = (threading.get_ident(), document.pk, document.checksum or "")
+    with _leases_lock:
+        leased = _leases.get(key)
+    if leased is not None and leased.is_file():
+        return leased
+    _prune_leases()
+    try:
+        with original_file(document) as fetched:
+            folder = conf.tmp_dir() / LEASES_DIR / uuid.uuid4().hex
+            folder.mkdir(parents=True)
+            leased = folder / (fetched.name or "original")
+            shutil.copyfile(fetched, leased)
+    except OriginalUnavailable:
+        if missing_ok:
+            return Path(document.source_path)
+        raise
+    with _leases_lock:
+        _leases[key] = leased
+    return leased
+
+
+def release_leases(**kwargs) -> int:
+    """Remove the leased copies of the current thread; returns their number.
+
+    Signature fits Django and Celery signal receivers.
+    """
+    thread = threading.get_ident()
+    with _leases_lock:
+        keys = [key for key in _leases if key[0] == thread]
+        paths = [_leases.pop(key) for key in keys]
+    for path in paths:
+        shutil.rmtree(path.parent, ignore_errors=True)
+    return len(paths)
+
+
+def releases_leases(func: Callable[P, R]) -> Callable[P, R]:
+    """Decorator: release the thread's leases when ``func`` returns or raises.
+
+    For code that uses :func:`local_original` outside a Celery task or HTTP
+    request, e.g. the worker processes of a management command.
+    """
+
+    @functools.wraps(func)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return func(*args, **kwargs)
+        finally:
+            release_leases()
+
+    return wrapper
+
+
+def resolve_original(document: object, path: Path | None) -> Path | None:
+    """``path`` if it is a file, else the leased original of an indexed document.
+
+    For upstream code that receives the original's path from its caller, e.g.
+    workflow actions: during consumption the path is the working copy, but
+    for existing documents it is ``source_path``, which an indexed document
+    doesn't have.
+    """
+    from documents.models import Document
+
+    if path is not None and Path(path).is_file():
+        return Path(path)
+    if isinstance(document, Document):
+        return local_original(document)
+    return path
+
+
+def _prune_leases() -> None:
+    """Remove leases older than :data:`LEASE_MAX_AGE_SECONDS` (any thread)."""
+    folder = conf.tmp_dir() / LEASES_DIR
+    if not folder.is_dir():
+        return
+    _cleanup_borrowed(folder, time.time(), LEASE_MAX_AGE_SECONDS)
+    with _leases_lock:
+        for key in [k for k, path in _leases.items() if not path.exists()]:
+            del _leases[key]
+
+
+# --------------------------------------------------------------------------
 # Stream
 # --------------------------------------------------------------------------
 
@@ -152,6 +286,41 @@ def open_original(document: Document) -> BinaryIO:
             logger.warning("Cannot stream %s, trying next location: %s", location, exc)
             errors.append((str(location), exc))
     raise OriginalUnavailable(document, errors)
+
+
+def original_size(document: Document) -> int | None:
+    """Size of the original in bytes, ``None`` if unknown or missing.
+
+    External documents: the size the preferred present location reported
+    during the last sync, nothing is fetched.
+    """
+    if not is_external(document):
+        path = Path(document.source_path)
+        return path.stat().st_size if path.is_file() else None
+    location = present_locations(document).first()
+    return location.size if location is not None else None
+
+
+def stream_size(stream: BinaryIO) -> int | None:
+    """Total size of a stream from :func:`open_original`, if the adapter knows it.
+
+    Streams of remote adapters are not seekable, so Django's ``FileResponse``
+    can't determine a ``Content-Length`` itself.
+    """
+    for candidate in (stream, getattr(stream, "raw", None)):
+        size = getattr(candidate, "size", None)
+        if isinstance(size, int) and not isinstance(size, bool):
+            return size
+    return None
+
+
+def complete_file_response(response, stream: BinaryIO) -> None:
+    """Add ``Content-Length`` to a ``FileResponse`` of a remote stream."""
+    if "Content-Length" in response:
+        return
+    size = stream_size(stream)
+    if size is not None:
+        response["Content-Length"] = str(size)
 
 
 # --------------------------------------------------------------------------
@@ -284,7 +453,8 @@ def cleanup_tmp_dir(
 
     Called on startup. Only entries older than the threshold are removed, so
     a copy that another process is using right now survives. Copies queued
-    for consumption (``borrowed/``) are kept for ``borrowed_max_age_seconds``.
+    for consumption (``borrowed/``) are kept for ``borrowed_max_age_seconds``,
+    leased copies (``leases/``) for :data:`LEASE_MAX_AGE_SECONDS`.
     Returns the number of removed entries. Never touches anything outside the
     temp dir.
     """
@@ -297,6 +467,9 @@ def cleanup_tmp_dir(
         try:
             if entry.name == BORROWED_DIR and entry.is_dir() and not entry.is_symlink():
                 removed += _cleanup_borrowed(entry, now, borrowed_max_age_seconds)
+                continue
+            if entry.name == LEASES_DIR and entry.is_dir() and not entry.is_symlink():
+                removed += _cleanup_borrowed(entry, now, LEASE_MAX_AGE_SECONDS)
                 continue
             if entry.is_symlink():
                 entry.unlink()

@@ -4,6 +4,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import NoReturn
 
+from sources.access import local_original  # FORK(sources)
+
 if TYPE_CHECKING:
     from collections.abc import Callable
     from zipfile import ZipFile
@@ -75,7 +77,8 @@ class BulkArchiveStrategy:
 
 class OriginalsOnlyStrategy(BulkArchiveStrategy):
     def add_document(self, doc: Document) -> None:
-        self.zipf.write(doc.source_path, self.make_unique_filename(doc))
+        # FORK(sources): originals of indexed documents come from their source
+        self.zipf.write(local_original(doc), self.make_unique_filename(doc))
 
 
 class ArchiveOnlyStrategy(BulkArchiveStrategy):
@@ -88,7 +91,8 @@ class ArchiveOnlyStrategy(BulkArchiveStrategy):
                 self.make_unique_filename(doc, archive=True),
             )
         else:
-            self.zipf.write(doc.source_path, self.make_unique_filename(doc))
+            # FORK(sources): originals of indexed documents come from their source
+            self.zipf.write(local_original(doc), self.make_unique_filename(doc))
 
 
 class OriginalAndArchiveStrategy(BulkArchiveStrategy):
@@ -102,6 +106,6 @@ class OriginalAndArchiveStrategy(BulkArchiveStrategy):
             )
 
         self.zipf.write(
-            doc.source_path,
+            local_original(doc),  # FORK(sources)
             self.make_unique_filename(doc, folder="originals/"),
         )
