@@ -7,6 +7,7 @@ env:
   DEFAULT_UV_VERSION: "0.13.x"
 jobs:
   generate-translate-strings:
+    if: github.repository_owner == 'paperless-ngx' # FORK(sources): upstream-only, skipped in the fork
     name: Generate Translation Strings
     runs-on: ubuntu-26.04
     environment: translation-sync

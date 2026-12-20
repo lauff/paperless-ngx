@@ -330,9 +330,9 @@ testpaths = [
   "src/paperless/tests/",
   "src/paperless_mail/tests/",
   "src/paperless_ai/tests",
-  "src/sources/tests/",
-  "src/sources_local/tests/",
-  "src/sources_onedrive/tests/",
+  "src/sources/tests/",          # FORK(sources)
+  "src/sources_local/tests/",    # FORK(sources)
+  "src/sources_onedrive/tests/", # FORK(sources)
 ]
 
 [tool.pytest_env]
