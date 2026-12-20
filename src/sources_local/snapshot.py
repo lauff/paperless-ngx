@@ -72,14 +72,19 @@ class SnapshotStore:
         return token
 
     def _prune(self, keep_token: str) -> None:
-        files = sorted(
-            (p for p in self.dir.glob("*.json.gz")),
+        # The new snapshot is always kept, even if the file system's
+        # timestamps are too coarse to order it before the others.
+        others = sorted(
+            (
+                p
+                for p in self.dir.glob("*.json.gz")
+                if not p.name.startswith(keep_token)
+            ),
             key=lambda p: p.stat().st_mtime_ns,
             reverse=True,
         )
-        for old in files[KEEP:]:
-            if not old.name.startswith(keep_token):
-                old.unlink(missing_ok=True)
+        for old in others[KEEP - 1 :]:
+            old.unlink(missing_ok=True)
         for part in self.dir.glob("*.part"):
             part.unlink(missing_ok=True)
 
