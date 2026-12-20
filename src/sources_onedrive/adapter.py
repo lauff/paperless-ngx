@@ -266,7 +266,7 @@ class OneDriveAdapter(SourceAdapter):
             return self._page(state["l"], full=bool(state.get("f")))
         except ResyncRequired:
             logger.info(
-                "Delta token of drive %s expired (410), full listing",
+                "Delta link of drive %s expired (410), full listing",
                 self.drive_id,
             )
             return self._page(None, full=True)

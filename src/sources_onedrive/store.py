@@ -16,6 +16,7 @@ a full listing (``reset=True``), which the core handles without duplicates.
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -82,9 +83,38 @@ class Node:
         )
 
 
-_COLUMNS = (
-    "id, parent_id, name, is_folder, is_root, size, etag, ctag, mime, qxh, "
-    "sha256, sha1, modified, web_url"
+# Literal SQL only (no string formatting); every value is a bound parameter.
+SQL_GET = (
+    "SELECT id, parent_id, name, is_folder, is_root, size, etag, ctag, mime, "
+    "qxh, sha256, sha1, modified, web_url FROM items WHERE id = ?"
+)
+SQL_GET_MANY = (
+    "SELECT id, parent_id, name, is_folder, is_root, size, etag, ctag, mime, "
+    "qxh, sha256, sha1, modified, web_url FROM items "
+    "WHERE id IN (SELECT value FROM json_each(?))"
+)
+SQL_PUT = (
+    "INSERT OR REPLACE INTO items(id, parent_id, name, is_folder, is_root, size, "
+    "etag, ctag, mime, qxh, sha256, sha1, modified, web_url) "
+    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+)
+SQL_ROOT = (
+    "SELECT id, parent_id, name, is_folder, is_root, size, etag, ctag, mime, "
+    "qxh, sha256, sha1, modified, web_url FROM items WHERE is_root = 1 LIMIT 1"
+)
+SQL_DESCENDANTS = (
+    "WITH RECURSIVE sub(id) AS ("
+    " SELECT id FROM items WHERE parent_id = ?"
+    " UNION ALL"
+    " SELECT items.id FROM items JOIN sub ON items.parent_id = sub.id"
+    ") "
+    "SELECT id, parent_id, name, is_folder, is_root, size, etag, ctag, mime, "
+    "qxh, sha256, sha1, modified, web_url FROM items "
+    "WHERE id IN (SELECT id FROM sub)"
+)
+SQL_FILES = (
+    "SELECT id, parent_id, name, is_folder, is_root, size, etag, ctag, mime, "
+    "qxh, sha256, sha1, modified, web_url FROM items WHERE is_folder = 0"
 )
 
 
@@ -187,61 +217,36 @@ class TreeStore:
     # --- items ---
 
     def get(self, item_id: str) -> Node | None:
-        row = self.db.execute(
-            f"SELECT {_COLUMNS} FROM items WHERE id=?",
-            (item_id,),
-        ).fetchone()
+        row = self.db.execute(SQL_GET, (item_id,)).fetchone()
         return _node(row) if row else None
 
     def get_many(self, ids: Iterable[str]) -> dict[str, Node]:
         result: dict[str, Node] = {}
         ids = list(ids)
         for start in range(0, len(ids), 500):
-            chunk = ids[start : start + 500]
-            marks = ",".join("?" * len(chunk))
-            for row in self.db.execute(
-                f"SELECT {_COLUMNS} FROM items WHERE id IN ({marks})",
-                chunk,
-            ):
+            chunk = json.dumps(ids[start : start + 500])
+            for row in self.db.execute(SQL_GET_MANY, (chunk,)):
                 node = _node(row)
                 result[node.id] = node
         return result
 
     def put(self, node: Node) -> None:
-        self.db.execute(
-            f"INSERT OR REPLACE INTO items({_COLUMNS}) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            node.as_row(),
-        )
+        self.db.execute(SQL_PUT, node.as_row())
 
     def remove(self, ids: Iterable[str]) -> None:
         self.db.executemany("DELETE FROM items WHERE id=?", [(i,) for i in ids])
 
     def root(self) -> Node | None:
-        row = self.db.execute(
-            f"SELECT {_COLUMNS} FROM items WHERE is_root=1 LIMIT 1",
-        ).fetchone()
+        row = self.db.execute(SQL_ROOT).fetchone()
         return _node(row) if row else None
 
     def descendants(self, folder_id: str) -> list[Node]:
         """All items below ``folder_id`` (not including it)."""
-        rows = self.db.execute(
-            f"""
-            WITH RECURSIVE sub(id) AS (
-                SELECT id FROM items WHERE parent_id = ?
-                UNION ALL
-                SELECT items.id FROM items JOIN sub ON items.parent_id = sub.id
-            )
-            SELECT {_COLUMNS} FROM items WHERE id IN (SELECT id FROM sub)
-            """,
-            (folder_id,),
-        ).fetchall()
+        rows = self.db.execute(SQL_DESCENDANTS, (folder_id,)).fetchall()
         return [_node(r) for r in rows]
 
     def files(self) -> Iterable[Node]:
-        for row in self.db.execute(
-            f"SELECT {_COLUMNS} FROM items WHERE is_folder=0",
-        ):
+        for row in self.db.execute(SQL_FILES):
             yield _node(row)
 
     def count(self) -> int:
