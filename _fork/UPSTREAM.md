@@ -66,6 +66,13 @@ The tag push starts `.github/workflows/fork-docker-image.yml`, which pushes `ghc
    cd src && uv run pytest -m "not live" --no-cov
    ```
 
+   If the REST API changed, `src/sources/tests/test_api_compat.py` fails until the OpenAPI baseline matches the new release. Regenerate it and review the diff (upstream's own API changes, see [API.md](API.md#compatibility-with-upstream-clients)):
+
+   ```bash
+   uv run python _fork/tools/upstream_openapi.py $RELEASE
+   git diff --stat _fork/openapi/upstream.json
+   ```
+
    Also check that no migration is missing (`uv run python manage.py makemigrations --check --dry-run`) and that fork migrations still apply: `src/sources/migrations/0001_initial.py` depends only on `documents.0001_initial`, so upstream migration additions and squashes do not conflict.
 
 6. **Open a PR** from the sync branch to `dev` titled "Merge upstream paperless-ngx vX.Y.Z", listing notable upstream changes and resolved conflicts. Merge it with a merge commit (no squash), so upstream history stays intact and the next merge base is correct. The new upstream version reaches `main` with the next fork release (`v<new upstream version>-fork.1`).
@@ -103,7 +110,7 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `.github/workflows/ci-lint.yml` | 1 | Push runs only on `dev`/`main` |
 | `.github/workflows/ci-static-analysis.yml` | 1 | Push runs only on `dev`/`main` |
 | `README.md` | 1 | Fork preface at the top |
-| `src/documents/consumer.py` | 7 | Index-only: do not store the original (begin/end block), create the `DocumentLocation`, duplicates become locations |
+| `src/documents/consumer.py` | 10 | Index-only: do not store the original (begin/end block), create the `DocumentLocation`, duplicates become locations; safety net: never delete an input file inside a source folder |
 | `src/documents/data_models.py` | 2 | `ConsumableDocument.source_location` for index-only consumption |
 | `src/documents/tasks.py` | 10 | Validate index-only requests, skip barcode splitting and collation; reprocess reads the original via `local_original` |
 | `src/documents/views.py` | 13 | Metadata, email and download/preview read originals of indexed documents from their source (`local_original`, `open_original`, `original_size`, `Content-Length`); page/file operations on indexed documents are rejected (`reject_file_operations`) |
@@ -112,7 +119,9 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src/documents/workflows/actions.py` | 5 | Email and webhook actions attach the original of indexed documents |
 | `src/documents/zone_ocr.py` | 2 | Zone OCR falls back to the original of indexed documents |
 | `src/documents/sanity_checker.py` | 4 | Check the source locations of indexed documents instead of a stored original; location/trash consistency |
-| `src/documents/signals/handlers.py` | 2 | Do not move a (non-existent) original to `EMPTY_TRASH_DIR` for indexed documents |
+| `src/documents/signals/handlers.py` | 5 | Do not move a (non-existent) original to `EMPTY_TRASH_DIR` for indexed documents; never move or delete a file inside a source folder (safety net) |
+| `src/documents/file_handling.py` | 3 | Safety net: never create or remove directories inside a source folder |
+| `src/documents/file_moves.py` | 2 | Safety net: never move files from or into a source folder |
 | `.github/workflows/issue-bot.yml` | 1 | Skip upstream issue bot |
 | `.github/workflows/pr-bot.yml` | 2 | Skip anti-slop auto-close and PR bot |
 | `.github/workflows/project-actions.yml` | 1 | Skip release-drafter labeling |
