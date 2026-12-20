@@ -1,6 +1,6 @@
 # Sources REST API
 
-Additional endpoints of the fork under `/api/sources/`. They are purely additive: no upstream endpoint, serializer or OpenAPI component changes (checked by `src/sources/tests/test_api.py::TestOpenApi`). The full schema is in `/api/schema/view/`.
+Additional endpoints of the fork under `/api/sources/`. They are purely additive: no upstream endpoint, serializer or OpenAPI component changes (checked by `src/sources/tests/test_api.py::TestOpenApi` and against the upstream release, see [Compatibility with upstream clients](#compatibility-with-upstream-clients)). The full schema is in `/api/schema/view/`.
 
 Permissions: managing accounts, drives, rules and ignored files requires an admin (`is_staff` or superuser). `status/` is readable by every authenticated user, `documents/{id}/` by users who may view the document.
 
@@ -59,3 +59,42 @@ No endpoint moves, renames or deletes files in a source. Deleting a drive or an 
 ## Errors from sources
 
 Adapter errors carry a `code`: `reauth_required` (409, the account is marked as such), `source_unavailable` (503), `preview_not_supported`, `connect_not_supported`, `unknown_adapter` (400).
+
+## Compatibility with upstream clients
+
+Mobile apps and AI tools such as paperless-ai and paperless-gpt talk to the upstream REST API. They must keep working, also with indexed documents (no stored original, the file is read from the source on demand).
+
+### OpenAPI schema compared with upstream
+
+`_fork/openapi/upstream.json` is the OpenAPI schema of the upstream release the fork is based on. `src/sources/tests/test_api_compat.py::TestSchemaAgainstUpstream` compares the fork's schema with it and fails on every change that could break a client:
+
+- allowed: new paths, operations, response codes and components, new response fields, new optional request fields and query parameters, new enum values, changed descriptions;
+- reported: removed or renamed paths, operations (`operationId`), parameters, fields, components and enum values; changed types, formats, `nullable` or `$ref`s; new required request fields, parameters or bodies; response fields that are no longer required.
+
+The rules are in `src/sources/tests/openapi_compat.py`. The test runs in the backend job of CI like every fork test. After merging an upstream release, regenerate the baseline (step 5 in [UPSTREAM.md](UPSTREAM.md#process)):
+
+```bash
+uv run python _fork/tools/upstream_openapi.py vX.Y.Z
+```
+
+### AI tools
+
+`TestPaperlessGpt` and `TestPaperlessAi` in the same file replay the requests these tools send against an indexed document and check that its source is left untouched: listing and filtering (tags, correspondents, content, full-text search, `fields=`), reading the document, metadata, thumbnail and file (`download/`, `?original=true`), creating tags, correspondents, document types and custom fields, `PATCH` of metadata and custom fields, `bulk_edit`, notes, task status, deleting into the trash and emptying it, and paperless-gpt's OCR result stored with `update_version/` (the new version is stored in paperless' media like any upstream document; the original in the source is not changed).
+
+The request lists come from the clients' sources (paperless-gpt `paperless.go`, paperless-ai `src/server/paperless/client.ts` and `src/server/backend/paperless.ts`). Check them again when a client adds features.
+
+### Manual check with a mobile app
+
+Run through this list with a mobile app (e.g. Paperless Mobile or Swift Paperless) against a fork instance with at least one connected source, before a fork release that changes the API or document handling:
+
+- [ ] Log in with user name and password, and with an API token.
+- [ ] The document list shows indexed documents with thumbnails; scrolling loads further pages.
+- [ ] Full-text search and filters (tag, correspondent, document type, date) find indexed documents.
+- [ ] Open an indexed document: the preview shows the original file (PDF and an image scan).
+- [ ] Download and share the original of an indexed document; the file is identical to the one in the source.
+- [ ] Edit title, created date, tags, correspondent, document type and a custom field; the changes show in the web UI.
+- [ ] Add a note.
+- [ ] Delete an indexed document: it goes to the trash, the file in the source stays.
+- [ ] Upload a new document from the app (camera scan); it is consumed and appears in the list.
+- [ ] Inbox and saved views (dashboard) work.
+- [ ] The file in the source is unchanged afterwards (same size, modification time and checksum).
