@@ -84,14 +84,14 @@ OneDrive is the first but not the only conceivable source (agreed by the owner, 
 
 **Possible adapters:**
 
-| Source                      | Changes            | Stable IDs    |
-| --------------------------- | ------------------ | ------------- |
-| OneDrive/SharePoint (Graph) | Delta + webhook    | yes           |
-| Google Drive                | Changes API + push | yes           |
-| Dropbox                     | Cursor + longpoll  | yes           |
-| Local folder, SMB, NFS      | inotify / polling  | no (checksum) |
+| Source                                                    | Changes                  | Stable IDs         |
+| --------------------------------------------------------- | ------------------------ | ------------------ |
+| OneDrive/SharePoint (Graph)                               | Delta + webhook          | yes                |
+| Google Drive                                              | Changes API + push       | yes                |
+| Dropbox                                                   | Cursor + longpoll        | yes                |
+| Local folder, SMB, NFS                                    | inotify / polling        | no (checksum)      |
 | Windows PC (agent, [protocol](WINDOWS_AGENT_PROTOCOL.md)) | FileSystemWatcher + push | yes (NTFS file ID) |
-| WebDAV/Nextcloud, S3        | Polling via ETag   | no (checksum) |
+| WebDAV/Nextcloud, S3                                      | Polling via ETag         | no (checksum)      |
 
 **First step:** the interface plus two adapters, OneDrive/SharePoint and local folder. The local adapter is used for testing and shows that the interface is not tailored to Graph.
 
