@@ -16,6 +16,6 @@ The general rules in [AGENTS.md](../AGENTS.md) still apply. PRs go only to this 
 
 - Fork logic lives in its own Django apps: the core `src/sources/` and one app per adapter (`src/sources_local/`, `src/sources_onedrive/` …). Migrations only in those apps.
 - Fork settings are prefixed `PAPERLESS_SOURCES_*` and defined in `src/paperless/settings/sources.py`; fallbacks that depend on other settings are resolved in `src/sources/conf.py`.
-- Every changed or added line in upstream code is marked with `# FORK(sources): <reason>` (or a trailing `# FORK(sources)` when the reason is obvious). This keeps upstream merges reviewable: `git grep -n "FORK(sources)"` lists every touch point.
+- Every changed or added line in upstream code is marked with `# FORK(sources): <reason>` (or a trailing `# FORK(sources)` when the reason is obvious). This keeps upstream merges reviewable: `git grep -n "FORK(sources)"` lists every touch point. When an upstream block has to be re-indented (e.g. wrapped in a condition), mark only its start with `# FORK(sources): begin, <reason>` and its end with `# FORK(sources): end` instead of every line.
 - The fork is based on upstream **releases**, never on upstream `dev`. Branches: `dev` = integration (PRs go here, upstream releases are merged here first), `main` = fork releases tagged `vX.Y.Z-fork.N`. See [UPSTREAM.md](UPSTREAM.md).
 - Fork tests live next to the fork apps (`src/sources/tests/` …) and are registered in `testpaths` in `pyproject.toml`.

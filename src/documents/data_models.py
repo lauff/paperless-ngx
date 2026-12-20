@@ -163,6 +163,8 @@ class ConsumableDocument:
     root_document_id: int | None = None
     original_path: Path | None = None
     mailrule_id: int | None = None
+    # FORK(sources): index-only consumption, see sources.consumer.LocationSpec
+    source_location: dict | None = None  # FORK(sources)
     mime_type: str = dataclasses.field(init=False, default=None)
 
     def __post_init__(self) -> None:

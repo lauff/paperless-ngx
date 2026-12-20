@@ -83,6 +83,8 @@ from paperless.logging import consume_task_id
 from paperless.parsers import ParserContext
 from paperless.parsers.registry import get_parser_registry
 from paperless_ai.exceptions import LLMTimeoutError
+from sources.consumer import index_only_plugins  # FORK(sources)
+from sources.consumer import is_index_only  # FORK(sources)
 
 if settings.AUDIT_LOG_ENABLED:
     from auditlog.models import LogEntry
@@ -219,6 +221,8 @@ def consume_file(
                 ConsumerPlugin,
             ]
         )
+        if is_index_only(input_doc):  # FORK(sources): original is only borrowed
+            plugins = index_only_plugins(input_doc, plugins)  # FORK(sources)
 
         with (
             ProgressManager(

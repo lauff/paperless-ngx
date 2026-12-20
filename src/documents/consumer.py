@@ -76,6 +76,8 @@ from paperless.parsers import ParserContext
 from paperless.parsers import ParserProtocol
 from paperless.parsers.registry import get_parser_registry
 from paperless.parsers.utils import pdf_born_digital_text
+from sources.consumer import attach_location  # FORK(sources)
+from sources.consumer import is_index_only  # FORK(sources)
 
 LOGGING_NAME: Final[str] = "paperless.consumer"
 
@@ -700,6 +702,8 @@ class ConsumerPlugin(
                                 mime_type=mime_type,
                             )
 
+                        attach_location(document, self.input_doc)  # FORK(sources)
+
                         # Before the consumption finished signal, so DOCUMENT_ADDED
                         # workflows and the other handlers of that signal see the
                         # zone values.
@@ -725,31 +729,34 @@ class ConsumerPlugin(
                         # After everything is in the database, copy the files into
                         # place. If this fails, we'll also rollback the transaction.
                         with media_lock():
-                            generated_filename = generate_unique_filename(document)
-                            if (
-                                len(str(generated_filename))
-                                > Document.MAX_STORED_FILENAME_LENGTH
-                            ):
-                                self.log.warning(
-                                    "Generated source filename exceeds db path limit, falling back to default naming",
+                            # FORK(sources): begin, index-only keeps the original in its source (filename stays None)
+                            if not is_index_only(self.input_doc):
+                                generated_filename = generate_unique_filename(document)
+                                if (
+                                    len(str(generated_filename))
+                                    > Document.MAX_STORED_FILENAME_LENGTH
+                                ):
+                                    self.log.warning(
+                                        "Generated source filename exceeds db path limit, falling back to default naming",
+                                    )
+                                    generated_filename = generate_filename(
+                                        document,
+                                        use_format=False,
+                                    )
+                                document.filename = generated_filename
+                                validate_path_in_root(
+                                    document.source_path,
+                                    settings.ORIGINALS_DIR,
                                 )
-                                generated_filename = generate_filename(
-                                    document,
-                                    use_format=False,
-                                )
-                            document.filename = generated_filename
-                            validate_path_in_root(
-                                document.source_path,
-                                settings.ORIGINALS_DIR,
-                            )
-                            create_source_path_directory(document.source_path)
+                                create_source_path_directory(document.source_path)
 
-                            self._write(
-                                self.unmodified_original
-                                if self.unmodified_original is not None
-                                else self.working_copy,
-                                document.source_path,
-                            )
+                                self._write(
+                                    self.unmodified_original
+                                    if self.unmodified_original is not None
+                                    else self.working_copy,
+                                    document.source_path,
+                                )
+                            # FORK(sources): end
 
                             self._write(
                                 thumbnail,
