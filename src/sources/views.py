@@ -147,9 +147,11 @@ def source_error_response(exc: SourceError) -> APIException:
                 "code": "unknown_adapter",
             },
         )
+    # Adapter messages can carry provider internals; log them, answer generically.
+    logger.warning("Source unavailable: %s", exc)
     return ServiceUnavailable(
         detail={
-            "detail": str(exc) or _("The source is not available."),
+            "detail": _("The source is not available. Please try again later."),
             "code": "source_unavailable",
         },
     )
