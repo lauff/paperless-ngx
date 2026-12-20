@@ -40,13 +40,13 @@ drive.page_size = 2  # force @odata.nextLink paging
 
 - **Token endpoint** `POST https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token`: `authorization_code` (`graph.issue_auth_code(account)`, single use) and `refresh_token` grants, refresh token rotation, `id_token` with `oid`/`tid`/`preferred_username`, `invalid_grant` after `graph.revoke(account)`, `invalid_client` for a wrong `client_id` (`graph.client_id`).
 - **Bearer check** on every Graph call: 401 `InvalidAuthenticationToken`; `graph.expire_access_tokens()` forces a refresh.
-- `/me`, `/me/drive`, `/me/drives`, `/drives/{id}`.
+- `/me`, `/me/drive`, `/me/drives`, `/me/followedSites` (`account.followed_sites`; 400 for personal accounts), `/drives/{id}`.
 - **SharePoint**: `/sites?search=`, `/sites/{hostname}:/sites/{path}`, `/sites/{id}/drives` (document libraries are drives with their own delta).
 - **Items**: `/drives/{id}/items/{item-id}`, `/root:/path`, `/items/{id}:/relative/path`, `/children`; `eTag`, `cTag`, `size`, `file.hashes.quickXorHash` (plus `sha1Hash` on personal / `sha256Hash` on business drives), `parentReference.path`, `@microsoft.graph.downloadUrl`; 404 `itemNotFound`.
 - **Delta** `/root/delta` and folder-scoped `/items/{id}/delta`: full listing (parents before children), paging via `@odata.nextLink`, `@odata.deltaLink`, `token=latest`, `410 resyncRequired`, `deleted` facet. Like the real API, **delta responses carry no `parentReference.path`** and a renamed/moved folder is reported **without its descendants**, so the adapter must track items by ID.
 - **Download**: `/content` answers `302` to a pre-authenticated URL; that URL rejects an `Authorization` header (httpx drops it on cross-origin redirects), supports `Range` (206/416) and becomes invalid when the file changes.
-- **Upload**: `PUT .../{name}:/content` and `createUploadSession` + chunked `PUT` with `Content-Range` (202 with `nextExpectedRanges`, 201 at the end, 416 on wrong offsets, `DELETE` cancels); `@microsoft.graph.conflictBehavior` `rename` ("scan 1.pdf"), `fail` (409) and `replace`; missing folders on the path are created.
+- **Upload**: `PUT .../{name}:/content` and `createUploadSession` + chunked `PUT` with `Content-Range` (202 with `nextExpectedRanges`, 201 at the end, 416 on wrong offsets, `GET` returns the session status, `DELETE` cancels); `@microsoft.graph.conflictBehavior` `rename` ("scan 1.pdf"), `fail` (409) and `replace`; missing folders on the path are created.
 - **Failures**: `graph.inject(429, times=2, retry_after=3)`, `graph.inject(503, match=r"/delta$")`, or a predicate on the request.
-- `graph.requests` records every request for assertions.
+- `graph.requests` records every request for assertions; `graph.hooks` (`hook(request, response) -> response`) can replace responses, e.g. to truncate downloads or break a connection mid-stream.
 
 The fake is itself covered by [`test_graph_mock.py`](test_graph_mock.py).
