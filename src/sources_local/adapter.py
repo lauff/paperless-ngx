@@ -65,6 +65,7 @@ class LocalFolderAdapter(SourceAdapter):
         stable_ids=True,
         upload=False,
         streaming=True,
+        preview=True,
     )
 
     def __init__(self, drive: Any) -> None:
@@ -97,9 +98,8 @@ class LocalFolderAdapter(SourceAdapter):
             raise ItemNotFound(source_path) from None
         return path
 
-    def _scan(self) -> dict[str, os.stat_result]:
-        """All regular files below the root (no symlinks), by source path."""
-        found: dict[str, os.stat_result] = {}
+    def _walk(self) -> Iterator[tuple[str, os.DirEntry[str]]]:
+        """Regular files below the root (no symlinks) as (source path, entry)."""
         stack = [self.root]
         while stack:
             folder = stack.pop()
@@ -119,9 +119,18 @@ class LocalFolderAdapter(SourceAdapter):
                         stack.append(Path(entry.path))
                     elif entry.is_file(follow_symlinks=False):
                         rel = Path(entry.path).relative_to(self.root).as_posix()
-                        found["/" + rel] = entry.stat(follow_symlinks=False)
+                        yield "/" + rel, entry
                 except OSError as exc:  # pragma: no cover - race with deletion
                     logger.debug("Skipping %s: %s", entry.path, exc)
+
+    def _scan(self) -> dict[str, os.stat_result]:
+        """All regular files below the root (no symlinks), by source path."""
+        found: dict[str, os.stat_result] = {}
+        for path, entry in self._walk():
+            try:
+                found[path] = entry.stat(follow_symlinks=False)
+            except OSError as exc:  # pragma: no cover - race with deletion
+                logger.debug("Skipping %s: %s", entry.path, exc)
         return found
 
     def _hash(self, path: str) -> tuple[str, str] | None:
@@ -268,6 +277,14 @@ class LocalFolderAdapter(SourceAdapter):
 
         token = self.store.save(new)
         return ChangeBatch(events=events, cursor=token, reset=reset, has_more=False)
+
+    def list_paths(self, limit: int | None = None) -> Iterator[str]:
+        """Source paths of all files: one directory walk, no hashing, no state."""
+        self._check_root()
+        for count, (path, _entry) in enumerate(self._walk(), start=1):
+            yield path
+            if limit is not None and count >= limit:
+                return
 
     def open_stream(self, item: SourceItem) -> BinaryIO:
         path = self._real_path(item.path)

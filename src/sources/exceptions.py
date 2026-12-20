@@ -31,5 +31,13 @@ class UploadNotSupported(SourceError):
     """The adapter cannot create files."""
 
 
+class PreviewNotSupported(SourceError):
+    """The adapter cannot list the paths of a source without syncing it."""
+
+
+class ConnectNotSupported(SourceError):
+    """The adapter has no interactive sign-in or drive discovery."""
+
+
 class UnknownAdapter(SourceError):
     """No adapter is registered for the requested type key."""
