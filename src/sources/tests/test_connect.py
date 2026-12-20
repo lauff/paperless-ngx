@@ -60,6 +60,12 @@ class TestBaseDefaultsRaise:
         with pytest.raises(ConnectNotSupported):
             MinimalAdapter.list_folders(object(), "drive-id", "/")
 
+    def test_web_url_defaults_to_none(self) -> None:
+        from sources.adapters import SourceItem
+
+        adapter = MinimalAdapter(object())
+        assert adapter.web_url(SourceItem(external_id="1", path="/a.pdf")) is None
+
     def test_new_exceptions_are_source_errors(self) -> None:
         assert issubclass(PreviewNotSupported, SourceError)
         assert issubclass(ConnectNotSupported, SourceError)

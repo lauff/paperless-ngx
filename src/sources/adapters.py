@@ -232,6 +232,12 @@ class SourceAdapter(abc.ABC):
         mount). The sync stores them in ``SyncState.warnings``."""
         return []
 
+    def web_url(self, item: SourceItem) -> str | None:
+        """Link that opens the file in the source's own web UI (e.g. "Open in
+        OneDrive"), or ``None``. Shown with the document's locations; must be
+        cheap (no network call per item if avoidable)."""
+        return None
+
     # --- path rules support ----------------------------------------------
 
     def native_to_source_path(self, native: str) -> str | None:

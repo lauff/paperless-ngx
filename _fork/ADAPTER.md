@@ -48,6 +48,7 @@ A source adapter connects one kind of storage (OneDrive/SharePoint, a local fold
 | `native_to_source_path(native)` | Optional. Translate a native absolute path (file system path, web URL) into a source path for path rules; `None` if not a native form of this adapter, `ValueError` if outside the source.                                                                             |
 
 | `list_paths(limit)` | Optional (`capabilities.preview`). Source paths of all files for the path rule preview, before a drive is saved. Must be cheap and side-effect free: no hashing, no stored state, no cursor. Rules are applied by the caller. Default raises `PreviewNotSupported`. |
+| `web_url(item)` | Optional. Link that opens the file in the source's web UI ("Open in OneDrive"), or `None` (default). Must be cheap. |
 
 Adapters whose accounts are connected through a browser sign-in (OAuth) set `capabilities.interactive_auth=True` and implement these **class methods** (they run before a drive exists; the data classes are in [`src/sources/connect.py`](../src/sources/connect.py)). The views own state, session and redirects; adapters stay stateless. Defaults raise `ConnectNotSupported`.
 
