@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
+from urllib.parse import urlunsplit
 
 from django.shortcuts import get_object_or_404
 from django.utils.translation import gettext as _
@@ -58,13 +60,17 @@ def _base_url(request: Request) -> str:
 
 
 def ws_url(request: Request) -> str:
-    """``wss://<paperless>/ws/sources/agent/`` (``ws://`` only for plain http)."""
-    base = _base_url(request)
-    if base.startswith("https://"):
-        base = "wss://" + base.removeprefix("https://")
-    elif base.startswith("http://"):
-        base = "ws://" + base.removeprefix("http://")
-    return base + conf.WS_PATH
+    """WebSocket URL of the agent endpoint on the same origin as the API.
+
+    ``https`` becomes ``wss``; plain ``http`` (development only) the
+    unencrypted variant, which the endpoint refuses unless
+    ``PAPERLESS_SOURCES_AGENT_ALLOW_INSECURE`` is set.
+    """
+    parts = urlsplit(_base_url(request))
+    scheme = "wss" if parts.scheme == "https" else "ws"
+    return urlunsplit(
+        (scheme, parts.netloc, parts.path.rstrip("/") + conf.WS_PATH, "", "")
+    )
 
 
 def pair_url(request: Request, code: str) -> str:
