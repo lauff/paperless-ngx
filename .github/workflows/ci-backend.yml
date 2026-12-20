@@ -1,8 +1,7 @@
 name: Backend Tests
 on:
   push:
-    branches-ignore:
-      - 'translations**'
+    branches: [dev, main] # FORK(sources): feature branches are covered by their PR runs
   pull_request:
     branches-ignore:
       - 'translations**'
@@ -87,7 +86,7 @@ jobs:
       contents: read
     strategy:
       matrix:
-        python-version: ['3.11', '3.12', '3.13', '3.14']
+        python-version: ['3.14'] # FORK(sources): only the Docker image's Python in the fork
       fail-fast: false
     steps:
       - name: Checkout

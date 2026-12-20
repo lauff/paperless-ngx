@@ -74,7 +74,8 @@ Bug fixes that cannot wait for the next release may be cherry-picked from upstre
 
 ## Automation
 
-- **Fork CI** (`.github/workflows/fork-ci.yml`): on every push/PR, checks the touch points against upstream `main` (latest release) and runs the sources test suites. Upstream's own workflows (backend tests, lint, docs …) keep running too.
+- **Fork CI** (`.github/workflows/fork-ci.yml`): on every PR and on pushes to `dev`/`main`, checks the touch points against upstream `main` (latest release). The fork's tests run in upstream's backend job (they are in `testpaths`).
+- **CI load in the fork:** GitHub's runner pool is the bottleneck, so the fork trims upstream CI: push runs only on `dev`/`main` (feature branches are tested by their PR run), backend tests on one Python version (the Docker image's), no upstream Docker builds on PRs. Upstream's path filters stay, so a docs-only PR runs no backend or frontend tests.
 - **Weekly release check** (`.github/workflows/fork-upstream-check.yml`, Mondays, or manually): if a newer upstream release exists than `dev` contains, it test-merges the release without pushing and opens an issue "Merge upstream release vX.Y.Z" with conflicting files and the touch-point check result.
 - **Docker image** (`.github/workflows/fork-docker-image.yml`): on a fork release tag `vX.Y.Z-fork.N` (pushes `:<tag>`, `:latest`, `:sha-<short>`, linux/amd64) or manually for any branch/tag and platform (pushes `:<input tag>`, `:sha-<short>`).
 - Upstream bots and release jobs that need upstream secrets or would act on fork PRs (issue/PR bots incl. anti-slop auto-close, project labeling, translation string generation, releases) are guarded with `github.repository_owner == 'paperless-ngx'` and therefore skipped in the fork. Crowdin, tag cleanup and repo maintenance already have this guard upstream.
@@ -83,25 +84,32 @@ Bug fixes that cannot wait for the next release may be cherry-picked from upstre
 
 Fork-owned paths (not upstream changes): `_fork/`, `src/sources/`, `src/sources_local/`, `src/sources_onedrive/`, `src/paperless/settings/sources.py`, `.github/workflows/fork-*`, `CLAUDE.md`.
 
-Every other difference to upstream is listed here with its number of `FORK(sources)` markers. `_fork/tools/fork_changes.py check` keeps this table honest.
+Every other difference to upstream is listed here with its number of `FORK(sources)` markers. `_fork/tools/fork_changes.py check` keeps this table honest. Rows are kept unpadded (`prettier-ignore`), so parallel PRs that add rows do not conflict on every line.
 
 <!-- fork-changes:start -->
+<!-- prettier-ignore-start -->
 
-| File                                      | Markers | Why                                                                                                                                                                             |
-| ----------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/paperless/settings/__init__.py`      | 6       | Import fork settings; `sources`, `sources_local` and `sources_onedrive` in `INSTALLED_APPS`; sync entry in `CELERY_BEAT_SCHEDULE`; OpenAPI enum names in `SPECTACULAR_SETTINGS` |
-| `src/paperless/urls.py`                   | 1       | Mount `/api/sources/`                                                                                                                                                           |
-| `pyproject.toml`                          | 3       | Fork test folders in `testpaths`                                                                                                                                                |
-| `.github/workflows/ci-release.yml`        | 1       | Skip releases in the fork                                                                                                                                                       |
-| `.github/workflows/ci-docs.yml`           | 1       | Skip GitHub Pages setup (not configured in the fork)                                                                                                                            |
-| `README.md`                               | 1       | Fork preface at the top                                                                                                                                                         |
-| `src/documents/consumer.py`               | 7       | Index-only: do not store the original (begin/end block), create the `DocumentLocation`, duplicates become locations                                                             |
-| `src/documents/data_models.py`            | 2       | `ConsumableDocument.source_location` for index-only consumption                                                                                                                 |
-| `src/documents/tasks.py`                  | 4       | Validate index-only requests, skip barcode splitting and collation                                                                                                              |
-| `src/documents/signals/handlers.py`       | 2       | Do not move a (non-existent) original to `EMPTY_TRASH_DIR` for indexed documents                                                                                                |
-| `.github/workflows/issue-bot.yml`         | 1       | Skip upstream issue bot                                                                                                                                                         |
-| `.github/workflows/pr-bot.yml`            | 2       | Skip anti-slop auto-close and PR bot                                                                                                                                            |
-| `.github/workflows/project-actions.yml`   | 1       | Skip release-drafter labeling                                                                                                                                                   |
-| `.github/workflows/translate-strings.yml` | 1       | Skip translation string commits                                                                                                                                                 |
+| File | Markers | Why |
+| --- | --- | --- |
+| `src/paperless/settings/__init__.py` | 6 | Import fork settings; `sources`, `sources_local` and `sources_onedrive` in `INSTALLED_APPS`; sync entry in `CELERY_BEAT_SCHEDULE`; OpenAPI enum names in `SPECTACULAR_SETTINGS` |
+| `src/paperless/urls.py` | 1 | Mount `/api/sources/` |
+| `pyproject.toml` | 3 | Fork test folders in `testpaths` |
+| `.github/workflows/ci-release.yml` | 1 | Skip releases in the fork |
+| `.github/workflows/ci-docs.yml` | 2 | Skip GitHub Pages setup (not configured in the fork); push runs only on `dev`/`main` |
+| `.github/workflows/ci-backend.yml` | 2 | Push runs only on `dev`/`main`; test only the Docker image's Python version |
+| `.github/workflows/ci-docker.yml` | 1 | Skip upstream image builds (fork images: `fork-docker-image.yml`) |
+| `.github/workflows/ci-frontend.yml` | 1 | Push runs only on `dev`/`main` |
+| `.github/workflows/ci-lint.yml` | 1 | Push runs only on `dev`/`main` |
+| `.github/workflows/ci-static-analysis.yml` | 1 | Push runs only on `dev`/`main` |
+| `README.md` | 1 | Fork preface at the top |
+| `src/documents/consumer.py` | 7 | Index-only: do not store the original (begin/end block), create the `DocumentLocation`, duplicates become locations |
+| `src/documents/data_models.py` | 2 | `ConsumableDocument.source_location` for index-only consumption |
+| `src/documents/tasks.py` | 4 | Validate index-only requests, skip barcode splitting and collation |
+| `src/documents/signals/handlers.py` | 2 | Do not move a (non-existent) original to `EMPTY_TRASH_DIR` for indexed documents |
+| `.github/workflows/issue-bot.yml` | 1 | Skip upstream issue bot |
+| `.github/workflows/pr-bot.yml` | 2 | Skip anti-slop auto-close and PR bot |
+| `.github/workflows/project-actions.yml` | 1 | Skip release-drafter labeling |
+| `.github/workflows/translate-strings.yml` | 1 | Skip translation string commits |
 
+<!-- prettier-ignore-end -->
 <!-- fork-changes:end -->

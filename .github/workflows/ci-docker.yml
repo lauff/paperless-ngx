@@ -21,6 +21,7 @@ env:
 jobs:
   build-arch:
     name: Build ${{ matrix.arch }}
+    if: github.repository_owner == 'paperless-ngx' # FORK(sources): fork images come from fork-docker-image.yml
     strategy:
       fail-fast: false
       matrix:
