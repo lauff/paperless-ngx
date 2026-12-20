@@ -100,3 +100,9 @@ API against a local source and fails if any file there changes.
 
 Recommended in addition: mount local source folders read-only into the
 container (`:ro`). OneDrive/SharePoint sources have no write operations.
+
+## Export and import
+
+`document_exporter` writes references for indexed documents instead of
+their originals and exports the sources tables without credentials;
+`document_importer` restores them. Details: [EXPORT.md](EXPORT.md).

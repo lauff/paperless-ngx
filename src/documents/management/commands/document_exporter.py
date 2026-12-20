@@ -73,6 +73,7 @@ from paperless import version
 from paperless.models import ApplicationConfiguration
 from paperless_mail.models import MailAccount
 from paperless_mail.models import MailRule
+from sources import export as sources_export  # FORK(sources)
 
 # Derived names replace the original's extension with these suffixes
 THUMBNAIL_SUFFIX: Final[str] = "-thumbnail.webp"
@@ -256,6 +257,19 @@ class Command(CryptMixin, PaperlessCommand):
             ),
         )
 
+        # FORK(sources): begin, originals of indexed documents stay in their source
+        parser.add_argument(
+            "--include-external-originals",
+            default=False,
+            action="store_true",
+            help=(
+                "Also export the originals of indexed documents, fetched from "
+                "their sources. By default only their references (drive, "
+                "external ID, path) are exported."
+            ),
+        )
+        # FORK(sources): end
+
     def handle(self, *args, **options) -> None:
         self.target = Path(options["target"]).resolve()
         self.split_manifest: bool = options["split_manifest"]
@@ -270,6 +284,14 @@ class Command(CryptMixin, PaperlessCommand):
         self.data_only: bool = options["data_only"]
         self.passphrase: str | None = options.get("passphrase")
         self.batch_size: int = options["batch_size"]
+        # FORK(sources): begin, see sources.export
+        self.include_external_originals: bool = options.get(
+            "include_external_originals",
+            False,
+        )
+        self.external_documents = 0
+        self.external_originals_missing: list[int] = []
+        # FORK(sources): end
 
         self.exported_files: set[str] = set()
 
@@ -334,6 +356,8 @@ class Command(CryptMixin, PaperlessCommand):
         with media_lock(), sink:
             self.dump(sink)
 
+        self.report_external_documents()  # FORK(sources)
+
     def dump(self, sink: ExportSink) -> None:
         # 1. Create manifest, containing all correspondents, types, tags, storage
         #    paths, note, documents and ui_settings
@@ -390,6 +414,9 @@ class Command(CryptMixin, PaperlessCommand):
         if settings.AUDIT_LOG_ENABLED:
             manifest_key_to_object_query["log_entries"] = LogEntry.objects.all()
 
+        # FORK(sources): drives, accounts (without credentials) and locations
+        manifest_key_to_object_query.update(sources_export.manifest_querysets())
+
         # Crypto setup before streaming begins
         if self.passphrase:
             self.setup_crypto(passphrase=self.passphrase)
@@ -438,6 +465,7 @@ class Command(CryptMixin, PaperlessCommand):
                             batch_size=self.batch_size,
                         ):
                             for record in batch:
+                                sources_export.prepare_record(record)  # FORK(sources)
                                 self._encrypt_record_inline(record)
                             writer.write_batch(batch)
 
@@ -478,6 +506,23 @@ class Command(CryptMixin, PaperlessCommand):
                 original_arc, thumbnail_arc, archive_arc = (
                     self.generate_document_targets(document, base_name, document_dict)
                 )
+
+                # FORK(sources): begin, indexed documents have no stored original
+                if sources_export.is_external_document(document):
+                    self.external_documents += 1
+                    include = self.include_external_originals and not self.data_only
+                    included = sources_export.export_external_document(
+                        document,
+                        document_dict,
+                        sink,
+                        original_arc,
+                        include_original=include,
+                        directory=None if self.zip_export else self.target,
+                    )
+                    if include and not included:
+                        self.external_originals_missing.append(document.pk)
+                    original_arc = None
+                # FORK(sources): end
 
                 if not self.data_only:
                     self.copy_document_files(
@@ -582,14 +627,19 @@ class Command(CryptMixin, PaperlessCommand):
         self,
         document: Document,
         sink: ExportSink,
-        original_arc: str,
+        original_arc: str | None,  # FORK(sources): None = handled by sources.export
         thumbnail_arc: str | None,
         archive_arc: str | None,
     ) -> None:
         """
         Hands the document's files to the sink (original, thumbnail, archive).
         """
-        sink.add_file(document.source_path, original_arc, checksum=document.checksum)
+        if original_arc is not None:  # FORK(sources)
+            sink.add_file(  # FORK(sources): re-indented
+                document.source_path,
+                original_arc,
+                checksum=document.checksum,
+            )
 
         if thumbnail_arc:
             sink.add_file(document.thumbnail_path, thumbnail_arc)
@@ -602,6 +652,35 @@ class Command(CryptMixin, PaperlessCommand):
                 archive_arc,
                 checksum=document.archive_checksum,
             )
+
+    # FORK(sources): begin, summary of indexed documents
+    def report_external_documents(self) -> None:
+        if not self.external_documents:
+            return
+        if self.include_external_originals and not self.data_only:
+            fetched = self.external_documents - len(self.external_originals_missing)
+            self.stdout.write(
+                f"Indexed documents: {self.external_documents}, "
+                f"originals exported: {fetched}",
+            )
+        else:
+            self.stdout.write(
+                f"Indexed documents: {self.external_documents}, exported as "
+                "references to their sources (use --include-external-originals "
+                "to export the files too)",
+            )
+        if self.external_originals_missing:
+            shown = ", ".join(str(pk) for pk in self.external_originals_missing[:20])
+            more = len(self.external_originals_missing) - 20
+            self.stdout.write(
+                self.style.WARNING(
+                    "Originals not available in any source, exported as "
+                    f"references only: documents {shown}"
+                    + (f" and {more} more" if more > 0 else ""),
+                ),
+            )
+
+    # FORK(sources): end
 
     def generate_share_link_bundle_target(
         self,
