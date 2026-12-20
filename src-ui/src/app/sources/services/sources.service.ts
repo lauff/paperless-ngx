@@ -5,6 +5,7 @@ import { environment } from 'src/environments/environment'
 import {
   AvailableDrive,
   DocumentSources,
+  DocumentUpload,
   IndexedDocuments,
   DriveTarget,
   FolderEntry,
@@ -226,6 +227,13 @@ export class SourcesService {
 
   documentSources(documentId: number): Observable<DocumentSources> {
     return this.http.get<DocumentSources>(this.url(`documents/${documentId}/`))
+  }
+
+  approveUpload(documentId: number): Observable<DocumentUpload> {
+    return this.http.post<DocumentUpload>(
+      this.url(`documents/${documentId}/upload/`),
+      {}
+    )
   }
 
   indexedDocuments(documents: number[]): Observable<IndexedDocuments> {
