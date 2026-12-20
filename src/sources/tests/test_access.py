@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import os
+import threading
 import time
 from typing import TYPE_CHECKING
 
@@ -12,9 +14,16 @@ from paperless_testing.factories import DocumentFactory
 from sources import access
 from sources.access import OriginalUnavailable
 from sources.access import cleanup_tmp_dir
+from sources.access import complete_file_response
 from sources.access import is_external
+from sources.access import local_original
 from sources.access import open_original
 from sources.access import original_file
+from sources.access import original_size
+from sources.access import release_leases
+from sources.access import releases_leases
+from sources.access import resolve_original
+from sources.access import stream_size
 from sources.checks import tmp_dir_check
 from sources.models import DocumentLocation
 from sources.registry import registry
@@ -370,3 +379,267 @@ class TestTmpDirCheck:
         errors = tmp_dir_check()
         assert [e.id for e in errors] == ["sources.E001"]
         assert name in errors[0].msg
+
+
+# --------------------------------------------------------------------------
+# Leases (#37)
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("adapter_registered")
+class TestLocalOriginal:
+    @pytest.fixture(autouse=True)
+    def _release(self) -> Iterator[None]:
+        release_leases()
+        yield
+        release_leases()
+
+    def test_upstream_document_needs_no_query(
+        self,
+        paperless_dirs,
+        django_assert_num_queries,
+    ) -> None:
+        doc = DocumentFactory(filename="0000003.pdf")
+        with django_assert_num_queries(0):
+            assert local_original(doc) == doc.source_path
+
+    def test_document_with_stored_original_is_not_external(
+        self,
+        tmp_root: Path,
+    ) -> None:
+        """A stored upstream original wins over locations (duplicates)."""
+        doc, _, _ = make_external(document=DocumentFactory(filename="stored.pdf"))
+        assert not is_external(doc)
+        assert local_original(doc) == doc.source_path
+
+    def test_external_returns_private_copy(self, tmp_root: Path) -> None:
+        doc, _, backend = make_external(b"leased bytes")
+        before = backend.snapshot()
+        path = local_original(doc)
+        assert path.read_bytes() == b"leased bytes"
+        assert path.name == "doc.pdf"
+        assert tmp_root / access.LEASES_DIR in path.parents
+        assert backend.snapshot() == before
+
+    def test_repeated_calls_reuse_the_copy(self, tmp_root: Path) -> None:
+        doc, _, _ = make_external()
+        first = local_original(doc)
+        second = local_original(doc)
+        assert first == second
+        assert BackendDummyAdapter.fetch_calls == 1
+
+    def test_removed_copy_is_fetched_again(self, tmp_root: Path) -> None:
+        doc, _, _ = make_external(b"again")
+        first = local_original(doc)
+        first.unlink()
+        second = local_original(doc)
+        assert second.read_bytes() == b"again"
+        assert BackendDummyAdapter.fetch_calls == 2
+
+    def test_release_removes_copies(self, tmp_root: Path) -> None:
+        doc1, _, _ = make_external(b"one")
+        doc2, _, _ = make_external(b"two")
+        paths = [local_original(doc1), local_original(doc2)]
+        assert release_leases() == 2
+        assert not any(p.exists() for p in paths)
+        assert not any(p.parent.exists() for p in paths)
+        assert release_leases() == 0
+
+    def test_threads_have_separate_leases(
+        self,
+        tmp_root: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        doc, _, _ = make_external(b"threaded")
+        mine = local_original(doc)
+        real_ident = threading.get_ident()
+        # Simulate another thread (SQLite test databases are not shared
+        # between threads).
+        monkeypatch.setattr(access.threading, "get_ident", lambda: real_ident + 1)
+        theirs = local_original(doc)
+        assert theirs != mine
+        assert BackendDummyAdapter.fetch_calls == 2
+        assert release_leases() == 1
+        assert not theirs.exists()
+        assert mine.exists(), "another thread must not release my lease"
+        monkeypatch.setattr(access.threading, "get_ident", lambda: real_ident)
+        assert release_leases() == 1
+
+    def test_unavailable_raises_file_not_found(self, tmp_root: Path) -> None:
+        doc, _, backend = make_external()
+        backend.delete("/Folder/doc.pdf")
+        with pytest.raises(OriginalUnavailable) as exc_info:
+            local_original(doc)
+        assert isinstance(exc_info.value, FileNotFoundError)
+
+    def test_unavailable_missing_ok(self, tmp_root: Path) -> None:
+        doc, _, backend = make_external()
+        backend.delete("/Folder/doc.pdf")
+        path = local_original(doc, missing_ok=True)
+        assert path == doc.source_path
+        assert not path.exists()
+
+    def test_old_leases_are_pruned(
+        self,
+        tmp_root: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        doc1, _, _ = make_external(b"old")
+        doc2, _, _ = make_external(b"new")
+        old = local_original(doc1)
+        monkeypatch.setattr(access, "LEASE_MAX_AGE_SECONDS", -1)
+        new = local_original(doc2)
+        assert not old.exists()
+        assert new.exists()
+        # The pruned lease is forgotten and fetched again on demand.
+        assert local_original(doc1).read_bytes() == b"old"
+
+    def test_cleanup_tmp_dir_handles_leases(
+        self,
+        tmp_root: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        doc, _, _ = make_external()
+        path = local_original(doc)
+        assert cleanup_tmp_dir(max_age_seconds=0) == 0
+        assert path.exists(), "fresh leases survive the startup cleanup"
+        monkeypatch.setattr(access, "LEASE_MAX_AGE_SECONDS", -1)
+        assert cleanup_tmp_dir() == 1
+        assert not path.exists()
+
+    def test_decorator_releases_on_return_and_error(self, tmp_root: Path) -> None:
+        doc, _, _ = make_external()
+        seen: list[Path] = []
+
+        @releases_leases
+        def work(*, fail: bool) -> str:
+            seen.append(local_original(doc))
+            if fail:
+                raise ValueError
+            return "done"
+
+        assert work(fail=False) == "done"
+        assert not seen[-1].exists()
+        with pytest.raises(ValueError):
+            work(fail=True)
+        assert not seen[-1].exists()
+
+    @pytest.mark.parametrize("signal", ["task_postrun", "request_finished"])
+    def test_released_at_end_of_task_and_request(
+        self,
+        tmp_root: Path,
+        signal: str,
+    ) -> None:
+        from celery.signals import task_postrun
+        from django.core.signals import request_finished
+
+        doc, _, _ = make_external()
+        path = local_original(doc)
+        {"task_postrun": task_postrun, "request_finished": request_finished}[
+            signal
+        ].send(sender=None)
+        assert not path.exists()
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("adapter_registered")
+class TestResolveOriginal:
+    @pytest.fixture(autouse=True)
+    def _release(self) -> Iterator[None]:
+        yield
+        release_leases()
+
+    def test_existing_path_is_kept(self, tmp_root: Path, tmp_path: Path) -> None:
+        doc, _, _ = make_external()
+        working_copy = tmp_path / "working.pdf"
+        working_copy.write_bytes(b"x")
+        assert resolve_original(doc, working_copy) == working_copy
+        assert BackendDummyAdapter.fetch_calls == 0
+
+    def test_indexed_document_is_leased(self, tmp_root: Path) -> None:
+        doc, _, _ = make_external(b"via workflow")
+        resolved = resolve_original(doc, doc.source_path)
+        assert resolved is not None
+        assert resolved.read_bytes() == b"via workflow"
+
+    def test_non_document_keeps_path(self, tmp_path: Path) -> None:
+        missing = tmp_path / "missing.pdf"
+        assert resolve_original(object(), missing) == missing
+        assert resolve_original(object(), None) is None
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("tmp_root", "adapter_registered")
+class TestOriginalSize:
+    def test_upstream(self, paperless_dirs) -> None:
+        doc = DocumentFactory(filename="0000004.pdf")
+        doc.source_path.parent.mkdir(parents=True, exist_ok=True)
+        doc.source_path.write_bytes(b"12345")
+        assert original_size(doc) == 5
+
+    def test_upstream_missing(self, paperless_dirs) -> None:
+        assert original_size(DocumentFactory(filename="nope.pdf")) is None
+
+    def test_external_uses_location_without_fetch(self) -> None:
+        doc, loc, _ = make_external(b"123")
+        loc.size = 4711
+        loc.save()
+        assert original_size(doc) == 4711
+        assert BackendDummyAdapter.fetch_calls == 0
+
+    def test_external_without_present_location(self) -> None:
+        doc, loc, _ = make_external()
+        loc.status = DocumentLocation.Status.DELETED
+        loc.save()
+        assert original_size(doc) is None
+
+
+class _RemoteRaw(io.RawIOBase):
+    def __init__(self, data: bytes) -> None:
+        self._data = io.BytesIO(data)
+        self.size = len(data)
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, b) -> int:  # type: ignore[override]
+        chunk = self._data.read(len(b))
+        b[: len(chunk)] = chunk
+        return len(chunk)
+
+
+class TestStreamSize:
+    def test_buffered_remote_stream(self) -> None:
+        assert stream_size(io.BufferedReader(_RemoteRaw(b"abcdef"))) == 6
+
+    def test_raw_stream(self) -> None:
+        assert stream_size(_RemoteRaw(b"abc")) == 3
+
+    def test_unknown(self) -> None:
+        assert stream_size(io.BytesIO(b"abc")) is None
+
+    def test_bool_is_not_a_size(self) -> None:
+        stream = io.BytesIO()
+        stream.size = True  # type: ignore[attr-defined]
+        assert stream_size(stream) is None
+
+    def test_complete_file_response_adds_length(self) -> None:
+        from django.http import FileResponse
+
+        stream = io.BufferedReader(_RemoteRaw(b"abcdef"))
+        response = FileResponse(stream, content_type="application/pdf")
+        assert "Content-Length" not in response
+        complete_file_response(response, stream)
+        assert response["Content-Length"] == "6"
+
+    def test_complete_file_response_keeps_django_length(self, tmp_path) -> None:
+        from django.http import FileResponse
+
+        file = tmp_path / "f.bin"
+        file.write_bytes(b"1234")
+        with file.open("rb") as stream:
+            response = FileResponse(stream)
+            stream.size = 99  # type: ignore[attr-defined]
+            complete_file_response(response, stream)
+            assert response["Content-Length"] == "4"

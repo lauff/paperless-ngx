@@ -83,6 +83,7 @@ from paperless.logging import consume_task_id
 from paperless.parsers import ParserContext
 from paperless.parsers.registry import get_parser_registry
 from paperless_ai.exceptions import LLMTimeoutError
+from sources.access import local_original  # FORK(sources)
 from sources.consumer import index_only_plugins  # FORK(sources)
 from sources.consumer import is_index_only  # FORK(sources)
 
@@ -392,7 +393,7 @@ def _read_barcodes_for_reprocess(document: Document) -> list[StoredBarcode] | No
     try:
         with TemporaryDirectory(dir=settings.SCRATCH_DIR) as tmpdir:
             return read_barcode_values(
-                document.source_path,
+                local_original(document),  # FORK(sources)
                 document.mime_type,
                 barcode_settings,
                 Path(tmpdir),
@@ -422,7 +423,7 @@ def update_document_content_maybe_archive_file(
     parser_class = get_parser_registry().get_parser_for_file(
         mime_type,
         document.original_filename or "",
-        document.source_path,
+        local_original(document),  # FORK(sources)
         allow_remote=remote_ocr or RemoteOCRConfig().remote_ocr_by_default,
     )
 
@@ -440,17 +441,18 @@ def update_document_content_maybe_archive_file(
             produce_archive = should_produce_archive(
                 parser,
                 mime_type,
-                document.source_path,
+                local_original(document),  # FORK(sources)
             )
             parser.parse(
-                document.source_path,
+                local_original(document),  # FORK(sources)
                 mime_type,
                 produce_archive=produce_archive,
             )
 
             barcodes = _read_barcodes_for_reprocess(document)
 
-            thumbnail = parser.get_thumbnail(document.source_path, mime_type)
+            # FORK(sources): originals of indexed documents come from their source
+            thumbnail = parser.get_thumbnail(local_original(document), mime_type)
             text = remove_nul_characters(parser.get_text())
 
             # media.lock first, then the transaction: never wait on media.lock

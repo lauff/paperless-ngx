@@ -42,3 +42,20 @@ Content is compared by the strongest fingerprint both sides have: SHA-256, then 
 ## Workflows
 
 Indexed files run through workflows like files from the consume folder (source "Consume folder"). Workflow path filters see `/<drive short name>/<path in the drive>`, e.g. `/nas/Taxes/2026/notice.pdf`, so a filter `*/Taxes/*` works for every drive. Barcode splitting and double-sided collation are skipped for indexed files.
+
+## Reading originals
+
+Indexed documents have no stored original. Every upstream feature that reads
+one goes through `sources.access` and gets it from the preferred present
+location, falling back to the next one:
+
+| Feature                                                                                   | How                                                                                                                                                                                                                           |
+| ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Download, preview, share links                                                            | Streamed from the source (`open_original`), no temp file; `Content-Length` from the adapter. Archive PDFs and thumbnails are still served from `MEDIA_ROOT`.                                                                  |
+| Metadata                                                                                  | Original fetched once and cached like upstream; `original_size` is the size reported by the last sync, nothing is fetched for it.                                                                                             |
+| Reprocess, thumbnail regeneration, zone OCR, bulk download, email, workflow email/webhook | A _lease_ (`local_original`): a private copy below `PAPERLESS_SOURCES_TMP_DIR/leases`, shared by all calls for the same document in the same task or request and removed when it ends (or after 6 hours, e.g. after a crash). |
+
+If no location can be read, `OriginalUnavailable` is raised. It is a
+`FileNotFoundError`, so upstream code answers exactly as for a missing stored
+original (e.g. 404 on downloads). A document that has a stored original is
+always read from `MEDIA_ROOT`, even if a source contains a copy.

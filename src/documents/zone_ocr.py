@@ -52,6 +52,7 @@ from documents.validators import monetary_validator
 from documents.versioning import get_root_document
 from paperless.parsers.utils import get_page_count_for_pdf
 from paperless.utils import OCR_TO_DATEPARSER_LANGUAGES
+from sources.access import local_original  # FORK(sources)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -129,7 +130,7 @@ def resolve_zone_source(document: Document) -> ZoneSourceFile | None:
         archive_path = document.archive_path
         if archive_path is not None and archive_path.is_file():
             return ZoneSourceFile(path=archive_path, is_image=False)
-    source_path = document.source_path
+    source_path = local_original(document, missing_ok=True)  # FORK(sources)
     if source_path.is_file():
         return ZoneSourceFile(
             path=source_path,
