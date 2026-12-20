@@ -9,12 +9,12 @@ const appDir = path.resolve(__dirname)
 const localeDir = path.resolve(__dirname, '../../locale/fork')
 
 function sourceFiles(dir: string): string[] {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const full = path.join(dir, entry.name)
-    if (entry.isDirectory()) return sourceFiles(full)
-    if (entry.name.endsWith('.spec.ts')) return []
-    return /\.(ts|html)$/.test(entry.name) ? [full] : []
-  })
+  // Fixed directory inside the repo; entries come from readdir, not user input.
+  return (
+    fs.readdirSync(dir, { recursive: true, encoding: 'utf-8' }) as string[]
+  )
+    .filter((rel) => /\.(ts|html)$/.test(rel) && !rel.endsWith('.spec.ts'))
+    .map((rel) => `${dir}/${rel}`)
 }
 
 function usedIds(): Set<string> {
