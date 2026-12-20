@@ -55,10 +55,29 @@ location, falling back to the next one:
 | Metadata                                                                                  | Original fetched once and cached like upstream; `original_size` is the size reported by the last sync, nothing is fetched for it.                                                                                             |
 | Reprocess, thumbnail regeneration, zone OCR, bulk download, email, workflow email/webhook | A _lease_ (`local_original`): a private copy below `PAPERLESS_SOURCES_TMP_DIR/leases`, shared by all calls for the same document in the same task or request and removed when it ends (or after 6 hours, e.g. after a crash). |
 
-If no location can be read, `OriginalUnavailable` is raised. It is a
-`FileNotFoundError`, so upstream code answers exactly as for a missing stored
-original (e.g. 404 on downloads). A document that has a stored original is
-always read from `MEDIA_ROOT`, even if a source contains a copy.
+A document that has a stored original is always read from `MEDIA_ROOT`,
+even if a source contains a copy.
+
+### When the source can't be reached
+
+If no location can be read, a subclass of `OriginalUnavailable` is raised.
+Which one depends on why the locations failed:
+
+| Case                                                                                       | Exception                      | API answer                                                               |
+| ------------------------------------------------------------------------------------------ | ------------------------------ | ------------------------------------------------------------------------ |
+| Every location is gone (`ItemNotFound`, missing file)                                      | `OriginalMissing`              | 404, as upstream for a missing original (it is a `FileNotFoundError`)    |
+| At least one location is only temporarily unreadable (offline, throttled, expired sign-in) | `SourceTemporarilyUnavailable` | 503 `{"detail": "..."}` with code `source_unavailable` and `Retry-After` |
+
+`Retry-After` is the largest delay a throttled adapter asked for, otherwise
+60 seconds. The detail text is generic; the adapter's message is only logged.
+An expired sign-in (`AuthExpired`) also marks the account as
+`reauth_required`, so the sources page asks for a new sign-in.
+
+DRF views (download, preview, metadata, bulk download) turn the 503 into a
+normal API error. Share links are plain Django views; there
+`sources.middleware.SourceUnavailableMiddleware` answers with a plain-text 503
+and `Retry-After`. Everything stored by paperless (document details, content,
+notes, thumbnails, archive PDFs) stays available while the source is offline.
 
 ## Page and file operations
 

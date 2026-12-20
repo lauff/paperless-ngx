@@ -204,6 +204,7 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "allauth.account.middleware.AccountMiddleware",
+    "sources.middleware.SourceUnavailableMiddleware",  # FORK(sources): 503 for share links
 ]
 
 # Optional to enable compression. The subclass leaves server-sent events

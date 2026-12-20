@@ -265,6 +265,88 @@ class TestShareLinkBundle:
         indexed.assert_source_untouched()
 
 
+class TestSourceUnreachable:
+    """#44: an unreachable source answers 503 with Retry-After, a deleted file
+    404; everything stored by paperless stays available."""
+
+    def test_download_and_preview_503(
+        self,
+        admin_client: APIClient,
+        indexed: Indexed,
+    ) -> None:
+        indexed.backend.available = False
+        pk = indexed.document.pk
+        for url in (
+            f"/api/documents/{pk}/download/",
+            f"/api/documents/{pk}/preview/",
+            f"/api/documents/{pk}/download/?original=true",
+        ):
+            response = admin_client.get(url)
+            assert response.status_code == 503, url
+            assert response["Retry-After"] == str(access.DEFAULT_RETRY_AFTER_SECONDS)
+            assert "temporarily unavailable" in response.json()["detail"]
+
+    def test_throttled_retry_after(
+        self,
+        admin_client: APIClient,
+        indexed: Indexed,
+    ) -> None:
+        from sources.exceptions import Throttled
+
+        def throttled(self, item):
+            raise Throttled(42)
+
+        with mock.patch.object(BackendDummyAdapter, "open_stream", throttled):
+            response = admin_client.get(
+                f"/api/documents/{indexed.document.pk}/download/",
+            )
+        assert response.status_code == 503
+        assert response["Retry-After"] == "42"
+
+    def test_share_link_503(self, client, indexed: Indexed) -> None:
+        link = ShareLink.objects.create(
+            document=indexed.document,
+            slug="unreachable",
+            file_version=ShareLink.FileVersion.ORIGINAL,
+        )
+        indexed.backend.available = False
+        response = client.get(f"/share/{link.slug}/")
+        assert response.status_code == 503
+        assert response["Retry-After"] == str(access.DEFAULT_RETRY_AFTER_SECONDS)
+
+    def test_stored_data_stays_available(
+        self,
+        admin_client: APIClient,
+        indexed: Indexed,
+    ) -> None:
+        doc = indexed.document
+        doc.thumbnail_path.parent.mkdir(parents=True, exist_ok=True)
+        doc.thumbnail_path.write_bytes(b"webp")
+        indexed.backend.available = False
+        assert admin_client.get(f"/api/documents/{doc.pk}/").status_code == 200
+        assert admin_client.get(f"/api/documents/{doc.pk}/thumb/").status_code == 200
+        response = admin_client.get(f"/api/documents/{doc.pk}/metadata/")
+        assert response.status_code == 200
+        assert response.json()["original_size"] == len(indexed.content)
+
+    def test_archive_download_needs_no_source(
+        self,
+        admin_client: APIClient,
+        indexed: Indexed,
+    ) -> None:
+        Document.objects.filter(pk=indexed.document.pk).update(
+            archive_filename="0000002.pdf",
+            archive_checksum="archive",
+        )
+        doc = Document.objects.get(pk=indexed.document.pk)
+        doc.archive_path.parent.mkdir(parents=True, exist_ok=True)
+        doc.archive_path.write_bytes(b"%PDF archive")
+        indexed.backend.available = False
+        response = admin_client.get(f"/api/documents/{doc.pk}/download/")
+        assert response.status_code == 200
+        assert body(response) == b"%PDF archive"
+
+
 # --------------------------------------------------------------------------
 # Metadata, bulk download, email (#37)
 # --------------------------------------------------------------------------

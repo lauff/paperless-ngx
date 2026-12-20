@@ -99,7 +99,7 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 
 | File | Markers | Why |
 | --- | --- | --- |
-| `src/paperless/settings/__init__.py` | 6 | Import fork settings; `sources`, `sources_local` and `sources_onedrive` in `INSTALLED_APPS`; sync entry in `CELERY_BEAT_SCHEDULE`; OpenAPI enum names in `SPECTACULAR_SETTINGS` |
+| `src/paperless/settings/__init__.py` | 7 | Import fork settings; `sources`, `sources_local` and `sources_onedrive` in `INSTALLED_APPS`; sync entry in `CELERY_BEAT_SCHEDULE`; OpenAPI enum names in `SPECTACULAR_SETTINGS`; `SourceUnavailableMiddleware` (503 for share links) |
 | `src/paperless/urls.py` | 1 | Mount `/api/sources/` |
 | `pyproject.toml` | 3 | Fork test folders in `testpaths` |
 | `.github/workflows/ci-release.yml` | 1 | Skip releases in the fork |
