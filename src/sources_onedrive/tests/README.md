@@ -46,6 +46,7 @@ drive.page_size = 2  # force @odata.nextLink paging
 - **Delta** `/root/delta` and folder-scoped `/items/{id}/delta`: full listing (parents before children), paging via `@odata.nextLink`, `@odata.deltaLink`, `token=latest`, `410 resyncRequired`, `deleted` facet. Like the real API, **delta responses carry no `parentReference.path`** and a renamed/moved folder is reported **without its descendants**, so the adapter must track items by ID.
 - **Download**: `/content` answers `302` to a pre-authenticated URL; that URL rejects an `Authorization` header (httpx drops it on cross-origin redirects), supports `Range` (206/416) and becomes invalid when the file changes.
 - **Upload**: `PUT .../{name}:/content` and `createUploadSession` + chunked `PUT` with `Content-Range` (202 with `nextExpectedRanges`, 201 at the end, 416 on wrong offsets, `GET` returns the session status, `DELETE` cancels); `@microsoft.graph.conflictBehavior` `rename` ("scan 1.pdf"), `fail` (409) and `replace`; missing folders on the path are created.
+- **Subscriptions** `POST /subscriptions` (requires `https` notification URL), `GET`/`PATCH`/`DELETE /subscriptions/{id}`; stored in `graph.subscriptions`.
 - **Failures**: `graph.inject(429, times=2, retry_after=3)`, `graph.inject(503, match=r"/delta$")`, or a predicate on the request.
 - `graph.requests` records every request for assertions; `graph.hooks` (`hook(request, response) -> response`) can replace responses, e.g. to truncate downloads or break a connection mid-stream.
 
