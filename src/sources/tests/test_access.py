@@ -116,7 +116,8 @@ class TestUpstreamDocuments:
             assert stream.read() == expected.read()
 
     def test_missing_upstream_file_behaves_like_source_path(
-        self, paperless_dirs
+        self,
+        paperless_dirs,
     ) -> None:
         doc = DocumentFactory(filename="missing.pdf")
         with pytest.raises(FileNotFoundError):
@@ -185,7 +186,9 @@ class TestExternalDocuments:
     def test_fallback_when_adapter_unknown(self, tmp_root: Path) -> None:
         doc, _, _ = make_external(b"backup", priority=50)
         loc = DocumentLocationFactory(
-            document=doc, drive__account__adapter_type="gone", drive__priority=1
+            document=doc,
+            drive__account__adapter_type="gone",
+            drive__priority=1,
         )
         assert access.present_locations(doc).first() == loc
         with original_file(doc) as path:
@@ -240,7 +243,9 @@ class TestFetchCache:
         assert BackendDummyAdapter.fetch_calls == 2
 
     def test_expired_entries_refetched(
-        self, settings: Settings, tmp_root: Path
+        self,
+        settings: Settings,
+        tmp_root: Path,
     ) -> None:
         doc, _, _ = make_external(b"old")
         with original_file(doc) as path:
@@ -303,7 +308,9 @@ class TestCleanupTmpDir:
         assert new_dir.exists()
 
     def test_symlinks_are_unlinked_not_followed(
-        self, tmp_root: Path, tmp_path: Path
+        self,
+        tmp_root: Path,
+        tmp_path: Path,
     ) -> None:
         tmp_root.mkdir(parents=True)
         precious = tmp_path / "precious"
@@ -328,7 +335,10 @@ class TestTmpDirCheck:
 
     @pytest.mark.parametrize("name", ["MEDIA_ROOT", "CONSUMPTION_DIR", "DATA_DIR"])
     def test_overlap_is_error(
-        self, settings: Settings, tmp_path: Path, name: str
+        self,
+        settings: Settings,
+        tmp_path: Path,
+        name: str,
     ) -> None:
         settings.MEDIA_ROOT = tmp_path / "media"
         settings.CONSUMPTION_DIR = tmp_path / "consume"
