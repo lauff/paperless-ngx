@@ -152,6 +152,11 @@ def queue_sync(drive: SourceDrive) -> str | None:
 def rules_changed(drive: SourceDrive) -> str | None:
     """Called after the path rules or ignored files of ``drive`` changed.
 
-    Queues a sync so the change takes effect. Returns the task ID or ``None``.
+    The next sync becomes a full listing, so newly included files are indexed
+    and files that are now excluded or ignored leave the index (never the
+    source); then a sync is queued. Returns the task ID or ``None``.
     """
+    from sources.sync import request_full_resync
+
+    request_full_resync(drive)
     return queue_sync(drive)
