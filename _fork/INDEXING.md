@@ -84,3 +84,9 @@ as upstream. Instead of the original file it reports, as warnings:
 
 A document without stored original and without any location is reported as
 upstream does ("Original of document does not exist.").
+
+## Export and import
+
+`document_exporter` writes references for indexed documents instead of
+their originals and exports the sources tables without credentials;
+`document_importer` restores them. Details: [EXPORT.md](EXPORT.md).

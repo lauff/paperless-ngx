@@ -124,6 +124,8 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src-ui/angular.json` | 0 | Load the fork's German strings (`src/locale/fork/messages.de_DE.xlf`) next to upstream's for `de-DE`; JSON has no comments |
 | `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.ts` | 2 | Selection check service (import, inject) |
 | `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.html` | 3 | Check the selection when the actions menu opens; disable rotate, merge and merge as versions for indexed documents (begin/end block) |
+| `src/documents/management/commands/document_exporter.py` | 15 | Export the sources tables (without credentials and sync cursors); indexed documents get a reference instead of an original, `--include-external-originals` fetches them (`sources.export`) |
+| `src/documents/management/commands/document_importer.py` | 15 | Accept indexed documents without original; `--store-external-originals`; list accounts that must sign in again |
 
 <!-- prettier-ignore-end -->
 <!-- fork-changes:end -->
