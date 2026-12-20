@@ -68,6 +68,7 @@ from documents.workflows.mutations import apply_removal_to_document
 from documents.workflows.mutations import apply_removal_to_overrides
 from documents.workflows.utils import get_workflows_for_trigger
 from paperless.config import AIConfig
+from sources.protection import ensure_not_in_source  # FORK(sources)
 
 if TYPE_CHECKING:
     import uuid
@@ -361,6 +362,7 @@ def cleanup_document_deletion(sender, instance, **kwargs) -> None:
 
             logger.debug(f"Moving {instance.source_path} to trash at {new_file_path}")
             try:
+                ensure_not_in_source(instance.source_path)  # FORK(sources)
                 shutil.move(
                     instance.source_path,
                     new_file_path,
@@ -383,6 +385,7 @@ def cleanup_document_deletion(sender, instance, **kwargs) -> None:
 
         for filename in files:
             if filename and filename.is_file():
+                ensure_not_in_source(filename, action="delete")  # FORK(sources): #52
                 try:
                     filename.unlink()
                     logger.debug(f"Deleted file {filename}.")

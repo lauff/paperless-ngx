@@ -84,3 +84,19 @@ as upstream. Instead of the original file it reports, as warnings:
 
 A document without stored original and without any location is reported as
 upstream does ("Original of document does not exist.").
+
+## Safety net
+
+Paperless only reads source folders. In case an upstream update adds a new
+write path, `sources.protection.ensure_not_in_source()` guards the upstream
+helpers that create directories, move files (file mover, trash), delete
+files (document cleanup, consumed input files) and remove empty directories:
+a path inside a local source folder raises `ProtectedSourcePathError` (a
+`PermissionError`) and is logged as an error. The system check
+`sources.E002` reports source folders that overlap paperless' own
+directories (data, media, consume, scratch, trash, temp).
+`src/sources/tests/test_safety_net.py` runs all document operations of the
+API against a local source and fails if any file there changes.
+
+Recommended in addition: mount local source folders read-only into the
+container (`:ro`). OneDrive/SharePoint sources have no write operations.
