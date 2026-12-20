@@ -87,17 +87,17 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 
 <!-- fork-changes:start -->
 
-| File                                      | Markers | Why                                                                                                           |
-| ----------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------- |
-| `src/paperless/settings/__init__.py`      | 4       | Import fork settings; `sources` and `sources_local` in `INSTALLED_APPS`; sync entry in `CELERY_BEAT_SCHEDULE` |
-| `src/paperless/urls.py`                   | 1       | Mount `/api/sources/`                                                                                         |
-| `pyproject.toml`                          | 3       | Fork test folders in `testpaths`                                                                              |
-| `.github/workflows/ci-release.yml`        | 1       | Skip releases in the fork                                                                                     |
-| `.github/workflows/ci-docs.yml`           | 1       | Skip GitHub Pages setup (not configured in the fork)                                                          |
-| `README.md`                               | 1       | Fork preface at the top                                                                                       |
-| `.github/workflows/issue-bot.yml`         | 1       | Skip upstream issue bot                                                                                       |
-| `.github/workflows/pr-bot.yml`            | 2       | Skip anti-slop auto-close and PR bot                                                                          |
-| `.github/workflows/project-actions.yml`   | 1       | Skip release-drafter labeling                                                                                 |
-| `.github/workflows/translate-strings.yml` | 1       | Skip translation string commits                                                                               |
+| File                                      | Markers | Why                                                                                                                                                         |
+| ----------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/paperless/settings/__init__.py`      | 5       | Import fork settings; `sources` and `sources_local` in `INSTALLED_APPS`; sync entry in `CELERY_BEAT_SCHEDULE`; OpenAPI enum names in `SPECTACULAR_SETTINGS` |
+| `src/paperless/urls.py`                   | 1       | Mount `/api/sources/`                                                                                                                                       |
+| `pyproject.toml`                          | 3       | Fork test folders in `testpaths`                                                                                                                            |
+| `.github/workflows/ci-release.yml`        | 1       | Skip releases in the fork                                                                                                                                   |
+| `.github/workflows/ci-docs.yml`           | 1       | Skip GitHub Pages setup (not configured in the fork)                                                                                                        |
+| `README.md`                               | 1       | Fork preface at the top                                                                                                                                     |
+| `.github/workflows/issue-bot.yml`         | 1       | Skip upstream issue bot                                                                                                                                     |
+| `.github/workflows/pr-bot.yml`            | 2       | Skip anti-slop auto-close and PR bot                                                                                                                        |
+| `.github/workflows/project-actions.yml`   | 1       | Skip release-drafter labeling                                                                                                                               |
+| `.github/workflows/translate-strings.yml` | 1       | Skip translation string commits                                                                                                                             |
 
 <!-- fork-changes:end -->

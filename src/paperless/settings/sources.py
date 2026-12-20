@@ -20,6 +20,7 @@ __all__ = [
     "SOURCES_CACHE_MAX_MB",
     "SOURCES_CACHE_TTL_SECONDS",
     "SOURCES_ENABLED",
+    "SOURCES_ENUM_NAME_OVERRIDES",
     "SOURCES_SECRET_KEY",
     "SOURCES_SYNC_CRON",
     "SOURCES_TMP_DIR",
@@ -67,3 +68,26 @@ def parse_sources_beat_schedule(value: str) -> dict:
 
 
 SOURCES_BEAT_SCHEDULE: dict = parse_sources_beat_schedule(SOURCES_SYNC_CRON)
+
+
+def _zone_ocr_skip_reasons() -> list[str]:
+    """Choices of upstream's ``RunZoneOcrResponse.reason`` (imported lazily)."""
+    from documents.zone_ocr import ZoneOcrSkipReason
+
+    return [reason.value for reason in ZoneOcrSkipReason]
+
+
+# OpenAPI enum names of the /api/sources/ endpoints. Without them drf-spectacular
+# resolves name collisions (e.g. "reason", "kind") by renaming enums, which would
+# change component names of upstream endpoints. Merged into
+# SPECTACULAR_SETTINGS["ENUM_NAME_OVERRIDES"].
+SOURCES_ENUM_NAME_OVERRIDES: dict[str, str] = {
+    "SourceAccountKindEnum": "sources.models.SourceAccount.Kind",
+    "SourceAccountStatusEnum": "sources.models.SourceAccount.Status",
+    "SourceDriveKindEnum": "sources.models.SourceDrive.Kind",
+    "DocumentLocationStatusEnum": "sources.models.DocumentLocation.Status",
+    "PathRuleKindEnum": "sources.models.PathRule.Kind",
+    "IgnoredItemReasonEnum": "sources.models.IgnoredItem.Reason",
+    # Upstream enum that shares the field name "reason"; pinned to its upstream name.
+    "ReasonEnum": "paperless.settings.sources._zone_ocr_skip_reasons",
+}

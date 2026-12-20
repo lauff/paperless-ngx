@@ -237,6 +237,7 @@ SPECTACULAR_SETTINGS = {
     },
     "SCHEMA_PATH_PREFIX_INSERT": FORCE_SCRIPT_NAME or "",
 }
+SPECTACULAR_SETTINGS["ENUM_NAME_OVERRIDES"].update(SOURCES_ENUM_NAME_OVERRIDES)  # noqa: F405  # FORK(sources): stable enum names
 
 WSGI_APPLICATION = "paperless.wsgi.application"
 ASGI_APPLICATION = "paperless.asgi.application"

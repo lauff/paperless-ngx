@@ -1,25 +1,725 @@
+"""Views of the ``/api/sources/`` endpoints (#53).
+
+All endpoints are additive; no upstream endpoint changes. Managing accounts,
+drives, rules and ignored files requires an admin (``is_staff`` or
+superuser). The status endpoint and the locations of a document are readable
+by authenticated users (the latter only with view permission on the
+document).
+
+Nothing here moves, renames or deletes files in a source: deleting a drive
+or an account only removes paperless' own records.
+"""
+
 from __future__ import annotations
 
+import logging
+import secrets
+import time
 from typing import TYPE_CHECKING
+from typing import Any
+from urllib.parse import urlencode
 
+from django.conf import settings
+from django.db import transaction
+from django.http import HttpResponseRedirect
+from django.shortcuts import get_object_or_404
+from django.urls import reverse
+from django.utils.translation import gettext as _
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter
 from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import extend_schema_view
+from rest_framework import mixins
+from rest_framework import status
+from rest_framework import viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import APIException
+from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import ValidationError
+from rest_framework.pagination import PageNumberPagination
+from rest_framework.permissions import BasePermission
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from documents.models import Document
+from documents.permissions import has_perms_owner_aware
 from sources import conf
+from sources import services
+from sources.exceptions import AuthExpired
+from sources.exceptions import ConnectNotSupported
+from sources.exceptions import PreviewNotSupported
+from sources.exceptions import SourceError
+from sources.exceptions import UnknownAdapter
+from sources.locations import preferred_location
+from sources.models import DocumentLocation
+from sources.models import IgnoredItem
+from sources.models import PathRule
+from sources.models import SourceAccount
+from sources.models import SourceDrive
+from sources.preview import PREVIEW_MAX_FILES
+from sources.preview import RuleErrors
+from sources.preview import preview
+from sources.preview import test_path
+from sources.registry import registry
+from sources.serialisers import AdapterTypeSerializer
+from sources.serialisers import AdminConsentSerializer
+from sources.serialisers import AuthorizeUrlSerializer
+from sources.serialisers import AvailableDriveSerializer
+from sources.serialisers import ConnectSerializer
+from sources.serialisers import DocumentSourcesSerializer
+from sources.serialisers import FolderEntrySerializer
+from sources.serialisers import IgnoredItemSerializer
+from sources.serialisers import PathRuleSerializer
+from sources.serialisers import PreviewRequestSerializer
+from sources.serialisers import PreviewSerializer
+from sources.serialisers import RulesReplaceSerializer
+from sources.serialisers import RuleTestRequestSerializer
+from sources.serialisers import RuleTestResultSerializer
+from sources.serialisers import SourceAccountSerializer
+from sources.serialisers import SourceDriveSerializer
 from sources.serialisers import SourcesStatusSerializer
+from sources.serialisers import UnsavedPreviewRequestSerializer
+from sources.serialisers import validate_rule_specs
 
 if TYPE_CHECKING:
     from rest_framework.request import Request
 
+logger = logging.getLogger("paperless.sources.api")
+
+#: Session key holding pending sign-ins, by OAuth ``state``.
+OAUTH_SESSION_KEY = "sources_oauth"
+#: Seconds a started sign-in stays valid.
+OAUTH_STATE_TTL = 15 * 60
+
+
+class IsSourcesAdmin(BasePermission):
+    """Staff or superuser: may manage accounts, drives and rules."""
+
+    def has_permission(self, request, view) -> bool:
+        user = request.user
+        return bool(
+            user
+            and user.is_authenticated
+            and user.is_active
+            and (user.is_staff or user.is_superuser),
+        )
+
+
+class ServiceUnavailable(APIException):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_code = "source_unavailable"
+
+
+class Conflict(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_code = "conflict"
+
+
+def source_error_response(exc: SourceError) -> APIException:
+    """Map an adapter error to an API error with a stable ``code``."""
+    if isinstance(exc, AuthExpired):
+        return Conflict(
+            detail={
+                "detail": _("The account must be signed in again."),
+                "code": "reauth_required",
+            },
+        )
+    if isinstance(exc, PreviewNotSupported):
+        return ValidationError(
+            {
+                "detail": _("This source type cannot show a preview."),
+                "code": "preview_not_supported",
+            },
+        )
+    if isinstance(exc, ConnectNotSupported):
+        return ValidationError(
+            {
+                "detail": _("This source type has no sign-in."),
+                "code": "connect_not_supported",
+            },
+        )
+    if isinstance(exc, UnknownAdapter):
+        return ValidationError(
+            {
+                "detail": _("No adapter is installed for this source type."),
+                "code": "unknown_adapter",
+            },
+        )
+    return ServiceUnavailable(
+        detail={
+            "detail": str(exc) or _("The source is not available."),
+            "code": "source_unavailable",
+        },
+    )
+
+
+def _mark_reauth(account: SourceAccount, exc: AuthExpired) -> None:
+    SourceAccount.objects.filter(pk=account.pk).update(
+        status=SourceAccount.Status.REAUTH_REQUIRED,
+        status_message=str(exc),
+    )
+
+
+def _rule_errors_response(exc: RuleErrors, count: int) -> ValidationError:
+    return ValidationError(
+        {
+            "rules": [
+                {"expression": [exc.errors[i]]} if i in exc.errors else {}
+                for i in range(count)
+            ],
+        },
+    )
+
+
+def _run_preview(drive: SourceDrive, data: dict[str, Any]) -> Response:
+    specs = data.get("rules")
+    limit = min(data.get("limit") or PREVIEW_MAX_FILES, PREVIEW_MAX_FILES)
+    try:
+        result = preview(drive, specs, limit=limit)
+    except RuleErrors as exc:
+        raise _rule_errors_response(exc, len(specs or [])) from exc
+    except AuthExpired as exc:
+        if drive.account.pk:
+            _mark_reauth(drive.account, exc)
+        raise source_error_response(exc) from exc
+    except SourceError as exc:
+        raise source_error_response(exc) from exc
+    return Response(PreviewSerializer(result).data)
+
+
+# --------------------------------------------------------------------------
+# Status and adapters
+# --------------------------------------------------------------------------
+
 
 class SourcesStatusView(APIView):
-    """Report whether the index-only sources feature is enabled."""
+    """Whether sources are enabled, and the sync status of every drive."""
 
     permission_classes = (IsAuthenticated,)
     serializer_class = SourcesStatusSerializer
 
     @extend_schema(responses=SourcesStatusSerializer)
     def get(self, request: Request) -> Response:
-        return Response(SourcesStatusSerializer({"enabled": conf.enabled()}).data)
+        drives = SourceDrive.objects.select_related("account", "sync_state")
+        return Response(
+            SourcesStatusSerializer(
+                {"enabled": conf.enabled(), "drives": drives},
+            ).data,
+        )
+
+
+class AdapterTypesView(APIView):
+    """Installed source types and what they can do."""
+
+    permission_classes = (IsSourcesAdmin,)
+
+    @extend_schema(responses=AdapterTypeSerializer(many=True))
+    def get(self, request: Request) -> Response:
+        data = [
+            {
+                "type_key": key,
+                "display_name": str(registry.get(key).display_name),
+                "capabilities": registry.get(key).capabilities,
+            }
+            for key in registry.keys()  # noqa: SIM118 - registry is no dict
+        ]
+        return Response(AdapterTypeSerializer(data, many=True).data)
+
+
+# --------------------------------------------------------------------------
+# Accounts and sign-in
+# --------------------------------------------------------------------------
+
+
+def oauth_redirect_uri(request: Request) -> str:
+    """Absolute callback URL; uses ``PAPERLESS_URL`` behind proxies."""
+    path = reverse("sources:oauth-callback")
+    base = getattr(settings, "PAPERLESS_URL", None)
+    if base:
+        return base.rstrip("/") + path
+    return request.build_absolute_uri(path)
+
+
+def _pending(request: Request) -> dict[str, dict[str, Any]]:
+    pending = request.session.get(OAUTH_SESSION_KEY) or {}
+    now = time.time()
+    return {
+        state: entry
+        for state, entry in pending.items()
+        if now - entry.get("created", 0) < OAUTH_STATE_TTL
+    }
+
+
+def _remember(request: Request, state: str, entry: dict[str, Any]) -> None:
+    pending = _pending(request)
+    pending[state] = {**entry, "created": time.time(), "user": request.user.pk}
+    request.session[OAUTH_SESSION_KEY] = pending
+    request.session.modified = True
+
+
+def _pop(request: Request, state: str) -> dict[str, Any] | None:
+    pending = _pending(request)
+    entry = pending.pop(state, None)
+    request.session[OAUTH_SESSION_KEY] = pending
+    request.session.modified = True
+    return entry
+
+
+def _frontend_redirect(**params: Any) -> HttpResponseRedirect:
+    base = getattr(settings, "BASE_URL", "/") or "/"
+    query = urlencode({k: v for k, v in params.items() if v is not None})
+    return HttpResponseRedirect(f"{base}sources{'?' + query if query else ''}")
+
+
+class SourceAccountViewSet(viewsets.ModelViewSet):
+    """Connected accounts. Accounts of sign-in types (e.g. Microsoft) are
+    created through ``connect/``, others (e.g. local folders) directly."""
+
+    queryset = SourceAccount.objects.all().order_by("name", "pk")
+    serializer_class = SourceAccountSerializer
+    permission_classes = (IsSourcesAdmin,)
+    pagination_class = None
+
+    def _adapter_cls(self, account: SourceAccount):
+        try:
+            return registry.get(account.adapter_type)
+        except UnknownAdapter as exc:
+            raise source_error_response(exc) from exc
+
+    @extend_schema(request=ConnectSerializer, responses=AuthorizeUrlSerializer)
+    @action(detail=False, methods=["post"])
+    def connect(self, request: Request) -> Response:
+        """Start a browser sign-in; the client navigates to ``authorize_url``."""
+        serializer = ConnectSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        cls = registry.get(data["adapter_type"])
+        account = data.get("account")
+        kind = data.get("kind") or (account.kind if account else None)
+        state = secrets.token_urlsafe(32)
+        try:
+            start = cls.start_auth(
+                redirect_uri=oauth_redirect_uri(request),
+                state=state,
+                kind=kind,
+            )
+        except SourceError as exc:
+            raise source_error_response(exc) from exc
+        _remember(
+            request,
+            state,
+            {
+                "purpose": "auth",
+                "adapter_type": data["adapter_type"],
+                "account": account.pk if account else None,
+                "session_data": start.session_data,
+            },
+        )
+        return Response({"authorize_url": start.authorize_url})
+
+    @extend_schema(request=AdminConsentSerializer, responses=AuthorizeUrlSerializer)
+    @action(detail=False, methods=["post"], url_path="admin-consent")
+    def admin_consent(self, request: Request) -> Response:
+        """URL where a tenant admin grants consent for the app."""
+        serializer = AdminConsentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        cls = registry.get(data["adapter_type"])
+        state = secrets.token_urlsafe(32)
+        try:
+            url = cls.admin_consent_url(
+                redirect_uri=oauth_redirect_uri(request),
+                state=state,
+                tenant=data["tenant"],
+            )
+        except SourceError as exc:
+            raise source_error_response(exc) from exc
+        _remember(
+            request,
+            state,
+            {"purpose": "admin_consent", "adapter_type": data["adapter_type"]},
+        )
+        return Response({"authorize_url": url})
+
+    @extend_schema(
+        parameters=[OpenApiParameter("search", OpenApiTypes.STR, required=False)],
+        responses=AvailableDriveSerializer(many=True),
+    )
+    @action(detail=True, methods=["get"], url_path="available-drives")
+    def available_drives(self, request: Request, pk: str | None = None) -> Response:
+        """Drives and libraries of the account that can be added."""
+        account = self.get_object()
+        cls = self._adapter_cls(account)
+        try:
+            drives = cls.list_available_drives(
+                account,
+                search=request.query_params.get("search") or None,
+            )
+        except AuthExpired as exc:
+            _mark_reauth(account, exc)
+            raise source_error_response(exc) from exc
+        except SourceError as exc:
+            raise source_error_response(exc) from exc
+        return Response(AvailableDriveSerializer(drives, many=True).data)
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter("drive", OpenApiTypes.STR, required=True),
+            OpenApiParameter("path", OpenApiTypes.STR, required=False),
+        ],
+        responses=FolderEntrySerializer(many=True),
+    )
+    @action(detail=True, methods=["get"])
+    def folders(self, request: Request, pk: str | None = None) -> Response:
+        """Sub folders of ``path`` in drive ``drive`` (external ID)."""
+        account = self.get_object()
+        drive_id = request.query_params.get("drive")
+        if not drive_id:
+            raise ValidationError({"drive": _("This parameter is required.")})
+        cls = self._adapter_cls(account)
+        try:
+            folders = cls.list_folders(
+                account,
+                drive_id,
+                request.query_params.get("path") or "/",
+            )
+        except AuthExpired as exc:
+            _mark_reauth(account, exc)
+            raise source_error_response(exc) from exc
+        except SourceError as exc:
+            raise source_error_response(exc) from exc
+        except ValueError as exc:
+            raise ValidationError({"path": [str(exc)]}) from exc
+        return Response(FolderEntrySerializer(folders, many=True).data)
+
+
+class OAuthCallbackView(APIView):
+    """Redirect target of the sign-in. Finishes it and returns to the UI.
+
+    Only the user who started the sign-in (same session, same user) can
+    finish it; the ``state`` is single-use and expires.
+    """
+
+    permission_classes = (IsSourcesAdmin,)
+
+    @extend_schema(exclude=True)
+    def get(self, request: Request) -> HttpResponseRedirect:
+        params = {k: v for k, v in request.query_params.items()}
+        state = params.get("state", "")
+        entry = _pop(request, state) if state else None
+        if entry is None or entry.get("user") != request.user.pk:
+            return _frontend_redirect(
+                connect_error=_("The sign-in expired or was started elsewhere."),
+            )
+        if entry["purpose"] == "admin_consent":
+            if params.get("error"):
+                return _frontend_redirect(
+                    connect_error=params.get("error_description") or params["error"],
+                )
+            return _frontend_redirect(admin_consent="ok")
+        if params.get("error"):
+            return _frontend_redirect(
+                connect_error=params.get("error_description") or params["error"],
+            )
+        try:
+            cls = registry.get(entry["adapter_type"])
+            info = cls.finish_auth(
+                redirect_uri=oauth_redirect_uri(request),
+                params=params,
+                session_data=entry.get("session_data") or {},
+            )
+        except (SourceError, ValueError) as exc:
+            logger.warning("Sign-in for %s failed: %s", entry["adapter_type"], exc)
+            return _frontend_redirect(connect_error=str(exc) or type(exc).__name__)
+        account = self._save_account(request, entry, info)
+        return _frontend_redirect(connected=account.pk)
+
+    @staticmethod
+    def _save_account(request: Request, entry: dict[str, Any], info) -> SourceAccount:
+        with transaction.atomic():
+            account = None
+            if entry.get("account"):
+                account = SourceAccount.objects.filter(
+                    pk=entry["account"],
+                    adapter_type=entry["adapter_type"],
+                ).first()
+            if account is None:
+                account = SourceAccount.objects.filter(
+                    adapter_type=entry["adapter_type"],
+                    tenant_id=info.tenant_id,
+                    username=info.username,
+                ).first()
+            if account is None:
+                account = SourceAccount(
+                    adapter_type=entry["adapter_type"],
+                    owner=request.user,
+                    name=info.name,
+                )
+            elif not account.name:
+                account.name = info.name
+            account.kind = info.kind or account.kind
+            account.tenant_id = info.tenant_id
+            account.username = info.username
+            account.credentials = info.credentials
+            account.status = SourceAccount.Status.OK
+            account.status_message = ""
+            account.save()
+        return account
+
+
+# --------------------------------------------------------------------------
+# Drives and rules
+# --------------------------------------------------------------------------
+
+
+@extend_schema_view(
+    list=extend_schema(
+        parameters=[OpenApiParameter("account", OpenApiTypes.INT, required=False)],
+    ),
+)
+class SourceDriveViewSet(viewsets.ModelViewSet):
+    """Indexed drives (sources). Deleting one removes only paperless'
+    records; the files in the source stay untouched."""
+
+    serializer_class = SourceDriveSerializer
+    permission_classes = (IsSourcesAdmin,)
+    pagination_class = None
+
+    def get_queryset(self):
+        qs = SourceDrive.objects.select_related("account", "sync_state")
+        account = self.request.query_params.get("account")
+        if account:
+            qs = qs.filter(account_id=account)
+        return qs
+
+    @extend_schema(request=None, responses={202: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["post"])
+    def sync(self, request: Request, pk: str | None = None) -> Response:
+        """Queue a sync now."""
+        drive = self.get_object()
+        if not conf.enabled():
+            raise Conflict(
+                detail={
+                    "detail": _("Syncing sources is switched off."),
+                    "code": "disabled",
+                },
+            )
+        if not drive.active:
+            raise Conflict(
+                detail={"detail": _("The source is inactive."), "code": "inactive"},
+            )
+        task_id = services.queue_sync(drive)
+        return Response({"task_id": task_id}, status=status.HTTP_202_ACCEPTED)
+
+    @extend_schema(
+        methods=["get"],
+        responses=PathRuleSerializer(many=True),
+    )
+    @extend_schema(
+        methods=["put"],
+        request=RulesReplaceSerializer,
+        responses=PathRuleSerializer(many=True),
+    )
+    @action(detail=True, methods=["get", "put"])
+    def rules(self, request: Request, pk: str | None = None) -> Response:
+        """The drive's rules; ``PUT`` replaces all of them and queues a sync."""
+        drive = self.get_object()
+        if request.method == "PUT":
+            serializer = RulesReplaceSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            specs = serializer.validated_data["rules"]
+            validate_rule_specs(drive, specs)
+            with transaction.atomic():
+                services.replace_rules(drive, specs)
+                services.rules_changed(drive)
+        rules = drive.path_rules.all()
+        return Response(PathRuleSerializer(rules, many=True).data)
+
+    @extend_schema(request=PreviewRequestSerializer, responses=PreviewSerializer)
+    @action(detail=True, methods=["post"], url_path="rules/preview")
+    def rules_preview(self, request: Request, pk: str | None = None) -> Response:
+        """Dry run: which files the given (or stored) rules include."""
+        drive = self.get_object()
+        serializer = PreviewRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return _run_preview(drive, serializer.validated_data)
+
+    @extend_schema(request=UnsavedPreviewRequestSerializer, responses=PreviewSerializer)
+    @action(detail=False, methods=["post"])
+    def preview(self, request: Request) -> Response:
+        """Dry run for a drive that is not saved yet (add-source dialog).
+
+        Omit ``rules`` to preview the default rules.
+        """
+        serializer = UnsavedPreviewRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        if data.get("rules") is None:
+            data["rules"] = list(services.DEFAULT_PATH_RULES)
+        return _run_preview(serializer.build(), data)
+
+    @extend_schema(responses=OpenApiTypes.OBJECT)
+    @action(detail=False, methods=["get"], url_path="default-rules")
+    def default_rules(self, request: Request) -> Response:
+        """Rules a new source starts with."""
+        return Response(
+            [
+                {
+                    "kind": str(rule["kind"]),
+                    "expression": rule["expression"],
+                    "comment": rule.get("comment", ""),
+                }
+                for rule in services.DEFAULT_PATH_RULES
+            ],
+        )
+
+
+@extend_schema_view(
+    list=extend_schema(
+        parameters=[OpenApiParameter("drive", OpenApiTypes.INT, required=False)],
+    ),
+)
+class PathRuleViewSet(viewsets.ModelViewSet):
+    """Single path rules. Every change queues a sync of the drive."""
+
+    serializer_class = PathRuleSerializer
+    permission_classes = (IsSourcesAdmin,)
+    pagination_class = None
+
+    def get_queryset(self):
+        qs = PathRule.objects.select_related("drive", "drive__account")
+        drive = self.request.query_params.get("drive")
+        if drive:
+            qs = qs.filter(drive_id=drive)
+        return qs.order_by("drive_id", "position", "pk")
+
+    def perform_create(self, serializer) -> None:
+        with transaction.atomic():
+            rule = serializer.save()
+            services.rules_changed(rule.drive)
+
+    def perform_update(self, serializer) -> None:
+        with transaction.atomic():
+            rule = serializer.save()
+            services.rules_changed(rule.drive)
+
+    def perform_destroy(self, instance: PathRule) -> None:
+        drive = instance.drive
+        with transaction.atomic():
+            instance.delete()
+            services.rules_changed(drive)
+
+    @extend_schema(
+        request=RuleTestRequestSerializer,
+        responses=RuleTestResultSerializer,
+    )
+    @action(detail=False, methods=["post"])
+    def test(self, request: Request) -> Response:
+        """Would this path be indexed, and which rule decided?"""
+        serializer = RuleTestRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        specs = serializer.validated_data.get("rules")
+        drive = serializer.build_drive()
+        try:
+            result = test_path(drive, serializer.validated_data["path"], specs)
+        except RuleErrors as exc:
+            raise _rule_errors_response(exc, len(specs or [])) from exc
+        except ValueError as exc:
+            raise ValidationError({"path": [str(exc)]}) from exc
+        return Response(RuleTestResultSerializer(result).data)
+
+
+class IgnoredPagination(PageNumberPagination):
+    page_size = 50
+    page_size_query_param = "page_size"
+    max_page_size = 1000
+
+
+@extend_schema_view(
+    list=extend_schema(
+        parameters=[
+            OpenApiParameter("drive", OpenApiTypes.INT, required=False),
+            OpenApiParameter("reason", OpenApiTypes.STR, required=False),
+        ],
+    ),
+)
+class IgnoredItemViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.CreateModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
+    """Files that are not indexed although the rules include them.
+
+    ``DELETE`` re-includes the file (and queues a sync).
+    """
+
+    serializer_class = IgnoredItemSerializer
+    permission_classes = (IsSourcesAdmin,)
+    pagination_class = IgnoredPagination
+
+    def get_queryset(self):
+        qs = IgnoredItem.objects.select_related("drive")
+        drive = self.request.query_params.get("drive")
+        if drive:
+            qs = qs.filter(drive_id=drive)
+        reason = self.request.query_params.get("reason")
+        if reason:
+            qs = qs.filter(reason=reason)
+        return qs.order_by("drive_id", "path", "pk")
+
+    def perform_create(self, serializer) -> None:
+        with transaction.atomic():
+            item = serializer.save()
+            services.rules_changed(item.drive)
+
+    def perform_destroy(self, instance: IgnoredItem) -> None:
+        drive = instance.drive
+        with transaction.atomic():
+            instance.delete()
+            services.rules_changed(drive)
+
+
+# --------------------------------------------------------------------------
+# Document locations
+# --------------------------------------------------------------------------
+
+
+class DocumentSourcesView(APIView):
+    """Where the original of a document lives (all its locations)."""
+
+    permission_classes = (IsAuthenticated,)
+
+    @extend_schema(responses=DocumentSourcesSerializer)
+    def get(self, request: Request, document_id: int) -> Response:
+        document = get_object_or_404(
+            Document.objects.select_related("owner"),
+            pk=document_id,
+        )
+        user = request.user
+        if not user.has_perm("documents.view_document") or not (
+            user.is_superuser or has_perms_owner_aware(user, "view_document", document)
+        ):
+            # Same answer as for a missing document: don't leak existence
+            if user.has_perm("documents.view_document"):
+                raise NotFound
+            raise PermissionDenied
+        locations = list(
+            DocumentLocation.objects.filter(document=document)
+            .select_related("drive", "drive__account")
+            .order_by("drive__priority", "drive_id", "pk"),
+        )
+        preferred = preferred_location(document)
+        data = DocumentSourcesSerializer(
+            {
+                "document": document.pk,
+                "external": bool(locations),
+                "duplicate": len(locations) > 1,
+                "locations": locations,
+            },
+            context={"preferred_id": preferred.pk if preferred else None},
+        ).data
+        return Response(data)
