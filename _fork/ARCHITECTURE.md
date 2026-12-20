@@ -14,12 +14,12 @@ In general: for OCR the server has to read the file. Full text, thumbnails and, 
 
 ## Compared options
 
-| Option | Assessment |
-|---|---|
-| Mount/Syncthing from the local machine | Not applicable, the source is OneDrive. |
+| Option                                                    | Assessment                                                                                               |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Mount/Syncthing from the local machine                    | Not applicable, the source is OneDrive.                                                                  |
 | One-way sync OneDrive â†’ vServer (e.g. abraunegg/onedrive) | Simplest solution, fork stays small. **Rejected** because no local copy is wanted. Remains the fallback. |
-| `rclone mount` with VFS cache | Rejected: changes only via polling, and the cache effectively is a copy. |
-| **Graph API directly in the fork** | **Chosen.** No copy, changes via delta query, stable item IDs. Costs more code in the fork. |
+| `rclone mount` with VFS cache                             | Rejected: changes only via polling, and the cache effectively is a copy.                                 |
+| **Graph API directly in the fork**                        | **Chosen.** No copy, changes via delta query, stable item IDs. Costs more code in the fork.              |
 
 ## Target design
 
@@ -73,7 +73,7 @@ OneDrive is the first but not the only conceivable source (agreed by the owner, 
 
 **Core (once in the fork):** integration with the consumer, original proxy for the REST API, outbox and upload approval, blocking of editing features, management of accounts and sync state.
 
-**"Source" interface (per adapter):**
+**"Source" interface (per adapter):** implemented as `SourceAdapter` in `src/sources/adapters.py`; guide and contract tests: [ADAPTER.md](ADAPTER.md).
 
 - `changes(cursor)`: changes since the last state (created, modified, moved, deleted), each with a stable ID, plus the new cursor.
 - `fetch(item)`: provide the file temporarily (for OCR and download).
@@ -84,13 +84,13 @@ OneDrive is the first but not the only conceivable source (agreed by the owner, 
 
 **Possible adapters:**
 
-| Source | Changes | Stable IDs |
-|---|---|---|
-| OneDrive/SharePoint (Graph) | Delta + webhook | yes |
-| Google Drive | Changes API + push | yes |
-| Dropbox | Cursor + longpoll | yes |
-| Local folder, SMB, NFS | inotify / polling | no (checksum) |
-| WebDAV/Nextcloud, S3 | Polling via ETag | no (checksum) |
+| Source                      | Changes            | Stable IDs    |
+| --------------------------- | ------------------ | ------------- |
+| OneDrive/SharePoint (Graph) | Delta + webhook    | yes           |
+| Google Drive                | Changes API + push | yes           |
+| Dropbox                     | Cursor + longpoll  | yes           |
+| Local folder, SMB, NFS      | inotify / polling  | no (checksum) |
+| WebDAV/Nextcloud, S3        | Polling via ETag   | no (checksum) |
 
 **First step:** the interface plus two adapters, OneDrive/SharePoint and local folder. The local adapter is used for testing and shows that the interface is not tailored to Graph.
 
@@ -107,11 +107,11 @@ When a file source is added (a OneDrive, a SharePoint library, a local folder â€
 
 **Relative and absolute expressions:**
 
-| Form | Example | Meaning |
-|---|---|---|
-| Absolute (leading `/`) | `/Documents/Finance/**` | Anchored at the **root of the source** (the drive, library or selected root folder). |
-| Absolute, native path | `/mnt/onedrive-export/Documents/**` (local), `https://contoso.sharepoint.com/sites/HR/Shared Documents/Policies/**` (SharePoint URL) | Accepted when it lies inside the source; normalized to the source-root form on save. Paths outside the source are rejected. |
-| Relative (no leading `/`) | `Scans/**`, `*.pdf`, `Camera Roll/` | Matches at **any depth** below the source root. |
+| Form                      | Example                                                                                                                              | Meaning                                                                                                                     |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| Absolute (leading `/`)    | `/Documents/Finance/**`                                                                                                              | Anchored at the **root of the source** (the drive, library or selected root folder).                                        |
+| Absolute, native path     | `/mnt/onedrive-export/Documents/**` (local), `https://contoso.sharepoint.com/sites/HR/Shared Documents/Policies/**` (SharePoint URL) | Accepted when it lies inside the source; normalized to the source-root form on save. Paths outside the source are rejected. |
+| Relative (no leading `/`) | `Scans/**`, `*.pdf`, `Camera Roll/`                                                                                                  | Matches at **any depth** below the source root.                                                                             |
 
 **Evaluation:**
 
@@ -139,13 +139,13 @@ Decision (owner, 2026-12-20): files with identical content are recognized as dup
 
 **Events per location:**
 
-| Event | Effect |
-|---|---|
-| Created, hash already known | Add location to the existing document. |
-| Created, new hash | New document (normal consume). |
-| Moved/renamed | Update the location's path. |
-| Content of one location modified | The location leaves the group: if its new hash matches another document it joins that one, otherwise a new document is created that starts with a copy of the old document's metadata. The remaining locations stay untouched. |
-| Deleted / newly excluded by path rules | Remove the location. The document goes to the trash only when its last location is gone. |
+| Event                                  | Effect                                                                                                                                                                                                                         |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Created, hash already known            | Add location to the existing document.                                                                                                                                                                                         |
+| Created, new hash                      | New document (normal consume).                                                                                                                                                                                                 |
+| Moved/renamed                          | Update the location's path.                                                                                                                                                                                                    |
+| Content of one location modified       | The location leaves the group: if its new hash matches another document it joins that one, otherwise a new document is created that starts with a copy of the old document's metadata. The remaining locations stay untouched. |
+| Deleted / newly excluded by path rules | Remove the location. The document goes to the trash only when its last location is gone.                                                                                                                                       |
 
 **REST API:** unchanged. The document list shows each content once; `/download/` streams from the preferred present location (configurable source priority, falls back to the next location if one is unreachable). The list of locations is available via the additional `/api/sources/documents/{id}/` endpoint and in the document detail view.
 
