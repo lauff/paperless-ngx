@@ -1,13 +1,13 @@
-# Hinweise für Claude
+# Notes for Claude
 
-Dies ist ein Fork von paperless-ngx mit eigenen Zielen. **Vor jeder Änderung [FORK.md](FORK.md) lesen.**
+This is a fork of paperless-ngx with its own goals. **Read [FORK.md](FORK.md) before every change.**
 
-Kurzfassung:
+Summary:
 
-- Ziel: Dokumente in der bestehenden Ordnerstruktur indizieren statt importieren.
-- paperless darf Originaldateien nie verschieben, umbenennen oder löschen. Archiv, Thumbnails und Index liegen getrennt.
-- REST-API kompatibel halten (mobile Apps, paperless-ai, paperless-gpt).
-- Änderungen am Upstream-Code minimal halten; neue Logik möglichst kapseln.
-- Kommunikation und Fork-Dokumentation auf Deutsch.
+- Goal: index documents in the existing folder structure instead of importing them.
+- paperless must never move, rename or delete original files. Archive, thumbnails and index are stored separately.
+- Keep the REST API compatible (mobile apps, paperless-ai, paperless-gpt).
+- Keep changes to upstream code minimal; encapsulate new logic where possible.
+- Language: all development artifacts (code, comments, docs, issues, commits, PRs) are in **English**. Only the UI is German (English i18n source strings plus a German translation). Chat with the owner is in German.
 
-Die allgemeinen Regeln in [AGENTS.md](../AGENTS.md) gelten weiter. PRs gehen nur an diesen Fork (`lauff/paperless-ngx`), nie an das Upstream-Projekt.
+The general rules in [AGENTS.md](../AGENTS.md) still apply. PRs go only to this fork (`lauff/paperless-ngx`), never to the upstream project.

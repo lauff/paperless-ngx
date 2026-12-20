@@ -1,44 +1,44 @@
-# Fork: Index-only paperless-ngx
+# Fork: index-only paperless-ngx
 
-Dieser Fork (`lauff/paperless-ngx`) passt paperless-ngx so an, dass Dokumente **in einer bestehenden, manuell gepflegten Ordnerstruktur indiziert** werden, statt sie zu importieren und in paperless-eigene Ablagen zu verschieben.
+This fork (`lauff/paperless-ngx`) adapts paperless-ngx so that documents are **indexed in an existing, manually maintained folder structure** instead of being imported and moved into paperless' own storage.
 
-## Ziel
+## Goal
 
-paperless-ngx mit allen Kernfunktionen (OCR, Volltextsuche, Tags, Korrespondenten, Dokumenttypen, Web-UI) und seinem Ökosystem (mobile Apps, KI-Tools) nutzen, während die Originaldateien dort bleiben, wo der Besitzer sie selbst ablegt.
+Use paperless-ngx with all its core features (OCR, full-text search, tags, correspondents, document types, web UI) and its ecosystem (mobile apps, AI tools), while the original files stay wherever their owner puts them.
 
-## Anforderungen
+## Requirements
 
-1. **Dateien bleiben unangetastet.** Originale bleiben unverändert auf Festplatte bzw. Netzwerk-Share und werden weiter manuell verwaltet. paperless verschiebt, benennt oder löscht **nichts** in der Nutzerstruktur.
-2. **Abgeleitete Daten liegen getrennt.** OCR-Archiv-PDFs, Vorschaubilder (Thumbnails) und der Suchindex liegen außerhalb der Nutzerstruktur.
-3. **REST-API bleibt kompatibel**, damit mobile Clients und KI-Tools (z. B. paperless-ai, paperless-gpt) weiter funktionieren.
-4. **Upstream-Änderungen minimal halten**, damit Updates von paperless-ngx leicht nachgezogen werden können. Neue Logik möglichst in eigene Module/Einstellungen kapseln statt bestehenden Code umzuschreiben.
-5. **Lizenz:** GPL-3.0 bleibt.
+1. **Files stay untouched.** Originals remain unchanged on disk or network share and continue to be managed manually. paperless moves, renames or deletes **nothing** in the user's structure.
+2. **Derived data is stored separately.** OCR archive PDFs, thumbnails and the search index live outside the user's structure.
+3. **The REST API stays compatible**, so mobile clients and AI tools (e.g. paperless-ai, paperless-gpt) keep working.
+4. **Keep upstream changes minimal**, so paperless-ngx updates are easy to pull in. Put new logic into separate modules/settings instead of rewriting existing code.
+5. **License:** stays GPL-3.0.
 
-## Wie upstream mit Dateien umgeht (Analyse)
+## How upstream handles files (analysis)
 
-- Der Consumer holt Dateien aus `consume/`, kopiert/verschiebt sie nach `media/originals/` und erzeugt Archiv-PDF und Thumbnails.
-- Die Datenbank speichert den Dateipfad **relativ zu `MEDIA_ROOT`**.
-- Bei Metadatenänderungen (Korrespondent, Titel, Speicherpfad …) wird die Datei automatisch umbenannt bzw. verschoben (`FILENAME_FORMAT`, Speicherpfade).
-- Der Sanity-Checker vergleicht Prüfsummen und meldet fehlende oder veränderte Dateien.
+- The consumer picks up files from `consume/`, copies/moves them to `media/originals/` and creates an archive PDF and thumbnails.
+- The database stores the file path **relative to `MEDIA_ROOT`**.
+- When metadata changes (correspondent, title, storage path …) the file is renamed or moved automatically (`FILENAME_FORMAT`, storage paths).
+- The sanity checker compares checksums and reports missing or modified files.
 
-## Architektur
+## Architecture
 
-Zielbild, verglichene Optionen und offene Punkte: [ARCHITEKTUR.md](ARCHITEKTUR.md).
+Target design, compared options and open points: [ARCHITECTURE.md](ARCHITECTURE.md).
 
-## Nötige Umbauten
+## Required changes
 
-- **Consumer nur lesend:** Dateien mit absolutem Pfad in der Nutzerstruktur referenzieren, nicht kopieren/verschieben; Quelle niemals löschen.
-- **Auto-Umbenennen/-Verschieben abschalten** für indizierte Dokumente.
-- **Dateiwächter:** externe Verschiebungen, Umbenennungen, Änderungen und Löschungen erkennen und den Index nachführen (Pfad aktualisieren, neu verarbeiten, als fehlend markieren).
-- **Archiv und Thumbnails** in eigenem Verzeichnis außerhalb der Nutzerstruktur.
-- **Sanity-Checker** an extern verwaltete Dateien anpassen (Änderungen sind erwartbar, kein Fehler).
-- **Regelmäßig Upstream mergen** (`paperless-ngx/paperless-ngx`, Branch `dev`).
+- **Read-only consumer:** reference files in the user's structure, don't copy or move them; never delete the source.
+- **Disable automatic renaming/moving** for indexed documents.
+- **Change tracking:** detect external moves, renames, modifications and deletions and update the index accordingly (update path, reprocess, mark as missing).
+- **Archive and thumbnails** in a separate directory outside the user's structure.
+- **Sanity checker** adapted to externally managed files (changes are expected, not an error).
+- **Merge upstream regularly** (`paperless-ngx/paperless-ngx`, branch `dev`).
 
-## Verworfene Alternativen
+## Rejected alternatives
 
-- **Struktur von paperless nachbauen lassen** (Speicherpfade / `FILENAME_FORMAT`): verworfen, weil die Dateien weiterhin manuell verwaltet werden sollen.
-- **Reine Such-Indexer** (sist2, fscrawler, Recoll): verworfen, da keine mobilen Apps, keine KI-Tools und kein paperless-Ökosystem.
+- **Let paperless rebuild the structure** (storage paths / `FILENAME_FORMAT`): rejected because files are to remain managed manually.
+- **Pure search indexers** (sist2, fscrawler, Recoll): rejected because there are no mobile apps, no AI tools and no paperless ecosystem.
 
-## Offene Ideen
+## Ideas
 
-- Geplante Aufgaben (noch **nicht** eingerichtet): monatlicher Upstream-Check, wöchentlicher Ökosystem-Check (paperless-ai, paperless-gpt, mobile Clients).
+- Scheduled tasks (**not** set up yet): monthly upstream check, weekly ecosystem check (paperless-ai, paperless-gpt, mobile clients).
