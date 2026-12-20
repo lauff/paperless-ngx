@@ -27,15 +27,15 @@ This document is the contract between both sides. Changes to it need a matching 
 
 ## Transport
 
-| Item           | Value                                                                                                                                      |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| URL            | `wss://<paperless-host>/ws/sources/agent/` (same origin as the REST API; `PAPERLESS_URL`)                                                  |
-| TLS            | Required. `ws://` is refused unless `PAPERLESS_SOURCES_AGENT_ALLOW_INSECURE=true` (development only). The agent never disables validation. |
-| Subprotocol    | `paperless-agent.v1` (`Sec-WebSocket-Protocol`). Unknown subprotocol → handshake rejected.                                                 |
+| Item           | Value                                                                                                                                                     |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| URL            | `wss://<paperless-host>/ws/sources/agent/` (same origin as the REST API; `PAPERLESS_URL`)                                                                 |
+| TLS            | Required. `ws://` is refused unless `PAPERLESS_SOURCES_AGENT_ALLOW_INSECURE=true` (development only). The agent never disables validation.                |
+| Subprotocol    | `paperless-agent.v1` (`Sec-WebSocket-Protocol`). Unknown subprotocol → handshake rejected.                                                                |
 | Authentication | `Authorization: Bearer <device token>` on the upgrade request. No cookies, no token in the URL. Requests with an `Origin` header (browsers) are rejected. |
-| Text frames    | JSON control messages (UTF-8), max. 1 MiB.                                                                                                 |
-| Binary frames  | Data chunks of a stream, max. 256 KiB payload ([Streams](#streams)).                                                                       |
-| Keepalive      | WebSocket ping every 20 s from the agent; application `heartbeat` every 30 s ([Heartbeat](#heartbeat-and-presence)).                       |
+| Text frames    | JSON control messages (UTF-8), max. 1 MiB.                                                                                                                |
+| Binary frames  | Data chunks of a stream, max. 256 KiB payload ([Streams](#streams)).                                                                                      |
+| Keepalive      | WebSocket ping every 20 s from the agent; application `heartbeat` every 30 s ([Heartbeat](#heartbeat-and-presence)).                                      |
 
 Reverse proxies must pass the WebSocket upgrade for `/ws/` (upstream paperless already needs this for `/ws/status/`) and allow idle times of at least 120 s.
 
@@ -44,16 +44,16 @@ Reverse proxies must pass the WebSocket upgrade for `/ws/` (upstream paperless a
 Every text frame is one JSON object:
 
 ```json
-{"v": 1, "type": "download", "id": "5f0c…", "reply_to": null, "body": {}}
+{ "v": 1, "type": "download", "id": "5f0c…", "reply_to": null, "body": {} }
 ```
 
-| Field      | Meaning                                                                       |
-| ---------- | ----------------------------------------------------------------------------- |
-| `v`        | Protocol major version (`1`).                                                 |
-| `type`     | Message type, see below.                                                      |
-| `id`       | UUID chosen by the sender, unique per connection.                             |
-| `reply_to` | `id` of the request this message answers, else `null`.                        |
-| `body`     | Type specific payload. Unknown fields are ignored (forward compatibility).    |
+| Field      | Meaning                                                                    |
+| ---------- | -------------------------------------------------------------------------- |
+| `v`        | Protocol major version (`1`).                                              |
+| `type`     | Message type, see below.                                                   |
+| `id`       | UUID chosen by the sender, unique per connection.                          |
+| `reply_to` | `id` of the request this message answers, else `null`.                     |
+| `body`     | Type specific payload. Unknown fields are ignored (forward compatibility). |
 
 Every request gets exactly one final answer: its result type or `error`. Streams add `stream_*` messages in between.
 
@@ -82,7 +82,13 @@ Every request gets exactly one final answer: its result type or `error`. Streams
 **Share**:
 
 ```json
-{"share_id": "s-4b1e…", "name": "Documents", "native_root": "D:\\Documents", "file_system": "NTFS", "upload_target": false}
+{
+  "share_id": "s-4b1e…",
+  "name": "Documents",
+  "native_root": "D:\\Documents",
+  "file_system": "NTFS",
+  "upload_target": false
+}
 ```
 
 `share_id` is chosen by the agent and stays stable for the lifetime of the share on that PC. `native_root` is used only to translate native paths in path rules (`D:\Documents\Scans\**` → `/Scans/**`, see `native_to_source_path`).
@@ -104,12 +110,20 @@ Every request gets exactly one final answer: its result type or `error`. Streams
 3. Server → `welcome`:
 
    ```json
-   {"type": "welcome", "reply_to": "<hello id>", "body": {
-     "protocol": 1, "server_version": "3.6.2-fork.1",
-     "heartbeat_interval": 30,
-     "shares": [{"share_id": "s-4b1e…", "state": "enabled", "drive_id": 12},
-                {"share_id": "s-77aa…", "state": "pending"}],
-     "hints": {"s-4b1e…": {"exclude": ["**/*.mp4", "/Photos/**"]}}}}
+   {
+     "type": "welcome",
+     "reply_to": "<hello id>",
+     "body": {
+       "protocol": 1,
+       "server_version": "3.6.2-fork.1",
+       "heartbeat_interval": 30,
+       "shares": [
+         { "share_id": "s-4b1e…", "state": "enabled", "drive_id": 12 },
+         { "share_id": "s-77aa…", "state": "pending" }
+       ],
+       "hints": { "s-4b1e…": { "exclude": ["**/*.mp4", "/Photos/**"] } }
+     }
+   }
    ```
 
    - `state`: `enabled` (indexed), `pending` (new, an admin must enable it in the UI), `disabled`.
@@ -133,7 +147,10 @@ The agent sends `shares_changed` with the full share list whenever the user adds
 Full listing of a share, paged. Used for `changes(None)` and invalid cursors.
 
 ```json
-{"type": "list", "body": {"share_id": "s-4b1e…", "page_token": null, "page_size": 1000}}
+{
+  "type": "list",
+  "body": { "share_id": "s-4b1e…", "page_token": null, "page_size": 1000 }
+}
 ```
 
 → `list_result`: `{"items": [<Item>…], "page_token": "…"|null, "cursor": "…"}`. `cursor` is set on the last page (`page_token: null`) and marks the state at the **start** of the listing, so changes during listing are not lost.
@@ -141,7 +158,10 @@ Full listing of a share, paged. Used for `changes(None)` and invalid cursors.
 ### `changes`
 
 ```json
-{"type": "changes", "body": {"share_id": "s-4b1e…", "cursor": "j:48211", "limit": 1000}}
+{
+  "type": "changes",
+  "body": { "share_id": "s-4b1e…", "cursor": "j:48211", "limit": 1000 }
+}
 ```
 
 → `changes_result`: `{"changes": [<Change>…], "cursor": "j:48390", "has_more": false, "reset": false}`
@@ -159,8 +179,15 @@ Change: `{"kind": "created"|"modified"|"moved"|"deleted", "item": <Item>, "old_p
 ### `download`
 
 ```json
-{"type": "download", "body": {"share_id": "s-4b1e…", "path": "/Finance/2024/invoice.pdf",
-  "file_id": "a3f2…", "range": {"start": 0, "end": null}}}
+{
+  "type": "download",
+  "body": {
+    "share_id": "s-4b1e…",
+    "path": "/Finance/2024/invoice.pdf",
+    "file_id": "a3f2…",
+    "range": { "start": 0, "end": null }
+  }
+}
 ```
 
 → `stream_start` `{"size": 183422, "sha256": "…"|null, "modified": "…"}`, binary chunks, `stream_end` `{"bytes": 183422, "sha256": "…"}`.
@@ -174,7 +201,15 @@ Change: `{"kind": "created"|"modified"|"moved"|"deleted", "item": <Item>, "old_p
 Creates a new file in the agent's upload target folder (the only write in the protocol).
 
 ```json
-{"type": "upload", "body": {"folder": "/2024", "name": "Scan 2024-12-20.pdf", "size": 52311, "sha256": "…"}}
+{
+  "type": "upload",
+  "body": {
+    "folder": "/2024",
+    "name": "Scan 2024-12-20.pdf",
+    "size": 52311,
+    "sha256": "…"
+  }
+}
 ```
 
 1. Agent checks: an upload target is configured, `folder` resolves inside it, free space is sufficient. Else `error upload_not_allowed` / `outside_share` / `no_space`.
@@ -210,18 +245,18 @@ Server → agent: updated `hints` or `heartbeat_interval`. → `configure_ack`.
 
 `error` `{"code", "message", "retry_after": null}`, `reply_to` = request id.
 
-| Code                  | Meaning                                         | Server mapping                                   |
-| --------------------- | ----------------------------------------------- | ------------------------------------------------ |
-| `not_found`           | Path/ID gone or not matching                    | `ItemNotFound` → 404 in the download proxy (#44) |
-| `changed`             | File changed while reading                      | retry once, then 503                             |
-| `access_denied`       | Windows denied read access                      | `SourceUnavailable`, shown per file              |
-| `outside_share`       | Path resolves outside the share or target       | protocol violation, logged                       |
-| `share_unknown`       | Share removed or disabled on the agent          | drive status "share missing"                     |
-| `busy`                | Too many streams / agent paused                 | `Throttled(retry_after)`                         |
-| `no_space`            | Upload target full                              | upload retried later                             |
-| `upload_not_allowed`  | No upload target configured                     | upload stays in the outbox                       |
-| `hash_mismatch`       | Upload data did not match `sha256`              | retry upload                                     |
-| `invalid_request`     | Malformed or unknown message                    | bug, logged                                      |
+| Code                 | Meaning                                   | Server mapping                                   |
+| -------------------- | ----------------------------------------- | ------------------------------------------------ |
+| `not_found`          | Path/ID gone or not matching              | `ItemNotFound` → 404 in the download proxy (#44) |
+| `changed`            | File changed while reading                | retry once, then 503                             |
+| `access_denied`      | Windows denied read access                | `SourceUnavailable`, shown per file              |
+| `outside_share`      | Path resolves outside the share or target | protocol violation, logged                       |
+| `share_unknown`      | Share removed or disabled on the agent    | drive status "share missing"                     |
+| `busy`               | Too many streams / agent paused           | `Throttled(retry_after)`                         |
+| `no_space`           | Upload target full                        | upload retried later                             |
+| `upload_not_allowed` | No upload target configured               | upload stays in the outbox                       |
+| `hash_mismatch`      | Upload data did not match `sha256`        | retry upload                                     |
+| `invalid_request`    | Malformed or unknown message              | bug, logged                                      |
 
 Close codes: `4400` protocol error, `4401` unauthorized or revoked, `4409` replaced by a newer connection, `4426` unsupported protocol version, `4429` too many connection attempts, `1001` server shutdown.
 
@@ -233,7 +268,12 @@ The agent reconnects with exponential backoff (1 s … 5 min, with jitter); afte
 2. The agent sends `POST /api/sources/agent/pair/` (no session, rate limited):
 
    ```json
-   {"code": "ABCDEFGH", "device_id": "d-…", "device_name": "MARKUS-PC", "agent_version": "1.2.0"}
+   {
+     "code": "ABCDEFGH",
+     "device_id": "d-…",
+     "device_name": "MARKUS-PC",
+     "agent_version": "1.2.0"
+   }
    ```
 
 3. Response `201`: `{"device_token": "<256 bit, base64url>", "device": 7, "ws_url": "wss://…/ws/sources/agent/"}`. The server stores only a SHA-256 hash of the token and creates the `SourceAccount` (type `windows_agent`) owned by the admin who created the code.
