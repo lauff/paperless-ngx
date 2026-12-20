@@ -94,6 +94,10 @@
         <source>The original file stays untouched in its source; this only affects the document in Paperless.</source>
         <target state="translated">Die Originaldatei bleibt in ihrer Quelle unverändert; betroffen ist nur das Dokument in Paperless.</target>
       </trans-unit>
+      <trans-unit id="sources.ignored.deleted" datatype="html">
+        <source>deleted</source>
+        <target state="translated">Dokument gelöscht</target>
+      </trans-unit>
       <trans-unit id="sources.ignored.help" datatype="html">
         <source>Single files that are not indexed although the rules include them. Re-including a file indexes it with the next sync.</source>
         <target state="translated">Einzelne Dateien, die nicht indiziert werden, obwohl die Regeln sie einschließen. Wieder aufgenommene Dateien werden bei der nächsten Synchronisation indiziert.</target>
@@ -321,6 +325,26 @@
       <trans-unit id="sources.page.updateFailed" datatype="html">
         <source>Saving failed.</source>
         <target state="translated">Speichern fehlgeschlagen.</target>
+      </trans-unit>
+      <trans-unit id="sources.photos.disabled" datatype="html">
+        <source>New images are indexed again without the photo check.</source>
+        <target state="translated">Neue Bilder werden wieder ohne Fotoprüfung indiziert.</target>
+      </trans-unit>
+      <trans-unit id="sources.photos.enabled" datatype="html">
+        <source>New images that look like photos are ignored from now on.</source>
+        <target state="translated">Neue Bilder, die wie Fotos aussehen, werden ab jetzt ignoriert.</target>
+      </trans-unit>
+      <trans-unit id="sources.photos.failed" datatype="html">
+        <source>The setting could not be saved.</source>
+        <target state="translated">Die Einstellung konnte nicht gespeichert werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.photos.help" datatype="html">
+        <source>New images with camera data and hardly any text are ignored. Phone shots of documents with text are still indexed. Files that are already indexed stay. Re-included photos are not checked again.</source>
+        <target state="translated">Neue Bilder mit Kameradaten und kaum Text werden ignoriert. Handyfotos von Dokumenten mit Text werden trotzdem indiziert. Bereits indizierte Dateien bleiben. Wieder aufgenommene Fotos werden nicht erneut geprüft.</target>
+      </trans-unit>
+      <trans-unit id="sources.photos.label" datatype="html">
+        <source>Ignore photos automatically</source>
+        <target state="translated">Fotos automatisch ignorieren</target>
       </trans-unit>
       <trans-unit id="sources.preview.chooseFolder" datatype="html">
         <source>Choose a folder to see which files would be indexed.</source>

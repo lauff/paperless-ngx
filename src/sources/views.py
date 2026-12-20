@@ -662,7 +662,8 @@ class IgnoredItemViewSet(
 ):
     """Files that are not indexed although the rules include them.
 
-    ``DELETE`` re-includes the file (and queues a sync).
+    ``DELETE`` re-includes the file (and queues a sync). A file the photo
+    heuristic ignored is never ignored by it again.
     """
 
     serializer_class = IgnoredItemSerializer
@@ -687,7 +688,7 @@ class IgnoredItemViewSet(
     def perform_destroy(self, instance: IgnoredItem) -> None:
         drive = instance.drive
         with transaction.atomic():
-            instance.delete()
+            services.reinclude(instance)
             services.rules_changed(drive)
 
 

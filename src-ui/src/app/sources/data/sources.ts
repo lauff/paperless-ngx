@@ -74,6 +74,7 @@ export interface SourceDrive {
   active?: boolean
   priority?: number
   case_sensitive?: boolean
+  photo_heuristic?: boolean
   health?: DriveHealth
   sync_state?: SyncState | null
   rule_count?: number
@@ -155,7 +156,7 @@ export interface IgnoredItem {
   drive_name: string
   external_id: string
   path: string
-  reason: 'manual' | 'heuristic'
+  reason: 'manual' | 'heuristic' | 'deleted'
   created: string
 }
 

@@ -209,4 +209,71 @@ describe('DriveRulesDialogComponent', () => {
     component.reinclude(ignoredItem(1))
     expect(error).toHaveBeenCalled()
   })
+
+  it('shows the reason of each ignored file', () => {
+    ;(service.listIgnored as jest.Mock).mockReturnValue(
+      of({
+        count: 3,
+        next: null,
+        previous: null,
+        results: [
+          ignoredItem(1),
+          ignoredItem(2),
+          { ...ignoredItem(3), reason: 'deleted' },
+        ],
+      })
+    )
+    component.loadIgnored(1)
+    component.activeTab = 'ignored'
+    fixture.detectChanges()
+    const badges = fixture.debugElement
+      .queryAll(By.css('.ignored-list .badge'))
+      .map((b) => b.nativeElement.textContent.trim())
+    expect(badges).toEqual(['manual', 'automatic', 'deleted'])
+  })
+
+  it('switches the photo heuristic on and off', () => {
+    const update = jest
+      .spyOn(service, 'updateDrive')
+      .mockImplementation((id, changes) =>
+        of({ ...component.drive(), ...changes } as any)
+      )
+    const info = jest.spyOn(toast, 'showInfo')
+    component.activeTab = 'ignored'
+    fixture.detectChanges()
+    const toggle = fixture.debugElement.query(By.css('.photo-heuristic'))
+    expect(toggle.nativeElement.checked).toBe(false)
+
+    toggle.nativeElement.click()
+    fixture.detectChanges()
+    expect(update).toHaveBeenCalledWith(4, { photo_heuristic: true })
+    expect(component.drive().photo_heuristic).toBe(true)
+    expect(info).toHaveBeenLastCalledWith(
+      expect.stringContaining('look like photos')
+    )
+
+    component.setPhotoHeuristic(false)
+    expect(update).toHaveBeenLastCalledWith(4, { photo_heuristic: false })
+    expect(component.drive().photo_heuristic).toBe(false)
+    expect(info).toHaveBeenLastCalledWith(
+      expect.stringContaining('without the photo check')
+    )
+    expect(component.savingPhotoHeuristic()).toBe(false)
+  })
+
+  it('reports photo heuristic errors and keeps the old value', () => {
+    jest.spyOn(service, 'updateDrive').mockReturnValue(throwError(() => ({})))
+    const error = jest.spyOn(toast, 'showError')
+    component.setPhotoHeuristic(true)
+    expect(error).toHaveBeenCalled()
+    expect(component.drive().photo_heuristic).toBeFalsy()
+    expect(component.savingPhotoHeuristic()).toBe(false)
+  })
+
+  it('ignores photo heuristic changes without a saved drive', () => {
+    const update = jest.spyOn(service, 'updateDrive')
+    component.drive.set(null)
+    component.setPhotoHeuristic(true)
+    expect(update).not.toHaveBeenCalled()
+  })
 })

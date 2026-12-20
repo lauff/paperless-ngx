@@ -25,6 +25,7 @@ from sources.exceptions import AuthExpired
 from sources.exceptions import SourceUnavailable
 from sources.models import IgnoredItem
 from sources.models import PathRule
+from sources.models import PhotoCheckExemption
 from sources.models import SourceAccount
 from sources.models import SourceDrive
 from sources.operations import BLOCKED_OPERATIONS
@@ -882,6 +883,24 @@ class TestDrives:
             True,
         )
 
+    def test_photo_heuristic_is_off_by_default_and_can_be_enabled(
+        self,
+        admin_client: APIClient,
+        account: SourceAccount,
+    ) -> None:
+        drive = make_drive(account)
+        data = admin_client.get(f"{API}/drives/{drive.pk}/").json()
+        assert data["photo_heuristic"] is False
+        response = admin_client.patch(
+            f"{API}/drives/{drive.pk}/",
+            {"photo_heuristic": True},
+            format="json",
+        )
+        assert response.status_code == 200
+        assert response.json()["photo_heuristic"] is True
+        drive.refresh_from_db()
+        assert drive.photo_heuristic is True
+
     @pytest.mark.parametrize(
         "change",
         [{"external_id": "other"}, {"root_path": "/Other"}, {"rules": []}],
@@ -1498,6 +1517,33 @@ class TestIgnored:
             assert admin_client.delete(f"{API}/ignored/{item.pk}/").status_code == 204
         assert not IgnoredItem.objects.exists()
         assert queued.call_count == 2
+
+    def test_reinclude_heuristic_item_exempts_it(
+        self,
+        admin_client: APIClient,
+        account: SourceAccount,
+        queued: mock.MagicMock,
+        django_capture_on_commit_callbacks,
+    ) -> None:
+        drive = make_drive(account)
+        item = IgnoredItemFactory(drive=drive, external_id="id-7", reason="heuristic")
+        with django_capture_on_commit_callbacks(execute=True):
+            assert admin_client.delete(f"{API}/ignored/{item.pk}/").status_code == 204
+        assert not IgnoredItem.objects.exists()
+        assert list(
+            PhotoCheckExemption.objects.values_list("drive_id", "external_id"),
+        ) == [(drive.pk, "id-7")]
+        assert queued.call_count == 1
+
+    def test_reinclude_manual_item_adds_no_exemption(
+        self,
+        admin_client: APIClient,
+        account: SourceAccount,
+        queued: mock.MagicMock,
+    ) -> None:
+        item = IgnoredItemFactory(drive=make_drive(account), reason="manual")
+        assert admin_client.delete(f"{API}/ignored/{item.pk}/").status_code == 204
+        assert not PhotoCheckExemption.objects.exists()
 
     def test_duplicate_rejected(
         self,
