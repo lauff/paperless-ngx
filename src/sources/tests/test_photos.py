@@ -49,7 +49,7 @@ def camera_exif(*, make: str = "Apple", model: str = "iPhone 15", gps: bool = Fa
 def make_image(
     path: Path,
     *,
-    size: tuple[int, int] = (4000, 3000),
+    size: tuple[int, int] = (2000, 1500),
     mode: str = "RGB",
     exif: Image.Exif | None = None,
     text: bool = False,
