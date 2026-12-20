@@ -225,6 +225,17 @@ class SourceAdapter(abc.ABC):
         """
         raise UploadNotSupported(self.type_key)
 
+    def can_upload(self) -> bool:
+        """Whether this drive accepts uploads right now (configuration only).
+
+        Defaults to ``capabilities.upload``. Adapters override it for
+        per-drive or per-setting switches (e.g. a Windows agent share that
+        allows uploads, OneDrive write permissions). Must be cheap and must not
+        contact the source: an offline source raises ``SourceUnavailable``
+        from :meth:`upload` instead, which the outbox retries.
+        """
+        return self.capabilities.upload
+
     # --- health -----------------------------------------------------------
 
     def warnings(self) -> list[str]:

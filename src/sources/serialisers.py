@@ -19,6 +19,7 @@ from sources.adapters import normalize_path
 from sources.exceptions import UnknownAdapter
 from sources.models import DocumentLocation
 from sources.models import IgnoredItem
+from sources.models import OutboxItem
 from sources.models import PathRule
 from sources.models import SourceAccount
 from sources.models import SourceDrive
@@ -682,6 +683,26 @@ class DocumentLocationSerializer(serializers.ModelSerializer):
         return location.pk == self.context.get("preferred_id")
 
 
+class UploadStateSerializer(serializers.Serializer):
+    """Outbox state of an uploaded document (see ``sources.outbox``)."""
+
+    status = serializers.ChoiceField(choices=OutboxItem.Status.choices)
+    approval = serializers.CharField(
+        help_text="Approval mode: inbox, immediate or manual.",
+    )
+    approved = serializers.BooleanField()
+    target = serializers.CharField(
+        allow_null=True,
+        help_text="/<drive short name>/<path>: preview while waiting, the "
+        "uploaded file afterwards.",
+    )
+    drive = serializers.IntegerField(allow_null=True)
+    drive_name = serializers.CharField(allow_null=True)
+    error = serializers.CharField(allow_blank=True)
+    attempts = serializers.IntegerField()
+    uploaded_at = serializers.DateTimeField(allow_null=True)
+
+
 class DocumentSourcesSerializer(serializers.Serializer):
     document = serializers.IntegerField()
     external = serializers.BooleanField()
@@ -695,6 +716,11 @@ class DocumentSourcesSerializer(serializers.Serializer):
     )
     duplicate = serializers.BooleanField()
     locations = DocumentLocationSerializer(many=True)
+    upload = UploadStateSerializer(
+        allow_null=True,
+        help_text="Upload back to a source; null if the document never was "
+        "in the upload outbox.",
+    )
 
 
 class IndexedDocumentsRequestSerializer(serializers.Serializer):
