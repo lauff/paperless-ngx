@@ -21,6 +21,14 @@ __all__ = [
     "SOURCES_CACHE_TTL_SECONDS",
     "SOURCES_ENABLED",
     "SOURCES_ENUM_NAME_OVERRIDES",
+    "SOURCES_ONEDRIVE_CLIENT_ID",
+    "SOURCES_ONEDRIVE_CLIENT_SECRET",
+    "SOURCES_ONEDRIVE_MAX_CONCURRENCY",
+    "SOURCES_ONEDRIVE_MAX_RETRIES",
+    "SOURCES_ONEDRIVE_MAX_RETRY_WAIT",
+    "SOURCES_ONEDRIVE_TENANT",
+    "SOURCES_ONEDRIVE_TIMEOUT",
+    "SOURCES_ONEDRIVE_UPLOAD",
     "SOURCES_SECRET_KEY",
     "SOURCES_SYNC_CRON",
     "SOURCES_TMP_DIR",
@@ -47,6 +55,43 @@ SOURCES_CACHE_TTL_SECONDS: int = get_int_from_env(
 
 # How often all active drives are synced (crontab, or "disable").
 SOURCES_SYNC_CRON: str = os.getenv("PAPERLESS_SOURCES_SYNC_CRON", "*/5 * * * *")
+
+
+# --- OneDrive / SharePoint adapter (Microsoft Graph), see _fork/GRAPH.md ---
+
+# Application (client) ID and client secret of the Entra app registration.
+SOURCES_ONEDRIVE_CLIENT_ID: str = os.getenv("PAPERLESS_SOURCES_ONEDRIVE_CLIENT_ID", "")
+SOURCES_ONEDRIVE_CLIENT_SECRET: str = os.getenv(
+    "PAPERLESS_SOURCES_ONEDRIVE_CLIENT_SECRET",
+    "",
+)
+# "common" (personal + work accounts), "organizations", "consumers" or a
+# tenant ID/domain for a single-tenant app registration.
+SOURCES_ONEDRIVE_TENANT: str = os.getenv("PAPERLESS_SOURCES_ONEDRIVE_TENANT", "common")
+# Request write permissions (needed for uploads, #31). Off: read-only scopes.
+SOURCES_ONEDRIVE_UPLOAD: bool = get_bool_from_env(
+    "PAPERLESS_SOURCES_ONEDRIVE_UPLOAD",
+    "false",
+)
+# Graph client: attempts per request on 429/503/504/network errors, longest
+# Retry-After the worker waits for (longer: raise Throttled and retry the
+# task later), parallel Graph calls per account and process, timeout.
+SOURCES_ONEDRIVE_MAX_RETRIES: int = get_int_from_env(
+    "PAPERLESS_SOURCES_ONEDRIVE_MAX_RETRIES",
+    5,
+)
+SOURCES_ONEDRIVE_MAX_RETRY_WAIT: int = get_int_from_env(
+    "PAPERLESS_SOURCES_ONEDRIVE_MAX_RETRY_WAIT",
+    120,
+)
+SOURCES_ONEDRIVE_MAX_CONCURRENCY: int = get_int_from_env(
+    "PAPERLESS_SOURCES_ONEDRIVE_MAX_CONCURRENCY",
+    4,
+)
+SOURCES_ONEDRIVE_TIMEOUT: int = get_int_from_env(
+    "PAPERLESS_SOURCES_ONEDRIVE_TIMEOUT",
+    60,
+)
 
 
 def parse_sources_beat_schedule(value: str) -> dict:
