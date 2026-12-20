@@ -9,15 +9,19 @@ environment.
 import os
 from pathlib import Path
 
+from celery.schedules import crontab
+
 from paperless.settings.parsers import get_bool_from_env
 from paperless.settings.parsers import get_int_from_env
 from paperless.settings.parsers import get_path_from_env
 
 __all__ = [
+    "SOURCES_BEAT_SCHEDULE",
     "SOURCES_CACHE_MAX_MB",
     "SOURCES_CACHE_TTL_SECONDS",
     "SOURCES_ENABLED",
     "SOURCES_SECRET_KEY",
+    "SOURCES_SYNC_CRON",
     "SOURCES_TMP_DIR",
 ]
 
@@ -39,3 +43,27 @@ SOURCES_CACHE_TTL_SECONDS: int = get_int_from_env(
     "PAPERLESS_SOURCES_CACHE_TTL_SECONDS",
     300,
 )
+
+# How often all active drives are synced (crontab, or "disable").
+SOURCES_SYNC_CRON: str = os.getenv("PAPERLESS_SOURCES_SYNC_CRON", "*/5 * * * *")
+
+
+def parse_sources_beat_schedule(value: str) -> dict:
+    """Celery beat entries of the sources app, merged into CELERY_BEAT_SCHEDULE."""
+    if not SOURCES_ENABLED or value.strip() == "disable":
+        return {}
+    minute, hour, day_month, month, day_week = value.split()
+    return {
+        "Sync external sources": {
+            "task": "sources.tasks.sync_all_drives",
+            "schedule": crontab(minute, hour, day_week, day_month, month),
+            # expire before the next default run is queued
+            "options": {
+                "expires": 4.5 * 60.0,
+                "headers": {"trigger_source": "scheduled"},
+            },
+        },
+    }
+
+
+SOURCES_BEAT_SCHEDULE: dict = parse_sources_beat_schedule(SOURCES_SYNC_CRON)
