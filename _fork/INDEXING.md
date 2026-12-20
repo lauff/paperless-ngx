@@ -100,3 +100,7 @@ API against a local source and fails if any file there changes.
 
 Recommended in addition: mount local source folders read-only into the
 container (`:ro`). OneDrive/SharePoint sources have no write operations.
+
+## End-to-end test
+
+`src/sources/tests/test_e2e.py` runs the whole lifecycle in one scenario with a local share (local adapter) and a OneDrive (Graph adapter against the in-memory Graph fake): first sync with photos and videos filtered, PDF and image scans consumed, an identical file in both sources grouped into one document, a single scan ignored, metadata edited and blocked operations rejected through the REST API, a document deleted and the trash emptied, files moved, modified and deleted in the sources, and a new upload written once into the OneDrive. After every step a ledger compares both sources with what the user (and the one upload) changed; a failure names each file that was created, removed or changed (checksum, size, modification time).
