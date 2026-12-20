@@ -12,6 +12,7 @@ UI.
 from __future__ import annotations
 
 import logging
+import math
 import time
 from typing import Any
 
@@ -20,15 +21,10 @@ from channels.layers import get_channel_layer
 from django.core.cache import cache
 
 from sources_windows_agent import conf
+from sources_windows_agent.protocol import CLOSE_UNAUTHORIZED
 
 logger = logging.getLogger("paperless.sources.windows_agent")
 
-#: Close codes of the protocol.
-CLOSE_PROTOCOL_ERROR = 4400
-CLOSE_UNAUTHORIZED = 4401
-CLOSE_REPLACED = 4409
-CLOSE_UNSUPPORTED_VERSION = 4426
-CLOSE_TOO_MANY_CONNECTS = 4429
 
 #: Channel layer message type a consumer handles to close its connection.
 CLOSE_MESSAGE = "agent.close"
@@ -39,7 +35,7 @@ def _key(device_pk: int) -> str:
 
 
 def _ttl() -> int:
-    return int(conf.offline_after().total_seconds())
+    return max(1, math.ceil(conf.offline_after().total_seconds()))
 
 
 def register(device_pk: int, channel_name: str, *, paused: bool = False) -> str | None:

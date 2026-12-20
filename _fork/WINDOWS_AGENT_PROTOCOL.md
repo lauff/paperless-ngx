@@ -292,6 +292,15 @@ Wrong codes count towards a rate limit (5 per minute per IP, 20 per code-hour); 
 - **RPC across processes:** the adapter runs in Celery workers (sync, OCR) and in the web process (download proxy). It sends requests to the consumer's channel via the channel layer and receives answers and stream chunks on its own reply channel (`channel_layer.new_channel()`). Credit-based flow control keeps the channel layer's capacity (2000 messages, 15 s expiry) safe. Timeouts: 30 s for `list`/`changes`/`stat`, 60 s idle for streams.
 - **Offline:** if the device is offline, `changes()` raises `SourceUnavailable` (the sync run is skipped, not marked as failed, and no deletions are inferred), `open_stream()`/`fetch()` raise `SourceUnavailable` → 503 with `Retry-After` in the download proxy. Index, OCR text, thumbnails and archive versions stay available. After reconnect the next sync continues from the stored cursor.
 
+### Server implementation (`src/sources_windows_agent/`)
+
+- Handshake refusals: a request with an `Origin` header or without the subprotocol is refused during the upgrade (HTTP 403). Everything else is answered after the upgrade with a close code, so the agent can tell the reasons apart: invalid, revoked or missing token → `4401`; more than `PAPERLESS_SOURCES_AGENT_MAX_CONNECTS_PER_MINUTE` attempts from one IP → `4429`; unencrypted connection → `4400` (reason `TLS required`).
+- TLS behind a reverse proxy: the connection counts as encrypted if the proxy sends `X-Forwarded-Proto: https` **and** its address is listed in `PAPERLESS_TRUSTED_PROXIES` (IPs or networks). `PAPERLESS_SOURCES_AGENT_ALLOW_INSECURE=true` disables the check for development.
+- Presence: Django cache (Redis), entry per device with the consumer's channel name and a TTL of three heartbeat intervals. `AgentDevice.online`/`last_seen` mirror it for the UI.
+- Bridge (`bridge.py`): one background event loop per process; every request gets its own reply channel. Requests for shares that are not enabled (or, for `upload`, do not allow uploads) are refused by the consumer with `share_unknown`/`upload_not_allowed` before they reach the agent. While the agent is paused, `list`/`changes` get `busy` (60 s).
+- Token rotation: when the token is older than `PAPERLESS_SOURCES_AGENT_TOKEN_ROTATION_DAYS`, the server sends `rotate_token` right after `welcome`. If the agent reconnects with its old token before acknowledging, it gets another new token and the old one stays valid for another 10 minutes.
+- Simulated agent: `sources_windows_agent/testing/sim_agent.py` implements the agent side in Python (also usable from the command line) and is the reference for conformance tests.
+
 ## Security summary
 
 - Outbound only, TLS required, token in a header, no browser access to the endpoint.
