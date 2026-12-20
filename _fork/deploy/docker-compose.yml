@@ -2,7 +2,7 @@
 # Guide: _fork/DEPLOYMENT.md. Copy this folder to the server, copy
 # fork.env.example to fork.env, fill in the secrets and start with
 #   docker compose up -d
-# Add "--profile proxy" to also start Caddy as HTTPS reverse proxy.
+# HTTPS comes from your own reverse proxy in front of port 8000 (DEPLOYMENT.md).
 services:
   broker:
     image: docker.io/valkey/valkey:9-alpine
@@ -25,8 +25,8 @@ services:
     depends_on:
       - db
       - broker
-    # Without the proxy profile, publish the port only on localhost and put
-    # your own reverse proxy in front of it.
+    # Published on localhost only; your reverse proxy terminates HTTPS and
+    # forwards to this port (or reaches the container over a shared network).
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -49,22 +49,6 @@ services:
       PAPERLESS_DBPASS: ${POSTGRES_PASSWORD}
       PAPERLESS_SCRATCH_DIR: /tmp/paperless
       PAPERLESS_SOURCES_TMP_DIR: /tmp/paperless/sources
-  caddy:
-    image: docker.io/library/caddy:2
-    profiles: [proxy]
-    restart: unless-stopped
-    depends_on:
-      - webserver
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
-    environment:
-      PAPERLESS_HOST: ${PAPERLESS_HOST:?set PAPERLESS_HOST in .env}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
 volumes:
   data:
   index:
@@ -72,5 +56,3 @@ volumes:
   scratch:
   pgdata:
   redisdata:
-  caddy_data:
-  caddy_config:
