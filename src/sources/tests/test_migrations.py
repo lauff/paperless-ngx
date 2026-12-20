@@ -19,6 +19,6 @@ class TestMigrationReversible:
         assert "documents_document" in tables
         executor = MigrationExecutor(connection)
         executor.loader.build_graph()
-        leaf = executor.loader.graph.leaf_nodes("sources")
-        executor.migrate(leaf)
+        # all leaves: adapter apps that depend on ``sources`` were unapplied too
+        executor.migrate(executor.loader.graph.leaf_nodes())
         assert set(connection.introspection.table_names()) == tables_before

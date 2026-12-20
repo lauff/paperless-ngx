@@ -40,6 +40,7 @@ FORK_OWNED = (
     "src/sources/",
     "src/sources_local/",
     "src/sources_onedrive/",
+    "src/sources_windows_agent/",
     "src/paperless/settings/sources.py",
     "src-ui/src/app/sources/",
     "src-ui/src/locale/fork/",

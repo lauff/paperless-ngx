@@ -16,6 +16,13 @@ from paperless.settings.parsers import get_int_from_env
 from paperless.settings.parsers import get_path_from_env
 
 __all__ = [
+    "SOURCES_AGENT_ALLOW_INSECURE",
+    "SOURCES_AGENT_HEARTBEAT_INTERVAL",
+    "SOURCES_AGENT_MAX_CONNECTS_PER_MINUTE",
+    "SOURCES_AGENT_PAIRING_CODE_MINUTES",
+    "SOURCES_AGENT_REQUEST_TIMEOUT",
+    "SOURCES_AGENT_STREAM_TIMEOUT",
+    "SOURCES_AGENT_TOKEN_ROTATION_DAYS",
     "SOURCES_BEAT_SCHEDULE",
     "SOURCES_CACHE_MAX_MB",
     "SOURCES_CACHE_TTL_SECONDS",
@@ -106,6 +113,45 @@ SOURCES_ONEDRIVE_MAX_CONCURRENCY: int = get_int_from_env(
 SOURCES_ONEDRIVE_TIMEOUT: int = get_int_from_env(
     "PAPERLESS_SOURCES_ONEDRIVE_TIMEOUT",
     60,
+)
+
+
+# --- Windows agent adapter, see _fork/WINDOWS_AGENT_PROTOCOL.md ---
+
+# Seconds between application heartbeats of an agent; offline after 3 missed.
+SOURCES_AGENT_HEARTBEAT_INTERVAL: int = get_int_from_env(
+    "PAPERLESS_SOURCES_AGENT_HEARTBEAT_INTERVAL",
+    30,
+)
+# Seconds to wait for the answer to list/changes/stat/upload requests.
+SOURCES_AGENT_REQUEST_TIMEOUT: int = get_int_from_env(
+    "PAPERLESS_SOURCES_AGENT_REQUEST_TIMEOUT",
+    30,
+)
+# Seconds a download or upload stream may stay idle before it is aborted.
+SOURCES_AGENT_STREAM_TIMEOUT: int = get_int_from_env(
+    "PAPERLESS_SOURCES_AGENT_STREAM_TIMEOUT",
+    60,
+)
+# Accept unencrypted agent connections. Development only.
+SOURCES_AGENT_ALLOW_INSECURE: bool = get_bool_from_env(
+    "PAPERLESS_SOURCES_AGENT_ALLOW_INSECURE",
+    "false",
+)
+# Device tokens are replaced after this many days (0 disables rotation).
+SOURCES_AGENT_TOKEN_ROTATION_DAYS: int = get_int_from_env(
+    "PAPERLESS_SOURCES_AGENT_TOKEN_ROTATION_DAYS",
+    30,
+)
+# How long a pairing code stays valid.
+SOURCES_AGENT_PAIRING_CODE_MINUTES: int = get_int_from_env(
+    "PAPERLESS_SOURCES_AGENT_PAIRING_CODE_MINUTES",
+    10,
+)
+# Connection attempts per client IP and minute before the server answers 4429.
+SOURCES_AGENT_MAX_CONNECTS_PER_MINUTE: int = get_int_from_env(
+    "PAPERLESS_SOURCES_AGENT_MAX_CONNECTS_PER_MINUTE",
+    30,
 )
 
 
