@@ -43,8 +43,8 @@
         <target state="translated">Ordner auf dem Server</target>
       </trans-unit>
       <trans-unit id="sources.add.localPathHint" datatype="html">
-        <source>Absolute path as seen by paperless, e.g. a read-only mount. paperless never changes files there.</source>
-        <target state="translated">Absoluter Pfad, wie paperless ihn sieht, z. B. ein schreibgeschützter Mount. paperless ändert dort keine Dateien.</target>
+        <source>Absolute path as seen by Paperless, e.g. a read-only mount. Paperless never changes files there.</source>
+        <target state="translated">Absoluter Pfad, wie Paperless ihn sieht, z. B. ein schreibgeschützter Mount. Paperless ändert dort keine Dateien.</target>
       </trans-unit>
       <trans-unit id="sources.add.name" datatype="html">
         <source>Name</source>
@@ -211,16 +211,16 @@
         <target state="translated">Konto verbunden. Du kannst jetzt seine Laufwerke als Quellen hinzufügen.</target>
       </trans-unit>
       <trans-unit id="sources.page.deleteAccountBold" datatype="html">
-        <source>Remove &quot;<x id="name" equiv-text="account.name"/>&quot; and all its sources from paperless?</source>
-        <target state="translated">„<x id="name" equiv-text="account.name"/>“ und alle zugehörigen Quellen aus paperless entfernen?</target>
+        <source>Remove &quot;<x id="name" equiv-text="account.name"/>&quot; and all its sources from Paperless?</source>
+        <target state="translated">„<x id="name" equiv-text="account.name"/>“ und alle zugehörigen Quellen aus Paperless entfernen?</target>
       </trans-unit>
       <trans-unit id="sources.page.deleteAccountTitle" datatype="html">
         <source>Remove account</source>
         <target state="translated">Konto entfernen</target>
       </trans-unit>
       <trans-unit id="sources.page.deleteDriveBold" datatype="html">
-        <source>Remove &quot;<x id="name" equiv-text="drive.name"/>&quot; from paperless?</source>
-        <target state="translated">„<x id="name" equiv-text="drive.name"/>“ aus paperless entfernen?</target>
+        <source>Remove &quot;<x id="name" equiv-text="drive.name"/>&quot; from Paperless?</source>
+        <target state="translated">„<x id="name" equiv-text="drive.name"/>“ aus Paperless entfernen?</target>
       </trans-unit>
       <trans-unit id="sources.page.deleteDriveTitle" datatype="html">
         <source>Remove source</source>
@@ -239,8 +239,8 @@
         <target state="translated">Die Synchronisation ist ausgeschaltet (<x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>PAPERLESS_SOURCES_ENABLED<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/>). Quellen können eingerichtet, aber nicht synchronisiert werden.</target>
       </trans-unit>
       <trans-unit id="sources.page.info" datatype="html">
-        <source>Folders and drives whose documents are indexed in place. paperless never moves, renames or deletes files there.</source>
-        <target state="translated">Ordner und Laufwerke, deren Dokumente an Ort und Stelle indiziert werden. paperless verschiebt, benennt oder löscht dort keine Dateien.</target>
+        <source>Folders and drives whose documents are indexed in place. Paperless never moves, renames or deletes files there.</source>
+        <target state="translated">Ordner und Laufwerke, deren Dokumente an Ort und Stelle indiziert werden. Paperless verschiebt, benennt oder löscht dort keine Dateien.</target>
       </trans-unit>
       <trans-unit id="sources.page.lastRun" datatype="html">
         <source>last sync <x id="INTERPOLATION" equiv-text="{{ drive.sync_state.last_run | customDate:&apos;medium&apos; }}"/></source>

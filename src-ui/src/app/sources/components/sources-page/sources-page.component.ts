@@ -149,7 +149,7 @@ export class SourcesPageComponent implements OnInit {
       backdrop: 'static',
     })
     modal.componentInstance.title = $localize`:@@sources.page.deleteAccountTitle:Remove account`
-    modal.componentInstance.messageBold = $localize`:@@sources.page.deleteAccountBold:Remove "${account.name}:name:" and all its sources from paperless?`
+    modal.componentInstance.messageBold = $localize`:@@sources.page.deleteAccountBold:Remove "${account.name}:name:" and all its sources from Paperless?`
     modal.componentInstance.message = $localize`:@@sources.page.deleteKeepsFiles:The files in the source are not touched. Documents that are only indexed from there lose their original.`
     modal.componentInstance.btnClass = 'btn-danger'
     modal.componentInstance.btnCaption = $localize`:@@sources.page.remove:Remove`
@@ -248,7 +248,7 @@ export class SourcesPageComponent implements OnInit {
       backdrop: 'static',
     })
     modal.componentInstance.title = $localize`:@@sources.page.deleteDriveTitle:Remove source`
-    modal.componentInstance.messageBold = $localize`:@@sources.page.deleteDriveBold:Remove "${drive.name}:name:" from paperless?`
+    modal.componentInstance.messageBold = $localize`:@@sources.page.deleteDriveBold:Remove "${drive.name}:name:" from Paperless?`
     modal.componentInstance.message = $localize`:@@sources.page.deleteKeepsFiles:The files in the source are not touched. Documents that are only indexed from there lose their original.`
     modal.componentInstance.btnClass = 'btn-danger'
     modal.componentInstance.btnCaption = $localize`:@@sources.page.remove:Remove`
