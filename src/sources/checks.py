@@ -34,3 +34,28 @@ def tmp_dir_check(app_configs: Any = None, **kwargs: Any) -> list[Error]:
                 ),
             )
     return errors
+
+
+@register()
+def source_roots_check(app_configs: Any = None, **kwargs: Any) -> list[Error]:
+    """Local source folders must not overlap paperless' own directories:
+    paperless writes, moves and deletes files there (#52)."""
+    from sources.protection import PAPERLESS_DIRS
+    from sources.protection import overlapping_settings
+    from sources.protection import source_roots
+
+    errors: list[Error] = []
+    for root in source_roots(refresh=True):
+        for name, other in overlapping_settings(root, PAPERLESS_DIRS):
+            errors.append(
+                Error(
+                    f"Source folder {root} overlaps with {name} ({other}).",
+                    hint=(
+                        "Paperless writes and deletes files in its own "
+                        "directories. Keep source folders separate, ideally "
+                        "mounted read-only."
+                    ),
+                    id="sources.E002",
+                ),
+            )
+    return errors

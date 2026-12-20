@@ -66,6 +66,13 @@ The tag push starts `.github/workflows/fork-docker-image.yml`, which pushes `ghc
    cd src && uv run pytest -m "not live" --no-cov
    ```
 
+   If the REST API changed, `src/sources/tests/test_api_compat.py` fails until the OpenAPI baseline matches the new release. Regenerate it and review the diff (upstream's own API changes, see [API.md](API.md#compatibility-with-upstream-clients)):
+
+   ```bash
+   uv run python _fork/tools/upstream_openapi.py $RELEASE
+   git diff --stat _fork/openapi/upstream.json
+   ```
+
    Also check that no migration is missing (`uv run python manage.py makemigrations --check --dry-run`) and that fork migrations still apply: `src/sources/migrations/0001_initial.py` depends only on `documents.0001_initial`, so upstream migration additions and squashes do not conflict.
 
 6. **Open a PR** from the sync branch to `dev` titled "Merge upstream paperless-ngx vX.Y.Z", listing notable upstream changes and resolved conflicts. Merge it with a merge commit (no squash), so upstream history stays intact and the next merge base is correct. The new upstream version reaches `main` with the next fork release (`v<new upstream version>-fork.1`).
@@ -76,7 +83,7 @@ Bug fixes that cannot wait for the next release may be cherry-picked from upstre
 
 - **Fork CI** (`.github/workflows/fork-ci.yml`): on every PR and on pushes to `dev`/`main`, checks the touch points against upstream `main` (latest release). The fork's tests run in upstream's backend job (they are in `testpaths`).
 - **CI load in the fork:** GitHub's runner pool is the bottleneck, so the fork trims upstream CI: push runs only on `dev`/`main` (feature branches are tested by their PR run), backend tests on one Python version (the Docker image's), no upstream Docker builds on PRs. Upstream's path filters stay, so a docs-only PR runs no backend or frontend tests.
-- **CI runners:** the backend test job (the longest job) runs on the owner's self-hosted runner (labels `self-hosted`, `paperless-ngx`; ephemeral Docker container without Docker access). Only pushes and pull requests from this repository use it; pull requests from other repositories always run on GitHub. The runner has no Docker, so the job skips the service containers and the `live` tests there; `.github/workflows/fork-live-tests.yml` runs those on a GitHub runner. All other jobs stay on GitHub, because one runner would run them one after another. **Fallback** when the server is down: set the repository variable `CI_RUNNER` to `github` (Settings → Secrets and variables → Actions → Variables); then the backend job runs on GitHub with the live tests as upstream, and the live-test workflow is skipped. Delete the variable to switch back. Jobs already queued for the self-hosted runner have to be cancelled and re-run.
+- **CI runners:** the backend test job (the longest job) runs on the owner's self-hosted runner (labels `self-hosted`, `paperless-ngx`; ephemeral Docker container without Docker access). Only pushes and pull requests from this repository use it; pull requests from other repositories always run on GitHub. The runner has no Docker, so the job skips the service containers and the `live` tests there; `.github/workflows/fork-live-tests.yml` runs those on a GitHub runner. All other jobs stay on GitHub, because one runner would run them one after another. **Path filters:** backend, frontend, documentation, static analysis, CodeQL and the upstream Docker build have path filters in their `on:` triggers (for pull requests and pushes to `dev`/`main`), so a documentation-only change (e.g. `_fork/*.md`) starts only Lint and Fork CI. The `changes` jobs inside those workflows stay as upstream has them. No branch protection requires these checks; if required checks are added later, a skipped workflow leaves them pending, so they would need an always-running gate job. **Fallback** when the server is down: set the repository variable `CI_RUNNER` to `github` (Settings → Secrets and variables → Actions → Variables); then the backend job runs on GitHub with the live tests as upstream, and the live-test workflow is skipped. Delete the variable to switch back. Jobs already queued for the self-hosted runner have to be cancelled and re-run.
 - **Weekly release check** (`.github/workflows/fork-upstream-check.yml`, Mondays, or manually): if a newer upstream release exists than `dev` contains, it test-merges the release without pushing and opens an issue "Merge upstream release vX.Y.Z" with conflicting files and the touch-point check result.
 - **Docker image** (`.github/workflows/fork-docker-image.yml`): on a fork release tag `vX.Y.Z-fork.N` (pushes `:<tag>`, `:latest`, `:sha-<short>`, linux/amd64) or manually for any branch/tag and platform (pushes `:<input tag>`, `:sha-<short>`).
 - Upstream bots and release jobs that need upstream secrets or would act on fork PRs (issue/PR bots incl. anti-slop auto-close, project labeling, translation string generation, releases) are guarded with `github.repository_owner == 'paperless-ngx'` and therefore skipped in the fork. Crowdin, tag cleanup and repo maintenance already have this guard upstream.
@@ -96,14 +103,15 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src/paperless/urls.py` | 1 | Mount `/api/sources/` |
 | `pyproject.toml` | 3 | Fork test folders in `testpaths` |
 | `.github/workflows/ci-release.yml` | 1 | Skip releases in the fork |
-| `.github/workflows/ci-docs.yml` | 2 | Skip GitHub Pages setup (not configured in the fork); push runs only on `dev`/`main` |
-| `.github/workflows/ci-backend.yml` | 7 | Push runs only on `dev`/`main`; test only the Docker image's Python version; tests on the self-hosted runner without containers and live tests (fallback `vars.CI_RUNNER`), with the system packages GitHub runners have preinstalled |
-| `.github/workflows/ci-docker.yml` | 1 | Skip upstream image builds (fork images: `fork-docker-image.yml`) |
-| `.github/workflows/ci-frontend.yml` | 1 | Push runs only on `dev`/`main` |
+| `.github/workflows/ci-docs.yml` | 6 | Skip GitHub Pages setup (not configured in the fork); push runs only on `dev`/`main`; start only for documentation changes |
+| `.github/workflows/ci-backend.yml` | 13 | Push runs only on `dev`/`main`; start only for backend changes; temporary uv cache on the self-hosted runner when its cache volume is not writable; test only the Docker image's Python version; tests on the self-hosted runner without containers and live tests (fallback `vars.CI_RUNNER`), with the system packages GitHub runners have preinstalled |
+| `.github/workflows/ci-docker.yml` | 5 | Skip upstream image builds (fork images: `fork-docker-image.yml`); start only when the workflow itself changes |
+| `.github/workflows/ci-frontend.yml` | 5 | Push runs only on `dev`/`main`; start only for frontend changes |
 | `.github/workflows/ci-lint.yml` | 1 | Push runs only on `dev`/`main` |
-| `.github/workflows/ci-static-analysis.yml` | 1 | Push runs only on `dev`/`main` |
+| `.github/workflows/ci-static-analysis.yml` | 5 | Push runs only on `dev`/`main`; skip documentation-only changes |
+| `.github/workflows/codeql-analysis.yml` | 4 | Skip documentation-only changes |
 | `README.md` | 1 | Fork preface at the top |
-| `src/documents/consumer.py` | 7 | Index-only: do not store the original (begin/end block), create the `DocumentLocation`, duplicates become locations |
+| `src/documents/consumer.py` | 10 | Index-only: do not store the original (begin/end block), create the `DocumentLocation`, duplicates become locations; safety net: never delete an input file inside a source folder |
 | `src/documents/data_models.py` | 2 | `ConsumableDocument.source_location` for index-only consumption |
 | `src/documents/tasks.py` | 10 | Validate index-only requests, skip barcode splitting and collation; reprocess reads the original via `local_original` |
 | `src/documents/views.py` | 13 | Metadata, email and download/preview read originals of indexed documents from their source (`local_original`, `open_original`, `original_size`, `Content-Length`); page/file operations on indexed documents are rejected (`reject_file_operations`) |
@@ -112,7 +120,9 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src/documents/workflows/actions.py` | 5 | Email and webhook actions attach the original of indexed documents |
 | `src/documents/zone_ocr.py` | 2 | Zone OCR falls back to the original of indexed documents |
 | `src/documents/sanity_checker.py` | 4 | Check the source locations of indexed documents instead of a stored original; location/trash consistency |
-| `src/documents/signals/handlers.py` | 2 | Do not move a (non-existent) original to `EMPTY_TRASH_DIR` for indexed documents |
+| `src/documents/signals/handlers.py` | 5 | Do not move a (non-existent) original to `EMPTY_TRASH_DIR` for indexed documents; never move or delete a file inside a source folder (safety net) |
+| `src/documents/file_handling.py` | 3 | Safety net: never create or remove directories inside a source folder |
+| `src/documents/file_moves.py` | 2 | Safety net: never move files from or into a source folder |
 | `.github/workflows/issue-bot.yml` | 1 | Skip upstream issue bot |
 | `.github/workflows/pr-bot.yml` | 2 | Skip anti-slop auto-close and PR bot |
 | `.github/workflows/project-actions.yml` | 1 | Skip release-drafter labeling |

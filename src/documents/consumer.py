@@ -79,6 +79,7 @@ from paperless.parsers.utils import pdf_born_digital_text
 from sources.consumer import attach_location  # FORK(sources)
 from sources.consumer import is_index_only  # FORK(sources)
 from sources.duplicates import stop_if_duplicate  # FORK(sources)
+from sources.protection import ensure_not_in_source  # FORK(sources)
 
 LOGGING_NAME: Final[str] = "paperless.consumer"
 
@@ -811,6 +812,8 @@ class ConsumerPlugin(
                         self.log.debug(
                             f"Deleting original file {self.input_doc.original_file}",
                         )
+                        # FORK(sources): never delete a file inside a source folder (#52)
+                        ensure_not_in_source(self.input_doc.original_file)
                         self.input_doc.original_file.unlink()
                         self.log.debug(f"Deleting working copy {self.working_copy}")
                         self.working_copy.unlink()
@@ -1237,6 +1240,7 @@ class ConsumerPreflightPlugin(
                     or str(duplicate.pk)
                 )
 
+                ensure_not_in_source(self.input_doc.original_file)  # FORK(sources)
                 Path(self.input_doc.original_file).unlink()
 
                 failure_msg = (
