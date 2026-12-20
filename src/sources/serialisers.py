@@ -695,3 +695,20 @@ class DocumentSourcesSerializer(serializers.Serializer):
     )
     duplicate = serializers.BooleanField()
     locations = DocumentLocationSerializer(many=True)
+
+
+class IndexedDocumentsRequestSerializer(serializers.Serializer):
+    documents = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        max_length=10000,
+        allow_empty=True,
+    )
+
+
+class IndexedDocumentsSerializer(serializers.Serializer):
+    indexed = serializers.ListField(
+        child=serializers.IntegerField(),
+        help_text="The requested documents whose original lives only in a "
+        "source; file operations are rejected for them.",
+    )
+    blocked_operations = serializers.ListField(child=serializers.CharField())

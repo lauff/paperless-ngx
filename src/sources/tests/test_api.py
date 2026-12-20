@@ -1630,6 +1630,75 @@ class TestDocumentLocations:
         assert rest_api_client.get(f"{API}/documents/{document.pk}/").status_code == 200
 
 
+@pytest.mark.django_db
+class TestIndexedDocuments:
+    URL = f"{API}/documents/indexed/"
+
+    def _indexed(self, **kwargs: Any) -> Document:
+        location = DocumentLocationFactory(document__filename=None, **kwargs)
+        return location.document
+
+    def test_returns_indexed_subset(self, admin_client: APIClient) -> None:
+        indexed = self._indexed()
+        stored = DocumentLocationFactory(document__filename="0000001.pdf").document
+        upstream = DocumentFactory()
+        response = admin_client.post(
+            self.URL,
+            {"documents": [upstream.pk, indexed.pk, stored.pk, 999999]},
+            format="json",
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["indexed"] == [indexed.pk]
+        assert data["blocked_operations"] == sorted(BLOCKED_OPERATIONS)
+
+    def test_trashed_location_still_counts(self, admin_client: APIClient) -> None:
+        """Same rule as the backend check: any location status."""
+        document = self._indexed(status="deleted")
+        data = admin_client.post(
+            self.URL,
+            {"documents": [document.pk]},
+            format="json",
+        ).json()
+        assert data["indexed"] == [document.pk]
+
+    def test_empty_and_invalid(self, admin_client: APIClient) -> None:
+        response = admin_client.post(self.URL, {"documents": []}, format="json")
+        assert response.json()["indexed"] == []
+        assert admin_client.post(self.URL, {}, format="json").status_code == 400
+        assert (
+            admin_client.post(
+                self.URL,
+                {"documents": ["x"]},
+                format="json",
+            ).status_code
+            == 400
+        )
+
+    def test_permissions(self, rest_api_client: APIClient) -> None:
+        from django.contrib.auth.models import Permission
+
+        user = UserFactory(username="viewer")
+        mine = self._indexed()
+        mine.owner = user
+        mine.save()
+        theirs = self._indexed()
+        theirs.owner = UserFactory(username="other")
+        theirs.save()
+        rest_api_client.force_authenticate(user)
+        body = {"documents": [mine.pk, theirs.pk]}
+        assert rest_api_client.post(self.URL, body, format="json").status_code == 403
+        user.user_permissions.add(Permission.objects.get(codename="view_document"))
+        user = type(user).objects.get(pk=user.pk)
+        rest_api_client.force_authenticate(user)
+        data = rest_api_client.post(self.URL, body, format="json").json()
+        assert data["indexed"] == [mine.pk]
+
+    def test_unauthenticated(self, rest_api_client: APIClient) -> None:
+        response = rest_api_client.post(self.URL, {"documents": [1]}, format="json")
+        assert response.status_code in (401, 403)
+
+
 # --------------------------------------------------------------------------
 # OpenAPI: only new paths
 # --------------------------------------------------------------------------

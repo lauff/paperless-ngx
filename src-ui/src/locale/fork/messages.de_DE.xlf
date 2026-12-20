@@ -78,6 +78,10 @@
         <source>Up</source>
         <target state="translated">Nach oben</target>
       </trans-unit>
+      <trans-unit id="sources.bulk.blocked" datatype="html">
+        <source>Not available: the selection contains documents indexed from a source. Paperless never changes their originals.</source>
+        <target state="translated">Nicht verfügbar: Die Auswahl enthält Dokumente aus einer Quelle. Paperless verändert deren Originale nie.</target>
+      </trans-unit>
       <trans-unit id="sources.cancel" datatype="html">
         <source>Cancel</source>
         <target state="translated">Abbrechen</target>

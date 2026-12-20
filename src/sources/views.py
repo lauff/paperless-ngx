@@ -45,6 +45,8 @@ from rest_framework.views import APIView
 
 from documents.models import Document
 from documents.permissions import has_perms_owner_aware
+from documents.permissions import permitted_document_ids
+from documents.permissions import user_is_unrestricted
 from sources import conf
 from sources import services
 from sources.exceptions import AuthExpired
@@ -59,6 +61,7 @@ from sources.models import PathRule
 from sources.models import SourceAccount
 from sources.models import SourceDrive
 from sources.operations import BLOCKED_OPERATIONS
+from sources.operations import indexed_document_ids
 from sources.preview import PREVIEW_MAX_FILES
 from sources.preview import RuleErrors
 from sources.preview import preview
@@ -72,6 +75,8 @@ from sources.serialisers import ConnectSerializer
 from sources.serialisers import DocumentSourcesSerializer
 from sources.serialisers import FolderEntrySerializer
 from sources.serialisers import IgnoredItemSerializer
+from sources.serialisers import IndexedDocumentsRequestSerializer
+from sources.serialisers import IndexedDocumentsSerializer
 from sources.serialisers import PathRuleSerializer
 from sources.serialisers import PreviewRequestSerializer
 from sources.serialisers import PreviewSerializer
@@ -730,3 +735,39 @@ class DocumentSourcesView(APIView):
             context={"preferred_id": preferred.pk if preferred else None},
         ).data
         return Response(data)
+
+
+class IndexedDocumentsView(APIView):
+    """Which of the given documents are indexed from a source?
+
+    For the document list's bulk editor: it disables file operations that
+    the backend would reject (``sources.operations``). Documents the user may
+    not view are left out of the answer.
+    """
+
+    permission_classes = (IsAuthenticated,)
+
+    @extend_schema(
+        request=IndexedDocumentsRequestSerializer,
+        responses=IndexedDocumentsSerializer,
+    )
+    def post(self, request: Request) -> Response:
+        serializer = IndexedDocumentsRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = request.user
+        if not user.has_perm("documents.view_document"):
+            raise PermissionDenied
+        visible = Document.objects.filter(
+            pk__in=serializer.validated_data["documents"],
+        )
+        if not user_is_unrestricted(user):
+            visible = visible.filter(pk__in=permitted_document_ids(user))
+        indexed = indexed_document_ids(visible.values_list("pk", flat=True))
+        return Response(
+            IndexedDocumentsSerializer(
+                {
+                    "indexed": indexed,
+                    "blocked_operations": sorted(BLOCKED_OPERATIONS),
+                },
+            ).data,
+        )

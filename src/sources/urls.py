@@ -7,6 +7,7 @@ from rest_framework.routers import SimpleRouter
 from sources.views import AdapterTypesView
 from sources.views import DocumentSourcesView
 from sources.views import IgnoredItemViewSet
+from sources.views import IndexedDocumentsView
 from sources.views import OAuthCallbackView
 from sources.views import PathRuleViewSet
 from sources.views import SourceAccountViewSet
@@ -25,6 +26,11 @@ urlpatterns = [
     path("status/", SourcesStatusView.as_view(), name="status"),
     path("adapters/", AdapterTypesView.as_view(), name="adapters"),
     path("oauth/callback/", OAuthCallbackView.as_view(), name="oauth-callback"),
+    path(
+        "documents/indexed/",
+        IndexedDocumentsView.as_view(),
+        name="documents-indexed",
+    ),
     path(
         "documents/<int:document_id>/",
         DocumentSourcesView.as_view(),

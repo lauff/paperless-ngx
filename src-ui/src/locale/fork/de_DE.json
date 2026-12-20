@@ -128,5 +128,6 @@
   "sources.locations.unreachable": "nicht erreichbar",
   "sources.locations.pending": "Upload ausstehend",
   "sources.delete.note": "Die Originaldatei bleibt in ihrer Quelle unverändert; betroffen ist nur das Dokument in Paperless.",
-  "sources.actions.blocked": "Nicht verfügbar: Das Original liegt in einer Quelle und wird von Paperless nie verändert."
+  "sources.actions.blocked": "Nicht verfügbar: Das Original liegt in einer Quelle und wird von Paperless nie verändert.",
+  "sources.bulk.blocked": "Nicht verfügbar: Die Auswahl enthält Dokumente aus einer Quelle. Paperless verändert deren Originale nie."
 }
