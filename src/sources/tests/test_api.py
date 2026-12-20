@@ -677,6 +677,7 @@ class TestDiscovery:
         )
         assert response.status_code == 503
         assert response.json()["code"] == "source_unavailable"
+        assert "Graph down" not in response.json()["detail"]
 
     def test_not_supported(
         self,
