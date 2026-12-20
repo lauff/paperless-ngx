@@ -114,6 +114,29 @@ Indexes a local folder or mount, read-only. `SourceDrive.external_id` is the abs
     - /srv/documents:/mnt/documents:ro
   ```
 
+- Reacts to changes within seconds through a watcher, see below.
+
+#### Immediate changes (watcher)
+
+The periodic sync (`PAPERLESS_SOURCES_SYNC_CRON`, every 5 minutes by default) finds every change, but late. The watcher process `manage.py sources_local_watch` (Docker: s6 service `svc-sources-watcher`, started next to the consumer) watches all active local drives and queues a normal sync of a drive as soon as its changes have settled. It only watches; it never reads file contents and never writes to the folder. Indexing still happens in the sync task, so moves, renames and deletions are handled exactly as in the periodic sync. The periodic sync stays active as a fallback for anything the watcher misses (e.g. while it was not running).
+
+- **Debounce:** a sync is queued after `PAPERLESS_SOURCES_LOCAL_DEBOUNCE` seconds (default 3) without new events and with unchanged size and modification time of the changed files, so a file that is still being copied or scanned is not indexed half-done. A drive that never settles (a file written continuously) is synced after 5 minutes anyway; a file that changes afterwards becomes a new version.
+- **Running syncs:** while a sync of the drive is running, the drive stays pending and is queued right after the run, so changes made during a run are not lost.
+- **Noise:** events for paths that an exclude rule of the drive matches (hidden files, Office lock files, photo folders …) and for existing files that no include rule matches (e.g. `*.tmp`) do not trigger a sync.
+- **Events or polling:** local file systems use file system events (inotify). They do not work on network file systems, so folders on SMB/CIFS, NFS, sshfs, rclone, WebDAV and similar mounts (detected from `/proc/mounts`) are **polled** every `PAPERLESS_SOURCES_LOCAL_POLLING_INTERVAL` seconds (default 30) instead. If the event watch of a folder fails, e.g. because the inotify watch limit is reached, that folder is polled from then on (logged as a warning). Polling lists the whole folder tree on each poll; raise the interval for very large shares.
+- **Docker Desktop** (macOS, Windows) and some other bind mounts do not pass host file events into the container. Set `PAPERLESS_SOURCES_LOCAL_POLLING=true` there to poll all local folders.
+- **inotify limit:** each watched folder uses one inotify watch. For very large trees raise `fs.inotify.max_user_watches` on the host (`sysctl fs.inotify.max_user_watches=524288`), otherwise the folder falls back to polling.
+- New, removed or deactivated drives are picked up within a minute.
+
+| Variable                                   | Default | Meaning                                                         |
+| ------------------------------------------ | ------- | --------------------------------------------------------------- |
+| `PAPERLESS_SOURCES_LOCAL_WATCH`            | `true`  | Run the watcher. `false`: only the periodic sync finds changes. |
+| `PAPERLESS_SOURCES_LOCAL_POLLING`          | `false` | Poll every local folder instead of using file system events.    |
+| `PAPERLESS_SOURCES_LOCAL_POLLING_INTERVAL` | `30`    | Seconds between two polls of a polled folder (minimum 1).       |
+| `PAPERLESS_SOURCES_LOCAL_DEBOUNCE`         | `3`     | Quiet seconds before a sync is queued.                          |
+
+The watcher only runs when `PAPERLESS_SOURCES_ENABLED=true`; otherwise the service exits and stays down. Outside Docker, run `python3 manage.py sources_local_watch` as an additional long-running process next to `document_consumer`.
+
 ### OneDrive and SharePoint (`onedrive`, `src/sources_onedrive/`)
 
 Personal OneDrive, OneDrive for Business and SharePoint document libraries through Microsoft Graph. Setup of the Entra app and all settings: [GRAPH.md](GRAPH.md). `SourceDrive.external_id` is the Graph drive ID, `root_path` an optional folder inside the drive, `web_url` the drive's web URL.

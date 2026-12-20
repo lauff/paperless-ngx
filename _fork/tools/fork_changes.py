@@ -45,6 +45,8 @@ FORK_OWNED = (
     "src-ui/src/app/sources/",
     "src-ui/src/locale/fork/",
     ".github/workflows/fork-",
+    "docker/rootfs/etc/s6-overlay/s6-rc.d/svc-sources-",
+    "docker/rootfs/etc/s6-overlay/s6-rc.d/user/contents.d/svc-sources-",
     "CLAUDE.md",
 )
 

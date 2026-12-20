@@ -1,0 +1,13 @@
+#!/command/with-contenv /usr/bin/bash
+# shellcheck shell=bash
+# Fork (sources): watches local source folders and queues a sync right after
+# changes. The command exits with status 0 when sources or the watcher are
+# disabled; ./finish then keeps the service down.
+
+cd ${PAPERLESS_SRC_DIR}
+
+if [[ -n "${USER_IS_NON_ROOT}" ]]; then
+	exec python3 manage.py sources_local_watch --skip-checks
+else
+	exec s6-setuidgid paperless python3 manage.py sources_local_watch --skip-checks
+fi
