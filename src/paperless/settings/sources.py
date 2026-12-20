@@ -34,6 +34,10 @@ __all__ = [
     "SOURCES_SECRET_KEY",
     "SOURCES_SYNC_CRON",
     "SOURCES_TMP_DIR",
+    "SOURCES_UPLOAD_APPROVAL",
+    "SOURCES_UPLOAD_CRON",
+    "SOURCES_UPLOAD_DEFAULT_PATH",
+    "SOURCES_UPLOAD_ENABLED",
 ]
 
 # Master switch. When off, no source is synced and paperless behaves like upstream.
@@ -64,6 +68,31 @@ SOURCES_IGNORE_DELETED: bool = get_bool_from_env(
 
 # How often all active drives are synced (crontab, or "disable").
 SOURCES_SYNC_CRON: str = os.getenv("PAPERLESS_SOURCES_SYNC_CRON", "*/5 * * * *")
+
+# --- Upload path back to the sources (outbox), see _fork/UPLOADS.md ---
+
+# Write new uploads (app, scanner, mail, API) once into a source. Off: uploads
+# stay in paperless' own storage as upstream.
+SOURCES_UPLOAD_ENABLED: bool = get_bool_from_env(
+    "PAPERLESS_SOURCES_UPLOAD_ENABLED",
+    "false",
+)
+# When an upload is released to its source: "inbox" (no inbox tag left),
+# "immediate" (right after consumption) or "manual" (only via the API/UI).
+SOURCES_UPLOAD_APPROVAL: str = (
+    os.getenv("PAPERLESS_SOURCES_UPLOAD_APPROVAL", "inbox").strip().lower()
+)
+# Target template for uploads without a storage path, same syntax as a
+# storage path with the drive short name as first segment. Empty: such
+# uploads wait in the outbox until a storage path is set.
+SOURCES_UPLOAD_DEFAULT_PATH: str = os.getenv(
+    "PAPERLESS_SOURCES_UPLOAD_DEFAULT_PATH",
+    "",
+)
+
+# How often the outbox is checked for approved uploads (crontab, or "disable").
+# Approval is also picked up right away when a document is saved.
+SOURCES_UPLOAD_CRON: str = os.getenv("PAPERLESS_SOURCES_UPLOAD_CRON", "*/5 * * * *")
 
 
 # --- OneDrive / SharePoint adapter (Microsoft Graph), see _fork/GRAPH.md ---
@@ -121,6 +150,13 @@ def parse_sources_beat_schedule(value: str) -> dict:
             "schedule": crontab(minute="17"),
             "options": {"expires": 50 * 60.0},
         }
+    if SOURCES_UPLOAD_ENABLED and SOURCES_UPLOAD_CRON.strip() != "disable":
+        minute, hour, day_month, month, day_week = SOURCES_UPLOAD_CRON.split()
+        schedule["Upload approved documents to sources"] = {
+            "task": "sources.tasks.process_outbox",
+            "schedule": crontab(minute, hour, day_week, day_month, month),
+            "options": {"expires": 4.5 * 60.0},
+        }
     if value.strip() == "disable":
         return schedule
     minute, hour, day_month, month, day_week = value.split()
@@ -158,6 +194,7 @@ SOURCES_ENUM_NAME_OVERRIDES: dict[str, str] = {
     "DocumentLocationStatusEnum": "sources.models.DocumentLocation.Status",
     "PathRuleKindEnum": "sources.models.PathRule.Kind",
     "IgnoredItemReasonEnum": "sources.models.IgnoredItem.Reason",
+    "OutboxItemStatusEnum": "sources.models.OutboxItem.Status",
     # Upstream enum that shares the field name "reason"; pinned to its upstream name.
     "ReasonEnum": "paperless.settings.sources._zone_ocr_skip_reasons",
 }

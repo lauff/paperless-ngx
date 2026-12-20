@@ -48,6 +48,7 @@ from documents.permissions import has_perms_owner_aware
 from documents.permissions import permitted_document_ids
 from documents.permissions import user_is_unrestricted
 from sources import conf
+from sources import outbox
 from sources import services
 from sources.exceptions import AuthExpired
 from sources.exceptions import ConnectNotSupported
@@ -57,11 +58,13 @@ from sources.exceptions import UnknownAdapter
 from sources.locations import preferred_location
 from sources.models import DocumentLocation
 from sources.models import IgnoredItem
+from sources.models import OutboxItem
 from sources.models import PathRule
 from sources.models import SourceAccount
 from sources.models import SourceDrive
 from sources.operations import BLOCKED_OPERATIONS
 from sources.operations import indexed_document_ids
+from sources.outbox import upload_state
 from sources.preview import PREVIEW_MAX_FILES
 from sources.preview import RuleErrors
 from sources.preview import preview
@@ -87,6 +90,7 @@ from sources.serialisers import SourceAccountSerializer
 from sources.serialisers import SourceDriveSerializer
 from sources.serialisers import SourcesStatusSerializer
 from sources.serialisers import UnsavedPreviewRequestSerializer
+from sources.serialisers import UploadStateSerializer
 from sources.serialisers import validate_rule_specs
 
 if TYPE_CHECKING:
@@ -721,6 +725,11 @@ class DocumentSourcesView(APIView):
             .order_by("drive__priority", "drive_id", "pk"),
         )
         preferred = preferred_location(document)
+        outbox_item = (
+            OutboxItem.objects.select_related("drive", "document__storage_path")
+            .filter(document=document)
+            .first()
+        )
         # Same rule as the backend check in sources.operations
         indexed = bool(locations) and not document.filename
         data = DocumentSourcesSerializer(
@@ -731,10 +740,64 @@ class DocumentSourcesView(APIView):
                 "blocked_operations": sorted(BLOCKED_OPERATIONS) if indexed else [],
                 "duplicate": len(locations) > 1,
                 "locations": locations,
+                "upload": upload_state(outbox_item) if outbox_item else None,
             },
             context={"preferred_id": preferred.pk if preferred else None},
         ).data
         return Response(data)
+
+
+class DocumentUploadView(APIView):
+    """Approve the upload of a document to its source now (#47).
+
+    Needed in the ``manual`` approval mode; in every mode it also retries a
+    failed upload (e.g. after fixing the storage path). Requires the right to
+    change the document.
+    """
+
+    permission_classes = (IsAuthenticated,)
+
+    @extend_schema(request=None, responses=UploadStateSerializer)
+    def post(self, request: Request, document_id: int) -> Response:
+        document = get_object_or_404(
+            Document.objects.select_related("owner"),
+            pk=document_id,
+        )
+        user = request.user
+        if not user.has_perm("documents.view_document") or not (
+            user.is_superuser or has_perms_owner_aware(user, "view_document", document)
+        ):
+            if user.has_perm("documents.view_document"):
+                raise NotFound
+            raise PermissionDenied
+        if not user.has_perm("documents.change_document") or not (
+            user.is_superuser
+            or has_perms_owner_aware(user, "change_document", document)
+        ):
+            raise PermissionDenied
+        if not conf.upload_enabled():
+            raise Conflict(
+                detail={
+                    "detail": _("Uploads to sources are disabled."),
+                    "code": "disabled",
+                },
+            )
+        item = (
+            OutboxItem.objects.select_related("document", "document__storage_path")
+            .filter(document=document)
+            .first()
+        )
+        if item is None:
+            raise Conflict(
+                detail={
+                    "detail": _("This document is not waiting for an upload."),
+                    "code": "not_in_outbox",
+                },
+            )
+        with transaction.atomic():
+            outbox.approve(item)
+        item.refresh_from_db()
+        return Response(UploadStateSerializer(upload_state(item)).data)
 
 
 class IndexedDocumentsView(APIView):
