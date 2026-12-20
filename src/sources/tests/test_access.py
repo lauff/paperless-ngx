@@ -324,6 +324,28 @@ class TestCleanupTmpDir:
     def test_missing_dir(self, tmp_root: Path) -> None:
         assert cleanup_tmp_dir() == 0
 
+    def test_borrowed_copies_survive_with_old_mtime(self, tmp_root: Path) -> None:
+        # Queued copies carry the source file's (old) mtime; only their
+        # creation time counts, with a long grace period.
+        borrowed = tmp_root / "borrowed"
+        borrowed.mkdir(parents=True)
+        copy = borrowed / "abc.pdf"
+        copy.write_bytes(b"x")
+        past = time.time() - 365 * 24 * 3600
+        os.utime(copy, (past, past))
+        os.utime(borrowed, (past, past))
+        assert cleanup_tmp_dir() == 0
+        assert copy.exists()
+
+    def test_borrowed_copies_expire(self, tmp_root: Path) -> None:
+        borrowed = tmp_root / "borrowed"
+        borrowed.mkdir(parents=True)
+        (borrowed / "abc.pdf").write_bytes(b"x")
+        (borrowed / "stray").mkdir()
+        assert cleanup_tmp_dir(borrowed_max_age_seconds=0) == 2
+        assert borrowed.is_dir()
+        assert list(borrowed.iterdir()) == []
+
 
 class TestTmpDirCheck:
     def test_default_ok(self, settings: Settings, tmp_path: Path) -> None:

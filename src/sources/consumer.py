@@ -150,13 +150,13 @@ def attach_location(
 ) -> DocumentLocation | None:
     """Create (or move) the ``DocumentLocation`` of a freshly consumed document.
 
-    Runs inside the consumer's transaction. A new version of an existing
-    document keeps the locations of its root document; they are updated by
-    the event handling, not here.
+    Runs inside the consumer's transaction. For a new version (the only file
+    of a document changed) the location stays on the root document and gets
+    the new checksum.
     """
     from sources.duplicates import store_location
 
-    if not is_index_only(input_doc) or input_doc.root_document_id is not None:
+    if not is_index_only(input_doc):
         return None
     spec = LocationSpec.from_dict(input_doc.source_location)
     return store_location(document, spec, sha256=document.checksum or "")
