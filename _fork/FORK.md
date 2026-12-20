@@ -32,7 +32,7 @@ Target design, compared options and open points: [ARCHITECTURE.md](ARCHITECTURE.
 - **Change tracking:** detect external moves, renames, modifications and deletions and update the index accordingly (update path, reprocess, mark as missing).
 - **Archive and thumbnails** in a separate directory outside the user's structure.
 - **Sanity checker** adapted to externally managed files (changes are expected, not an error).
-- **Merge upstream regularly** (`paperless-ngx/paperless-ngx`, branch `dev`).
+- **Merge upstream releases** (`paperless-ngx/paperless-ngx`, tags `vX.Y.Z`; never upstream `dev`). Releases go into `dev` first; `main` only carries fork releases (`vX.Y.Z-fork.N`). Process: [UPSTREAM.md](UPSTREAM.md).
 
 ## Rejected alternatives
 
