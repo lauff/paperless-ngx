@@ -9,6 +9,7 @@
   sources. Files with identical content share one document.
 * :class:`PathRule` / :class:`IgnoredItem` - which files of a drive are
   indexed.
+* :class:`OutboxItem` - an upload waiting to be written once into a source.
 
 All tables live in this app, so upstream migrations stay conflict-free. No
 model here ever touches the files it describes.
@@ -339,3 +340,74 @@ class IgnoredItem(models.Model):
 
     def __str__(self) -> str:
         return f"{self.drive.short_name}:{self.path}"
+
+
+class OutboxItem(SoftDeleteModel):
+    """An uploaded document whose original waits to be written to a source.
+
+    Soft-deletable like ``Document``, so moving a waiting upload to the trash
+    and restoring it keeps its place in the outbox.
+
+    Created when a new upload (app, scanner, mail, API) has been consumed
+    while ``PAPERLESS_SOURCES_UPLOAD_ENABLED`` is on. Until the upload is
+    done, the original is paperless' own stored file in ``ORIGINALS_DIR``
+    (the outbox). After the upload the document is an indexed document like
+    any other and this row stays as a record with status ``done``; nothing is
+    ever written again. See ``sources.outbox`` and ``_fork/UPLOADS.md``.
+    """
+
+    class Status(models.TextChoices):
+        #: Waiting for approval or for a valid target.
+        WAITING = "waiting", _("Waiting for approval")
+        #: Approved, the upload task is queued.
+        QUEUED = "queued", _("Queued")
+        #: The upload has started. Also the marker that protects against a
+        #: second upload after a crash (see ``sources.outbox.upload``).
+        UPLOADING = "uploading", _("Uploading")
+        DONE = "done", _("Uploaded")
+        #: The target is invalid or does not accept uploads; re-checked when
+        #: the document changes.
+        FAILED = "failed", _("Failed")
+
+    document = models.OneToOneField(
+        "documents.Document",
+        on_delete=models.CASCADE,
+        related_name="outbox_item",
+        verbose_name=_("document"),
+    )
+    status = models.CharField(
+        _("status"),
+        max_length=16,
+        choices=Status.choices,
+        default=Status.WAITING,
+        db_index=True,
+    )
+    #: Set by an explicit approval (API) in ``manual`` mode, or recorded when
+    #: an automatic approval queued the upload.
+    approved_at = models.DateTimeField(_("approved"), null=True, blank=True)
+    # Target, recorded when the upload starts (and the result afterwards).
+    drive = models.ForeignKey(
+        SourceDrive,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="outbox_items",
+        verbose_name=_("target drive"),
+    )
+    folder = models.TextField(_("target folder"), blank=True)
+    file_name = models.CharField(_("target file name"), max_length=1024, blank=True)
+    external_id = models.CharField(_("external ID"), max_length=1024, blank=True)
+    path = models.TextField(_("uploaded path"), blank=True)
+    error = models.TextField(_("error"), blank=True)
+    attempts = models.PositiveIntegerField(_("attempts"), default=0)
+    created = models.DateTimeField(_("created"), auto_now_add=True)
+    modified = models.DateTimeField(_("modified"), auto_now=True)
+    uploaded_at = models.DateTimeField(_("uploaded"), null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("outbox item")
+        verbose_name_plural = _("outbox items")
+        ordering = ("created", "pk")
+
+    def __str__(self) -> str:
+        return f"Outbox item of document {self.document_id} ({self.status})"
