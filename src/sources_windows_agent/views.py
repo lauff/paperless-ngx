@@ -69,7 +69,7 @@ def ws_url(request: Request) -> str:
     parts = urlsplit(_base_url(request))
     scheme = "wss" if parts.scheme == "https" else "ws"
     return urlunsplit(
-        (scheme, parts.netloc, parts.path.rstrip("/") + conf.WS_PATH, "", "")
+        (scheme, parts.netloc, parts.path.rstrip("/") + conf.WS_PATH, "", ""),
     )
 
 
