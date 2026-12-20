@@ -27,6 +27,7 @@ from sources.adapters import ChangeType
 from sources.adapters import SourceAdapter
 from sources.adapters import SourceItem
 from sources.exceptions import ItemNotFound
+from sources.exceptions import PreviewNotSupported
 from sources.exceptions import UploadNotSupported
 
 if TYPE_CHECKING:
@@ -341,6 +342,61 @@ class AdapterContract:
                 Path(path).read_bytes()
         self._next(harness, cursor)
         assert harness.snapshot() == before
+
+    # --- preview (list_paths) ---
+
+    @staticmethod
+    def _state_files() -> set[tuple[str, int]]:
+        base = conf.state_dir()
+        if not base.exists():
+            return set()
+        return {
+            (p.as_posix(), p.stat().st_mtime_ns) for p in base.rglob("*") if p.is_file()
+        }
+
+    def test_list_paths_unsupported_raises(self, harness: AdapterHarness) -> None:
+        if type(harness.adapter).capabilities.preview:
+            pytest.skip("adapter supports preview")
+        with pytest.raises(PreviewNotSupported):
+            list(harness.adapter.list_paths())
+
+    def test_list_paths_matches_full_listing(self, harness: AdapterHarness) -> None:
+        if not type(harness.adapter).capabilities.preview:
+            pytest.skip("adapter does not support preview")
+        harness.create("/a.pdf", b"a")
+        harness.create("/F/b.pdf", b"b")
+        harness.create("/F/G/c d.pdf", b"c")
+        listed = list(harness.adapter.list_paths())
+        assert len(listed) == len(set(listed))
+        for path in listed:
+            assert path.startswith("/")
+            assert posixpath.normpath(path) == path
+        events, _ = self._initial(harness)
+        assert set(listed) == _paths(events)
+
+    def test_list_paths_limit(self, harness: AdapterHarness) -> None:
+        if not type(harness.adapter).capabilities.preview:
+            pytest.skip("adapter does not support preview")
+        for i in range(5):
+            harness.create(f"/f{i}.pdf", b"x")
+        assert len(list(harness.adapter.list_paths(limit=3))) == 3
+        assert len(list(harness.adapter.list_paths(limit=10))) == 5
+
+    def test_list_paths_has_no_side_effects(self, harness: AdapterHarness) -> None:
+        if not type(harness.adapter).capabilities.preview:
+            pytest.skip("adapter does not support preview")
+        harness.create("/a.pdf", b"a")
+        _, cursor = self._initial(harness)
+        harness.create("/new.pdf", b"n")
+        harness.settle()
+        source_before = harness.snapshot()
+        state_before = self._state_files()
+        assert "/new.pdf" in set(harness.adapter.list_paths())
+        assert harness.snapshot() == source_before
+        assert self._state_files() == state_before
+        # the stored cursor still sees the new file: list_paths kept no state
+        events, _ = self._next(harness, cursor)
+        assert _paths(events, ChangeType.CREATED) == {"/new.pdf"}
 
     # --- upload ---
 

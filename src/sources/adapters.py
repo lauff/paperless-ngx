@@ -34,11 +34,18 @@ from typing import BinaryIO
 from typing import ClassVar
 
 from sources import conf
+from sources.exceptions import ConnectNotSupported
+from sources.exceptions import PreviewNotSupported
 from sources.exceptions import UploadNotSupported
 
 if TYPE_CHECKING:
     import datetime
     from collections.abc import Iterator
+
+    from sources.connect import AccountInfo
+    from sources.connect import AuthStart
+    from sources.connect import AvailableDrive
+    from sources.connect import FolderEntry
 
 
 def normalize_path(path: str) -> str:
@@ -133,6 +140,11 @@ class Capabilities:
     stable_ids: bool = False
     upload: bool = False
     streaming: bool = True
+    #: ``list_paths`` is implemented (rule preview before the first sync).
+    preview: bool = False
+    #: ``start_auth``/``finish_auth``/``list_available_drives`` are implemented
+    #: (accounts are connected through a browser sign-in, e.g. OAuth).
+    interactive_auth: bool = False
 
 
 class SourceAdapter(abc.ABC):
@@ -231,3 +243,74 @@ class SourceAdapter(abc.ABC):
         but lies outside the source. Used by the path rule engine (#64).
         """
         return None
+
+    # --- preview ------------------------------------------------------------
+
+    def list_paths(self, limit: int | None = None) -> Iterator[str]:
+        """Yield the source paths of all files, at most ``limit``.
+
+        Used for the path rule preview before a drive is saved or synced, so
+        it must be cheap and side-effect free: no hashing, no stored state,
+        no cursor. Paths are normalized (:func:`normalize_path`), only files
+        are reported. Path rules are applied by the caller, not here. Only
+        available when ``capabilities.preview`` is true; raises
+        :class:`~sources.exceptions.PreviewNotSupported` otherwise.
+        """
+        raise PreviewNotSupported(self.type_key)
+
+    # --- connecting accounts (optional, see sources.connect) ----------------
+    #
+    # Class methods, because they run before a drive (or an account) exists.
+    # The adapter stays stateless: the view creates ``state``, keeps
+    # ``AuthStart.session_data`` in the user's session and passes it back.
+
+    @classmethod
+    def start_auth(
+        cls,
+        *,
+        redirect_uri: str,
+        state: str,
+        kind: str | None = None,
+    ) -> AuthStart:
+        """Begin a browser sign-in. ``kind`` is a ``SourceAccount.Kind`` value."""
+        raise ConnectNotSupported(cls.type_key)
+
+    @classmethod
+    def finish_auth(
+        cls,
+        *,
+        redirect_uri: str,
+        params: dict[str, str],
+        session_data: dict[str, Any],
+    ) -> AccountInfo:
+        """Complete the sign-in with the callback's query ``params``.
+
+        Raises :class:`~sources.exceptions.AuthExpired` or ``ValueError``
+        with a readable message.
+        """
+        raise ConnectNotSupported(cls.type_key)
+
+    @classmethod
+    def admin_consent_url(cls, *, redirect_uri: str, state: str, tenant: str) -> str:
+        """URL where a tenant admin grants consent (business accounts)."""
+        raise ConnectNotSupported(cls.type_key)
+
+    @classmethod
+    def list_available_drives(
+        cls,
+        account: Any,
+        *,
+        search: str | None = None,
+    ) -> list[AvailableDrive]:
+        """Drives and libraries of ``account`` that can be added as sources."""
+        raise ConnectNotSupported(cls.type_key)
+
+    @classmethod
+    def list_folders(
+        cls,
+        account: Any,
+        drive_external_id: str,
+        path: str = "/",
+    ) -> list[FolderEntry]:
+        """Sub folders of ``path`` in a drive, for choosing the root folder."""
+        raise ConnectNotSupported(cls.type_key)
