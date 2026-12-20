@@ -105,7 +105,7 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src/documents/consumer.py` | 7 | Index-only: do not store the original (begin/end block), create the `DocumentLocation`, duplicates become locations |
 | `src/documents/data_models.py` | 2 | `ConsumableDocument.source_location` for index-only consumption |
 | `src/documents/tasks.py` | 10 | Validate index-only requests, skip barcode splitting and collation; reprocess reads the original via `local_original` |
-| `src/documents/views.py` | 10 | Metadata, email and download/preview read originals of indexed documents from their source (`local_original`, `open_original`, `original_size`, `Content-Length`) |
+| `src/documents/views.py` | 13 | Metadata, email and download/preview read originals of indexed documents from their source (`local_original`, `open_original`, `original_size`, `Content-Length`); page/file operations on indexed documents are rejected (`reject_file_operations`) |
 | `src/documents/bulk_download.py` | 4 | Bulk download reads originals via `local_original` |
 | `src/documents/management/commands/document_thumbnails.py` | 5 | Thumbnail regeneration reads originals via `local_original`, releases them per document |
 | `src/documents/workflows/actions.py` | 5 | Email and webhook actions attach the original of indexed documents |
