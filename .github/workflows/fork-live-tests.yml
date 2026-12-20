@@ -1,0 +1,76 @@
+# Live tests (Gotenberg, Tika, Greenmail, nginx) on a GitHub runner.
+# The backend tests run on the fork's self-hosted runner, which has no Docker,
+# so they skip the live tests there (see _fork/UPSTREAM.md, "CI runners").
+# Not needed when ci-backend.yml itself runs on GitHub: with vars.CI_RUNNER
+# set to "github", and for pull requests from other repositories.
+name: Fork Live Tests
+on:
+  push:
+    branches: [dev, main]
+    paths:
+      - 'src/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'docker/compose/docker-compose.ci-test.yml'
+      - '.github/workflows/fork-live-tests.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'docker/compose/docker-compose.ci-test.yml'
+      - '.github/workflows/fork-live-tests.yml'
+  workflow_dispatch:
+concurrency:
+  group: fork-live-${{ github.event.pull_request.number || ((github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main') && github.run_id) || github.ref }}
+  cancel-in-progress: true
+env:
+  DEFAULT_UV_VERSION: "0.13.x"
+  UV_LINK_MODE: copy
+permissions: {}
+jobs:
+  live:
+    name: Live tests
+    if: vars.CI_RUNNER != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start containers
+        run: |
+          docker compose --file docker/compose/docker-compose.ci-test.yml pull --quiet
+          docker compose --file docker/compose/docker-compose.ci-test.yml up --detach
+      - name: Set up Python
+        id: setup-python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.DEFAULT_UV_VERSION }}
+          enable-cache: true
+          python-version: ${{ steps.setup-python.outputs.python-version }}
+      - name: Install system dependencies
+        timeout-minutes: 12
+        uses: $/.github/actions/apt-install
+        with:
+          packages: unpaper tesseract-ocr ghostscript poppler-utils qpdf
+      - name: Install Python dependencies
+        env:
+          PYTHON_VERSION: ${{ steps.setup-python.outputs.python-version }}
+        run: uv sync --python "${PYTHON_VERSION}" --group testing --frozen
+      - name: Run live tests
+        env:
+          PAPERLESS_CI_TEST: 1
+          PYTHON_VERSION: ${{ steps.setup-python.outputs.python-version }}
+        run: uv run --python "${PYTHON_VERSION}" --dev --frozen pytest -m live --no-cov
+      - name: Stop containers
+        if: always()
+        run: |
+          docker compose --file docker/compose/docker-compose.ci-test.yml logs
+          docker compose --file docker/compose/docker-compose.ci-test.yml down

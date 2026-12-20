@@ -328,6 +328,22 @@ class TestSnapshotStore:
         assert len(remaining) == KEEP
         assert tokens[-1] in remaining
 
+    def test_new_snapshot_kept_with_equal_timestamps(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Coarse file system timestamps (e.g. in containers) must not make
+        pruning keep too many snapshots or drop the new one."""
+        store = SnapshotStore(tmp_path, "/root")
+        for _ in range(KEEP + 2):
+            token = store.save({})
+            for f in store.dir.glob("*.json.gz"):
+                os.utime(f, ns=(1, 1))
+            remaining = set(store.tokens())
+            assert token in remaining
+            assert len(remaining) <= KEEP
+
     @pytest.mark.parametrize(
         "token",
         [None, "", "../../etc/passwd", "zz", "0123456789abcdef0123456789abcdef"],
