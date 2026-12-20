@@ -9,6 +9,8 @@ from celery.signals import task_postrun
 from django.core.signals import request_finished
 from django.db import transaction
 from django.db.models.signals import m2m_changed
+from django.db.models.signals import post_delete
+from django.db.models.signals import post_save
 from django.db.models.signals import pre_delete
 from django.dispatch import receiver
 
@@ -116,3 +118,16 @@ def _reevaluate(document_id: int | None) -> None:
     )
     if item_id is not None:
         transaction.on_commit(lambda: evaluate_by_id(item_id))
+
+
+@receiver(post_save, sender="sources.SourceDrive", dispatch_uid="sources_roots_saved")
+@receiver(
+    post_delete,
+    sender="sources.SourceDrive",
+    dispatch_uid="sources_roots_deleted",
+)
+def forget_protected_roots(sender: Any, **kwargs: Any) -> None:
+    """Drives changed: re-read the protected source folders (#52)."""
+    from sources.protection import invalidate_roots
+
+    invalidate_roots()
