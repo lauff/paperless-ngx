@@ -70,7 +70,16 @@ REAUTH_MESSAGE: Final[str] = gettext_noop(
 SOURCE_APPS: Final[tuple[str, ...]] = ("sources", "sources_local", "sources_onedrive")
 
 #: Models that are not exported, with the reason.
-NOT_EXPORTED_MODELS: Final[dict[str, str]] = {}
+NOT_EXPORTED_MODELS: Final[dict[str, str]] = {
+    "sources.outboxitem": (
+        "transient upload queue; done items are only a record, pending uploads "
+        "keep their stored original, which the upstream exporter exports"
+    ),
+    "sources.pendingitem": (
+        "transient work queue; rebuilt by the next sync, which re-queues every "
+        "file without a location"
+    ),
+}
 
 
 def manifest_querysets() -> dict[str, QuerySet[Any]]:
