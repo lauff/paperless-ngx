@@ -273,7 +273,7 @@ def finish(
     )
     if response.status_code != 200:
         error, description = _error_text(response)
-        logger.warning("Microsoft token exchange failed: %s", error)
+        logger.warning("Microsoft sign-in failed at code exchange: %s", error)
         msg = f"Microsoft sign-in failed: {error} {description.split(chr(10))[0]}"
         raise OAuthError(msg.strip())
     body = response.json()
@@ -380,7 +380,7 @@ class TokenManager:
             if response.status_code != 200:
                 error, _ = _error_text(response)
                 if error in {"invalid_grant", "interaction_required", "invalid_client"}:
-                    logger.warning("Microsoft token refresh rejected: %s", error)
+                    logger.warning("Microsoft sign-in renewal rejected: %s", error)
                     msg = (
                         "The Microsoft sign-in is no longer valid "
                         f"({error}); sign in again."
