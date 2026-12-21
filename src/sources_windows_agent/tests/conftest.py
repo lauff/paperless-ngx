@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 import pytest
 from django.core.cache import cache
 
+from sources.testing import migration_rows
 from sources_windows_agent import services
 from sources_windows_agent.testing import harness
 from sources_windows_agent.tests.agent_fixtures import agent_settings  # noqa: F401
@@ -51,3 +52,8 @@ def paired(admin_user: User) -> services.PairResult:
 @pytest.fixture
 def device(paired: services.PairResult) -> AgentDevice:
     return paired.device
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_teardown(item: pytest.Item) -> Iterator[None]:
+    return (yield from migration_rows.restore_after_teardown(item))
