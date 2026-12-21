@@ -157,7 +157,7 @@ def pair(
             record_pair_failure(ip)
             raise PairingError("invalid code")
         device = (
-            AgentDevice.objects.select_for_update()
+            AgentDevice.objects.select_for_update(of=("self",))
             .select_related("account")
             .filter(device_id=device_id)
             .first()
@@ -374,7 +374,9 @@ def enable_share(
         raise ShareMissing(share.share_id)
     with transaction.atomic():
         share = (
-            AgentShare.objects.select_for_update()
+            # of=("self",): PostgreSQL refuses FOR UPDATE on the nullable
+            # side of the outer join to ``drive`` (500 on enable, #153)
+            AgentShare.objects.select_for_update(of=("self",))
             .select_related(
                 "device__account",
                 "drive",
@@ -436,6 +438,23 @@ def share_for_drive(drive: Any) -> AgentShare | None:
     return (
         AgentShare.objects.select_related("device", "device__account")
         .filter(drive_id=drive.pk)
+        .first()
+    )
+
+
+def share_for_unsaved_drive(drive: Any) -> AgentShare | None:
+    """The share an unsaved drive of the agent's account would index.
+
+    Unsaved drives come from the rule preview and path test before a share
+    is enabled: ``external_id`` is the share ID, the account is the PC's.
+    """
+    account_pk = getattr(getattr(drive, "account", None), "pk", None)
+    share_id = getattr(drive, "external_id", None)
+    if account_pk is None or not share_id:
+        return None
+    return (
+        AgentShare.objects.select_related("device", "device__account")
+        .filter(device__account_id=account_pk, share_id=share_id)
         .first()
     )
 

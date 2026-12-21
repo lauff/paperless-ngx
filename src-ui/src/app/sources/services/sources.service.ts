@@ -120,6 +120,10 @@ export class SourcesService {
     return this.http.get<SourceDrive[]>(this.url('drives/'))
   }
 
+  getDrive(id: number): Observable<SourceDrive> {
+    return this.http.get<SourceDrive>(this.url(`drives/${id}/`))
+  }
+
   createDrive(drive: SourceDrive): Observable<SourceDrive> {
     return this.http.post<SourceDrive>(this.url('drives/'), drive)
   }

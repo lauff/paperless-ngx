@@ -12,6 +12,7 @@ import { AgentDevice, AgentShare } from '../../data/windows-agent'
 import { SourcesService } from '../../services/sources.service'
 import { WindowsAgentService } from '../../services/windows-agent.service'
 import { DriveRulesDialogComponent } from '../drive-rules-dialog/drive-rules-dialog.component'
+import { EnableShareDialogComponent } from '../enable-share-dialog/enable-share-dialog.component'
 import { PairWindowsPcDialogComponent } from '../pair-windows-pc-dialog/pair-windows-pc-dialog.component'
 import {
   DEVICES_REFRESH_MS,
@@ -238,29 +239,70 @@ describe('WindowsAgentsComponent', () => {
     expect(agentService.listDevices).toHaveBeenCalledTimes(3)
   })
 
-  it('enables a new share and offers its rules', () => {
+  it('enables a new share after choosing its rules in a dialog', () => {
     create()
     const changed = jest.fn()
     component.changed.subscribe(changed)
-    const enable = jest
-      .spyOn(agentService, 'enableShare')
-      .mockReturnValue(of(newDrive))
+    jest.spyOn(sourcesService, 'defaultRules').mockReturnValue(of([]))
+    const enable = jest.spyOn(agentService, 'enableShare')
+    const info = jest.spyOn(toast, 'showInfo')
+    shareEls()[0].query(By.css('.enable-share')).nativeElement.click()
+    // nothing is enabled before the dialog is confirmed
+    expect(enable).not.toHaveBeenCalled()
+    const dialog = modal.componentInstance as EnableShareDialogComponent
+    expect(dialog).toBeInstanceOf(EnableShareDialogComponent)
+    expect(dialog.share()?.id).toBe(20)
+    expect(dialog.device()?.id).toBe(1)
+    modal.close(newDrive)
+    expect(info).toHaveBeenCalledWith(expect.stringContaining('Documents'))
+    expect(changed).toHaveBeenCalledTimes(1)
+  })
+
+  it('does nothing when the enable dialog is cancelled', () => {
+    create()
+    const changed = jest.fn()
+    component.changed.subscribe(changed)
+    jest.spyOn(sourcesService, 'defaultRules').mockReturnValue(of([]))
+    shareEls()[0].query(By.css('.enable-share')).nativeElement.click()
+    modal.dismiss()
+    expect(changed).not.toHaveBeenCalled()
+  })
+
+  it('opens the rules of a share with a source', () => {
+    create()
+    const changed = jest.fn()
+    component.changed.subscribe(changed)
+    const drive = { ...newDrive, id: 30, name: 'Scans (Office PC)' }
+    const get = jest
+      .spyOn(sourcesService, 'getDrive')
+      .mockReturnValue(of(drive))
     jest.spyOn(sourcesService, 'getRules').mockReturnValue(of([]))
     jest
       .spyOn(sourcesService, 'listIgnored')
       .mockReturnValue(
         of({ count: 0, next: null, previous: null, results: [] })
       )
-    const info = jest.spyOn(toast, 'showInfo')
-    shareEls()[0].query(By.css('.enable-share')).nativeElement.click()
-    expect(enable).toHaveBeenCalledWith(20)
-    expect(info).toHaveBeenCalledWith(expect.stringContaining('Documents'))
-    expect(changed).toHaveBeenCalledTimes(1)
+    // only shares with a source have rules
+    expect(shareEls()[0].query(By.css('.edit-share-rules'))).toBeNull()
+    shareEls()[1].query(By.css('.edit-share-rules')).nativeElement.click()
+    expect(get).toHaveBeenCalledWith(30)
     const dialog = modal.componentInstance as DriveRulesDialogComponent
     expect(dialog).toBeInstanceOf(DriveRulesDialogComponent)
-    expect(dialog.drive()).toEqual(newDrive)
+    expect(dialog.drive()).toEqual(drive)
     modal.close()
-    expect(changed).toHaveBeenCalledTimes(2)
+    expect(changed).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports rules that cannot be loaded', () => {
+    create()
+    jest
+      .spyOn(sourcesService, 'getDrive')
+      .mockReturnValue(throwError(() => new Error('404')))
+    const error = jest.spyOn(toast, 'showError')
+    component.editRules(component.devices()[0].shares[1])
+    expect(error).toHaveBeenCalled()
+    component.editRules(component.devices()[0].shares[0])
+    expect(sourcesService.getDrive).toHaveBeenCalledTimes(1)
   })
 
   it('re-enables a share with an existing source without the rules dialog', () => {
@@ -276,7 +318,10 @@ describe('WindowsAgentsComponent', () => {
     expect(open).not.toHaveBeenCalled()
   })
 
-  it('explains why enabling failed', () => {
+  it('explains why re-enabling failed', () => {
+    ;(agentService.listDevices as jest.Mock).mockReturnValue(
+      of([device({ shares: [share({ state: 'disabled', drive: 30 })] })])
+    )
     create()
     const error = jest.spyOn(toast, 'showError')
     const enable = jest.spyOn(agentService, 'enableShare')
@@ -286,7 +331,7 @@ describe('WindowsAgentsComponent', () => {
       ['other', 'could not be enabled'],
     ]) {
       enable.mockReturnValueOnce(throwError(() => ({ error: { code } })))
-      component.enable(component.devices()[0].shares[0])
+      component.enable(component.devices()[0], component.devices()[0].shares[0])
       expect(error).toHaveBeenLastCalledWith(
         expect.stringContaining(text),
         expect.anything()
@@ -312,13 +357,12 @@ describe('WindowsAgentsComponent', () => {
   })
 
   it('keeps the button disabled while the request runs', () => {
+    ;(agentService.listDevices as jest.Mock).mockReturnValue(
+      of([device({ shares: [share({ state: 'disabled', drive: 30 })] })])
+    )
     create()
     const response = new Subject<SourceDrive>()
     jest.spyOn(agentService, 'enableShare').mockReturnValue(response)
-    jest.spyOn(modalService, 'open').mockReturnValue({
-      componentInstance: { drive: { set: jest.fn() } },
-      closed: of(),
-    } as any)
     const button = shareEls()[0].query(By.css('.enable-share'))
     button.nativeElement.click()
     fixture.detectChanges()

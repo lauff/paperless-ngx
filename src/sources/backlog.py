@@ -323,7 +323,9 @@ def claim_next() -> PendingItem | None:
         if busy >= conf.consume_concurrency():
             return None
         item = (
-            PendingItem.objects.select_for_update(skip_locked=True)
+            # of=("self",): lock the row only, not its drive and account
+            # (other claims would skip every row of that drive, #153)
+            PendingItem.objects.select_for_update(skip_locked=True, of=("self",))
             .filter(status=PendingItem.Status.PENDING, drive__active=True)
             .order_by("-priority", "pk")
             .select_related("drive", "drive__account")

@@ -94,10 +94,15 @@
                   <span class="small text-muted ms-1 share-drive" i18n="@@sources.agent.share.source">(source "{{ share.drive_name }}")</span>
                 }
               </div>
+              @if (share.drive !== null) {
+                <button type="button" class="btn btn-sm btn-outline-secondary edit-share-rules" (click)="editRules(share)" [disabled]="isBusy('rules-' + share.id)">
+                  <pngx-bs-icon name="funnel" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.page.rules">Rules</ng-container>
+                </button>
+              }
               @if (share.state === 'enabled') {
                 <button type="button" class="btn btn-sm btn-outline-secondary disable-share" (click)="disable(share)" [disabled]="isBusy('share-' + share.id)" i18n="@@sources.agent.share.disable">Stop indexing</button>
               } @else if (canEnable(device, share)) {
-                <button type="button" class="btn btn-sm btn-outline-primary enable-share" (click)="enable(share)" [disabled]="isBusy('share-' + share.id)" i18n="@@sources.agent.share.enable">Index</button>
+                <button type="button" class="btn btn-sm btn-outline-primary enable-share" (click)="enable(device, share)" [disabled]="isBusy('share-' + share.id)" i18n="@@sources.agent.share.enable">Index</button>
               }
             </li>
           } @empty {

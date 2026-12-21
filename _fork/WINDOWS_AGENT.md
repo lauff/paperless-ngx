@@ -22,8 +22,9 @@ Pairing again with the same PC (e.g. after reinstalling the agent) keeps the dev
 ## 2. Choose and enable folders
 
 1. In the agent, choose the folders Paperless may see. For each folder, decide whether **uploads are allowed** (see step 4). Folders in OneDrive with "files on demand" are skipped by default, so the agent never triggers downloads; index OneDrive through the OneDrive adapter instead.
-2. The folders appear in Paperless below the PC as _pending_. Click **Index** to turn a folder into a source. Paperless creates the source with the default path rules and opens its **Rules** right away.
-3. Path rules work as for every source ([PATH_RULES.md](PATH_RULES.md)). Windows paths can be pasted as absolute rules, e.g. `D:\Scans\Archive\**` or `\\nas\docs\Old\**`; they are translated to paths inside the folder.
+2. The folders appear in Paperless below the PC as _pending_. Click **Index** to turn a folder into a source: a dialog asks for the source name and the **include and exclude rules**, like adding a OneDrive folder (default rules preloaded, path test). Nothing is indexed before you confirm.
+3. Path rules work as for every source ([PATH_RULES.md](PATH_RULES.md)): paths, glob patterns and extensions, relative or absolute, exclude wins. Windows paths can be pasted as absolute rules, e.g. `D:\Scans\Archive\**` or `\\nas\docs\Old\**`; they are translated to paths inside the folder (also in the path test before the folder is indexed). The **Rules** button of an indexed folder edits them later, with ignored files and the photo check, as on the source list.
+   The rule preview lists the folder through the agent, which serves only indexed folders: before the first **Index** the dialog says that no preview is available yet.
 4. The first sync lists the folder and consumes the documents (OCR, thumbnails and archive versions are stored by Paperless, never in the folder). After that the agent reports changes itself; Paperless syncs a few seconds later.
 
 **Stop indexing** deactivates the folder's source; the source and its documents stay, and **Index** turns it on again. Removing the folder in the agent marks it as "no longer shared by the PC".

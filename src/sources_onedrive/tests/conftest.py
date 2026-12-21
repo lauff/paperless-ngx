@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sources.testing.row_locks import row_lock_guard  # noqa: F401
 from sources_onedrive.tests.fakes import MemoryAccount
 from sources_onedrive.tests.graph_mock import FakeAccount
 from sources_onedrive.tests.graph_mock import GraphMock

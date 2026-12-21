@@ -6,6 +6,7 @@ import pytest
 from django.core.cache import cache
 
 from sources.testing import migration_rows
+from sources.testing.row_locks import row_lock_guard  # noqa: F401
 from sources_windows_agent import services
 from sources_windows_agent.testing import harness
 from sources_windows_agent.tests.agent_fixtures import agent_settings  # noqa: F401
