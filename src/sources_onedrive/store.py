@@ -207,10 +207,19 @@ class TreeStore:
     def begin(self) -> None:
         self.db.execute("BEGIN IMMEDIATE")
 
-    def commit(self) -> int:
-        """Finish a page: bump and return the generation."""
+    @property
+    def complete(self) -> bool:
+        """Whether the tree holds a full listing (the last applied page
+        ended with a delta link), not only the first pages of one."""
+        return self._meta("complete") == "1"
+
+    def commit(self, *, complete: bool | None = None) -> int:
+        """Finish a page: bump and return the generation. ``complete`` marks
+        whether the listing reached its end with this page."""
         generation = self.generation + 1
         self._set_meta("generation", str(generation))
+        if complete is not None:
+            self._set_meta("complete", "1" if complete else "0")
         self.db.execute("COMMIT")
         return generation
 
@@ -224,6 +233,7 @@ class TreeStore:
         self.db.execute("DELETE FROM items")
         self._set_meta("epoch", epoch)
         self._set_meta("generation", "0")
+        self._set_meta("complete", "0")
 
     # --- items ---
 

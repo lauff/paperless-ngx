@@ -28,6 +28,8 @@ import {
 import { SourcesService } from '../../services/sources.service'
 
 export const PREVIEW_DEBOUNCE_MS = 600
+/** Upper bound for the automatic retry after the source throttled us. */
+export const PREVIEW_MAX_RETRY_S = 300
 
 interface PreviewRequest {
   target: DriveTarget | null
@@ -85,6 +87,8 @@ export class RulePreviewComponent implements OnInit {
   readonly showExcluded = signal(false)
 
   private readonly requests = new Subject<PreviewRequest>()
+  private lastRequest: PreviewRequest | null = null
+  private retryTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor() {
     effect(() => {
@@ -100,13 +104,18 @@ export class RulePreviewComponent implements OnInit {
         indexes,
       })
     })
+    this.destroyRef.onDestroy(() => this.cancelRetry())
   }
 
   ngOnInit() {
     this.requests
       .pipe(
         debounceTime(PREVIEW_DEBOUNCE_MS),
-        tap(() => this.error.set(null)),
+        tap((request) => {
+          this.cancelRetry()
+          this.lastRequest = request
+          this.error.set(null)
+        }),
         switchMap((request) => {
           if (!request.target) {
             return of<RulePreview | null>(null)
@@ -143,6 +152,24 @@ export class RulePreviewComponent implements OnInit {
     return this.rules()?.[index]?.expression ?? '#' + (index + 1)
   }
 
+  private cancelRetry() {
+    if (this.retryTimer !== null) {
+      clearTimeout(this.retryTimer)
+      this.retryTimer = null
+    }
+  }
+
+  /** Try the same preview again once the source's pause has passed. */
+  private scheduleRetry(seconds: number) {
+    const request = this.lastRequest
+    if (!request) return
+    this.cancelRetry()
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null
+      this.requests.next(request)
+    }, seconds * 1000)
+  }
+
   /** Map the rule list sent to the API back to the editor's indexes. */
   private handleError(e: any, indexes: number[]) {
     const body = e?.error ?? {}
@@ -164,6 +191,17 @@ export class RulePreviewComponent implements OnInit {
           $localize`:@@sources.preview.notSupported:This source type cannot show a preview before the first sync.`
         )
         break
+      case 'throttled': {
+        const seconds = Math.min(
+          PREVIEW_MAX_RETRY_S,
+          Math.max(1, Math.ceil(Number(body.retry_after) || 60))
+        )
+        this.error.set(
+          $localize`:@@sources.preview.throttled:The source is throttling requests right now. The preview is retried automatically in ${seconds}:seconds: seconds.`
+        )
+        this.scheduleRetry(seconds)
+        break
+      }
       case 'reauth_required':
         this.error.set(
           $localize`:@@sources.preview.reauth:The account must be signed in again.`

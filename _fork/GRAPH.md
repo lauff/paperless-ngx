@@ -56,6 +56,8 @@ Afterwards every user of that tenant can connect their account without a consent
 | `PAPERLESS_SOURCES_ONEDRIVE_WEBHOOK_URL`     | –        | Public `https` URL of `/api/sources/onedrive/webhook/`; empty = polling only (step 6)                  |
 | `PAPERLESS_SOURCES_ONEDRIVE_TIMEOUT`         | `60`     | HTTP timeout in seconds                                                                                |
 
+Throttling: Microsoft Graph limits requests per account. When it answers `429`, every caller of that account (syncs, webhooks, the rule preview) pauses for the requested time; the pause is shared through the cache (Redis), so the web server and all workers respect it. The first sync of a large drive can take a long time and may be throttled several times; it continues where it stopped. Starting more syncs or reloading the preview meanwhile does not make it faster.
+
 Refresh tokens are stored encrypted in `SourceAccount` (key `PAPERLESS_SOURCES_SECRET_KEY`, fallback `PAPERLESS_SECRET_KEY`). Losing or changing that key means every account has to sign in again.
 
 ## 6. Webhooks (optional)

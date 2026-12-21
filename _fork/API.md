@@ -51,15 +51,18 @@ No endpoint moves, renames or deletes files in a source. Deleting a drive or an 
   "limit": 50000,
   "included_samples": ["/Scans/a.pdf"],
   "excluded_samples": [{ "path": "/Pictures/IMG_1.jpg", "rule": 1 }],
-  "rule_counts": [2, 2]
+  "rule_counts": [2, 2],
+  "partial": false
 }
 ```
+
+`partial: true` means the first sync of the drive is still running and the preview covers only the files found so far (saved drives are previewed from the adapter's local mirror when it has one, without listing the source again).
 
 `rule` and `rule_counts` refer to the position of a rule in the submitted (or stored) list; `rule: null` means no include rule matched. Invalid rules return `400` with one entry per rule: `{"rules": [{}, {"expression": ["…"]}]}`.
 
 ## Errors from sources
 
-Adapter errors carry a `code`: `reauth_required` (409, the account is marked as such), `source_unavailable` (503), `preview_not_supported`, `connect_not_supported`, `unknown_adapter` (400).
+Adapter errors carry a `code`: `reauth_required` (409, the account is marked as such), `source_unavailable` (503), `throttled` (503 with `retry_after` in seconds: the source asked to slow down; the preview UI retries automatically), `preview_not_supported`, `connect_not_supported`, `unknown_adapter` (400).
 
 ## Compatibility with upstream clients
 

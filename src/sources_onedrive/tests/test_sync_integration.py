@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from typing import ClassVar
 
 import pytest
+from django.core.cache import cache
 
 from sources import sync as sync_module
 from sources.adapters import ChangeEvent
@@ -221,6 +222,75 @@ class TestSyncRunner:
         result = sync_drive(drive)
         assert result.status == "error"
         assert "Throttled" in result.error
+
+    def test_throttled_first_listing_resumes_instead_of_starting_over(
+        self,
+        graph_httpx: GraphMock,
+        graph_account: FakeAccount,
+    ) -> None:
+        """A large first listing that Graph throttles mid-way continues from
+        the last stored page; nothing is listed twice, nothing is lost."""
+        fake = graph_account.drive
+        fake.page_size = 2
+        for i in range(7):
+            fake.create(f"/Docs/{i}.pdf", f"{i}".encode())
+        drive = make_drive(graph_account, fake)
+
+        def second_page(request) -> bool:
+            return request.url.path.endswith("/delta") and (
+                request.url.params.get("skip") == "4"
+            )
+
+        graph_httpx.inject(429, retry_after=600, match=second_page)
+        result = sync_drive(drive)
+        assert result.status == "error"
+        assert "Throttled" in result.error
+        listed_before = len(MirrorHandler.events)
+        assert 0 < listed_before < 7
+        cache.clear()  # the pause Graph asked for has passed
+        first_pages = [
+            r
+            for r in graph_httpx.requests
+            if r.url.path.endswith("/delta") and "skip" not in r.url.params
+        ]
+        assert len(first_pages) == 1
+        result = run(drive)
+        assert result.reset
+        assert MirrorHandler.index == expected(fake)
+        assert len(MirrorHandler.events) == 7  # every file exactly once
+        first_pages = [
+            r
+            for r in graph_httpx.requests
+            if r.url.path.endswith("/delta") and "skip" not in r.url.params
+        ]
+        assert len(first_pages) == 1
+
+    def test_resumed_listing_removes_files_deleted_meanwhile(
+        self,
+        graph_httpx: GraphMock,
+        graph_account: FakeAccount,
+    ) -> None:
+        fake = graph_account.drive
+        fake.create("/old.pdf", b"o")
+        drive = make_drive(graph_account, fake)
+        run(drive)
+        fake.delete("/old.pdf")
+        fake.page_size = 2
+        for i in range(5):
+            fake.create(f"/{i}.pdf", f"{i}".encode())
+        sync_module.request_full_resync(drive)
+
+        def second_page(request) -> bool:
+            return request.url.path.endswith("/delta") and (
+                request.url.params.get("skip") == "2"
+            )
+
+        graph_httpx.inject(429, retry_after=600, match=second_page)
+        assert sync_drive(drive).status == "error"
+        cache.clear()
+        result = run(drive)
+        assert MirrorHandler.index == expected(fake)
+        assert result.counts["deleted"] == 1
 
     def test_rotated_refresh_token_is_stored(
         self,

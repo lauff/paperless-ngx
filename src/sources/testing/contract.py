@@ -160,6 +160,22 @@ class AdapterContract:
         assert all(e.type is ChangeType.CREATED for e in events)
         assert _find(events, "/Folder/b.pdf").size == 2
 
+    def test_full_listing_marks_resumed_pages(self, harness: AdapterHarness) -> None:
+        """The core stores the cursor after every page. A full listing that
+        continues from such a cursor must say so (``resumed``); otherwise the
+        core would forget the files of the earlier pages and remove them."""
+        for i in range(5):
+            harness.create(f"/f{i}.pdf", b"x")
+        batch = harness.adapter.changes(None)
+        assert batch.reset
+        assert not batch.resumed
+        for _ in range(1000):
+            if not batch.has_more:
+                break
+            batch = harness.adapter.changes(batch.cursor)
+            if batch.reset:
+                assert batch.resumed
+
     def test_first_run_of_empty_source(self, harness: AdapterHarness) -> None:
         events, cursor = self._initial(harness)
         assert events == []
