@@ -101,6 +101,7 @@ jobs:
     name: "Python ${{ matrix.python-version }}"
     # FORK(sources): self-hosted runner for same-repo runs, see _fork/UPSTREAM.md
     runs-on: ${{ (vars.CI_RUNNER != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","paperless-ngx"]') || 'ubuntu-26.04' }}
+    timeout-minutes: 45 # FORK(sources): a hung self-hosted run must not block a runner for 6 hours
     permissions:
       contents: read
     strategy:
@@ -160,7 +161,7 @@ jobs:
         env:
           PAPERLESS_CI_TEST: 1
           # FORK(sources): live tests need the containers, fork-live-tests.yml runs them on GitHub
-          PYTEST_ADDOPTS: ${{ runner.environment == 'self-hosted' && '-m "not live"' || '' }}
+          PYTEST_ADDOPTS: ${{ runner.environment == 'self-hosted' && format('-m "not live" --maxprocesses={0}', vars.CI_PYTEST_WORKERS || '3') || '' }}
           PYTHON_VERSION: ${{ steps.setup-python.outputs.python-version }}
         run: |
           uv run \

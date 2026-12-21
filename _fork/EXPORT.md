@@ -12,7 +12,7 @@ the two commands (marked `# FORK(sources)`).
 | Originals of upstream documents                              | As upstream                                                                                                      |
 | Originals of indexed documents                               | **Not exported** by default; the manifest keeps the reference. With `--include-external-originals`: fetched once |
 | Source accounts                                              | Yes, **without credentials**                                                                                     |
-| Drives, path rules, ignored files                            | Yes                                                                                                              |
+| Drives, path rules, ignored files, photo check exemptions    | Yes                                                                                                              |
 | Document locations (drive, external ID, path, hashes, state) | Yes, also those of trashed documents                                                                             |
 | Sync state                                                   | Yes, **without cursor**                                                                                          |
 
