@@ -36,6 +36,7 @@ from filelock import Timeout
 from sources import conf
 from sources.exceptions import AuthExpired
 from sources.exceptions import SourceError
+from sources.exceptions import SourceOffline
 from sources.models import DocumentLocation
 from sources.models import SourceAccount
 from sources.models import SourceDrive
@@ -65,7 +66,7 @@ class ResyncRequested(Exception):
 @dataclass
 class SyncResult:
     drive_id: int
-    status: str  # "ok", "skipped", "restart", "error"
+    status: str  # "ok", "skipped", "restart", "offline", "error"
     counts: Counter = field(default_factory=Counter)
     reset: bool = False
     error: str = ""
@@ -78,6 +79,10 @@ class SyncResult:
             + (f" ({parts})" if parts else "")
             + (f" {self.error}" if self.error else "")
         )
+
+
+#: ``SyncState.warnings`` entry of a run skipped because the source is offline.
+OFFLINE_WARNING = "offline"
 
 
 def lock_for(drive: SourceDrive) -> FileLock:
@@ -182,6 +187,13 @@ class SyncRunner:
             )
             result.status = "restart"
             result.duration = time.monotonic() - started
+            return result
+        except SourceOffline as exc:
+            # expected (PC switched off): not an error, nothing inferred
+            result.status = "offline"
+            logger.info("Sync of %s skipped, source offline: %s", self.drive, exc)
+            state.warnings = [OFFLINE_WARNING]
+            state.save(update_fields=["warnings"])
             return result
         except SourceError as exc:
             result.status = "error"

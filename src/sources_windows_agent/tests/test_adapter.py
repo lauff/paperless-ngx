@@ -1,0 +1,477 @@
+"""``WindowsAgentAdapter`` against the simulated agent (#86, #88, #92)."""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import time
+from typing import TYPE_CHECKING
+from typing import Any
+from unittest import mock
+
+import pytest
+
+from sources.adapters import ChangeType
+from sources.adapters import SourceItem
+from sources.exceptions import ItemNotFound
+from sources.exceptions import SourceOffline
+from sources.exceptions import SourceUnavailable
+from sources.exceptions import UploadNotSupported
+from sources.testing.contract import AdapterContract
+from sources.testing.contract import AdapterHarness
+from sources.testing.contract import drain
+from sources_windows_agent import adapter as adapter_module
+from sources_windows_agent import services
+from sources_windows_agent.adapter import AgentOffline
+from sources_windows_agent.adapter import WindowsAgentAdapter
+from sources_windows_agent.adapter import to_event
+from sources_windows_agent.adapter import to_item
+from sources_windows_agent.testing import harness
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from sources_windows_agent.testing.sim_agent import SimAgent
+    from sources_windows_agent.testing.sim_agent import SimShare
+
+pytestmark = pytest.mark.usefixtures("agent_settings")
+
+
+class AgentContractHarness(AdapterHarness):
+    def __init__(self, root: Path, drive: Any, agent: SimAgent) -> None:
+        self.root = root
+        self.agent = agent
+        self.adapter = WindowsAgentAdapter(drive)
+
+    def _p(self, path: str) -> Path:
+        return self.root / path.lstrip("/")
+
+    def create(self, path: str, content: bytes) -> None:
+        target = self._p(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
+
+    def modify(self, path: str, content: bytes) -> None:
+        self._p(path).write_bytes(content)
+
+    def move(self, old: str, new: str) -> None:
+        target = self._p(new)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        self._p(old).rename(target)
+
+    def delete(self, path: str) -> None:
+        self._p(path).unlink()
+
+    def snapshot(self) -> Any:
+        return {
+            p.relative_to(self.root).as_posix(): hashlib.sha256(
+                p.read_bytes(),
+            ).hexdigest()
+            for p in self.root.rglob("*")
+            if p.is_file()
+        }
+
+
+@pytest.fixture
+def online(connect, sim_share: SimShare, enabled) -> SimAgent:
+    return connect([sim_share])
+
+
+@pytest.fixture
+def adapter(enabled, online) -> WindowsAgentAdapter:
+    return enabled.get_adapter()
+
+
+class TestWindowsAgentContract(AdapterContract):
+    @pytest.fixture
+    def harness(self, share_root: Path, enabled, online) -> AdapterHarness:
+        return AgentContractHarness(share_root, enabled, online)
+
+
+class TestChanges:
+    def test_listing_is_paged(
+        self,
+        adapter: WindowsAgentAdapter,
+        share_root: Path,
+    ) -> None:
+        for i in range(7):
+            (share_root / f"{i}.pdf").write_bytes(b"x")
+        with mock.patch.object(adapter_module, "PAGE_SIZE", 3):
+            batch = adapter.changes(None)
+            assert batch.reset
+            assert batch.has_more
+            assert batch.cursor.startswith("list:")
+            events, cursor, reset = drain(adapter, None)
+        assert reset
+        assert len(events) == 7
+        assert cursor.startswith("j:")
+
+    def test_continued_listing_is_marked_resumed(
+        self,
+        adapter: WindowsAgentAdapter,
+        share_root: Path,
+    ) -> None:
+        """The core stores list cursors between runs; continuing one must
+        not look like a new listing (it would forget the earlier pages)."""
+        for i in range(7):
+            (share_root / f"{i}.pdf").write_bytes(b"x")
+        with mock.patch.object(adapter_module, "PAGE_SIZE", 3):
+            first = adapter.changes(None)
+            assert not first.resumed
+            second = adapter.changes(first.cursor)
+            assert second.reset
+            assert second.resumed
+            last = adapter.changes(second.cursor)
+            assert last.reset
+            assert last.resumed
+            assert not last.has_more
+
+    def test_changes_are_paged(
+        self,
+        adapter: WindowsAgentAdapter,
+        share_root: Path,
+    ) -> None:
+        _, cursor, _ = drain(adapter, None)
+        for i in range(5):
+            (share_root / f"{i}.pdf").write_bytes(b"x")
+        with mock.patch.object(adapter_module, "PAGE_SIZE", 2):
+            first = adapter.changes(cursor)
+            assert first.has_more
+            assert len(first.events) == 2
+            events, _, reset = drain(adapter, cursor)
+        assert not reset
+        assert len(events) == 5
+
+    def test_truncated_journal_falls_back_to_listing(
+        self,
+        adapter: WindowsAgentAdapter,
+        online: SimAgent,
+        share_root: Path,
+    ) -> None:
+        (share_root / "a.pdf").write_bytes(b"a")
+        _, cursor, _ = drain(adapter, None)
+        (share_root / "b.pdf").write_bytes(b"b")
+        online.truncate_journal("s-docs")
+        events, _, reset = drain(adapter, cursor)
+        assert reset
+        assert {e.item.path for e in events} == {"/a.pdf", "/b.pdf"}
+
+    def test_rename_keeps_external_id(
+        self,
+        adapter: WindowsAgentAdapter,
+        share_root: Path,
+    ) -> None:
+        (share_root / "Inbox").mkdir()
+        (share_root / "Inbox" / "a.pdf").write_bytes(b"content")
+        initial, cursor, _ = drain(adapter, None)
+        (share_root / "Archive").mkdir()
+        (share_root / "Inbox" / "a.pdf").rename(share_root / "Archive" / "Rechnung.pdf")
+        events, _, _ = drain(adapter, cursor)
+        [event] = events
+        assert event.type is ChangeType.MOVED
+        assert event.old_path == "/Inbox/a.pdf"
+        assert event.item.external_id == initial[0].item.external_id
+
+    def test_items_carry_hashes(
+        self,
+        adapter: WindowsAgentAdapter,
+        share_root: Path,
+    ) -> None:
+        (share_root / "a.pdf").write_bytes(b"abc")
+        [event], _, _ = drain(adapter, None)
+        assert event.item.sha256 == hashlib.sha256(b"abc").hexdigest()
+        assert event.item.size == 3
+        assert event.item.modified is not None
+        assert ":" in event.item.external_id
+
+
+class TestOffline:
+    def test_offline_device_raises_source_offline(self, enabled, pairing) -> None:
+        adapter = enabled.get_adapter()
+        item = SourceItem(external_id="x", path="/a.pdf")
+        started = time.monotonic()
+        for call in (
+            lambda: adapter.changes(None),
+            lambda: adapter.changes("j:x.1"),
+            lambda: adapter.exists(item),
+            lambda: adapter.open_stream(item),
+        ):
+            with pytest.raises(SourceOffline):
+                call()
+        assert time.monotonic() - started < 1
+
+    def test_sync_of_offline_device_is_skipped(
+        self,
+        enabled,
+        pairing,
+        agent_settings,
+    ) -> None:
+        from sources.models import SyncState
+        from sources.serialisers import drive_health
+        from sources.sync import SyncRunner
+
+        result = SyncRunner(enabled).run(raise_errors=True)
+        assert result.status == "offline"
+        state = SyncState.objects.get(drive=enabled)
+        assert state.last_error == ""
+        assert drive_health(type(enabled).objects.get(pk=enabled.pk)) == "offline"
+
+    def test_going_offline_mid_download(
+        self,
+        adapter: WindowsAgentAdapter,
+        online: SimAgent,
+        share_root: Path,
+    ) -> None:
+        (share_root / "a.pdf").write_bytes(os.urandom(800_000))
+        [event], _, _ = drain(adapter, None)
+        online.chunk_size = 100_000
+        online.drop_after_chunks = 2
+        with (
+            adapter.open_stream(event.item) as stream,
+            pytest.raises(SourceUnavailable),
+        ):
+            stream.read()
+
+    def test_revoked_device(self, adapter: WindowsAgentAdapter, pairing) -> None:
+        services.revoke(pairing.device)
+        adapter._share = None
+        with pytest.raises(SourceUnavailable, match="removed"):
+            adapter.changes(None)
+
+    def test_drive_without_share(self, enabled) -> None:
+        enabled.agent_share.delete()
+        adapter = type(enabled).objects.get(pk=enabled.pk).get_adapter()
+        with pytest.raises(SourceUnavailable, match="no shared folder"):
+            adapter.changes(None)
+        assert not adapter.can_upload()
+
+
+class TestDownload:
+    def test_changed_file_is_retried_once(
+        self,
+        adapter: WindowsAgentAdapter,
+        online: SimAgent,
+        share_root: Path,
+    ) -> None:
+        content = os.urandom(300_000)
+        (share_root / "a.pdf").write_bytes(content)
+        [event], _, _ = drain(adapter, None)
+        online.chunk_size = 100_000
+        online.change_during_download = True  # first attempt only
+        with adapter.fetch(event.item) as path:
+            assert path.read_bytes() == content
+        downloads = [m for m in online.received if m["type"] == "download"]
+        assert len(downloads) == 2
+
+    def test_changed_twice_raises(
+        self,
+        adapter: WindowsAgentAdapter,
+        online: SimAgent,
+        share_root: Path,
+    ) -> None:
+        from sources_windows_agent.bridge import StreamChanged
+
+        (share_root / "a.pdf").write_bytes(os.urandom(300_000))
+        [event], _, _ = drain(adapter, None)
+        online.chunk_size = 100_000
+        real = online._download
+
+        async def always_changing(message):
+            online.change_during_download = True
+            await real(message)
+
+        online._download = always_changing
+        with pytest.raises(StreamChanged), adapter.fetch(event.item):
+            pass  # pragma: no cover
+
+    def test_path_fallback_ids(
+        self,
+        adapter: WindowsAgentAdapter,
+        sim_share,
+        share_root: Path,
+    ) -> None:
+        sim_share.stable_ids = False
+        (share_root / "a.pdf").write_bytes(b"x")
+        sim_share.index.clear()
+        [event], _, _ = drain(adapter, None)
+        assert event.item.external_id == "path:/a.pdf"
+        with adapter.open_stream(event.item) as stream:
+            assert stream.read() == b"x"
+        assert adapter.exists(event.item)
+
+    def test_not_found(self, adapter: WindowsAgentAdapter) -> None:
+        with pytest.raises(ItemNotFound):
+            adapter.open_stream(SourceItem(external_id="path:/x.pdf", path="/x.pdf"))
+
+
+class TestUpload:
+    def test_upload_into_share(
+        self,
+        adapter: WindowsAgentAdapter,
+        share_root: Path,
+        tmp_path: Path,
+    ) -> None:
+        file = tmp_path / "scan.pdf"
+        file.write_bytes(os.urandom(1_500_000))
+        item = adapter.upload("/Scans/2024", "Scan 2024-12-20.pdf", file)
+        assert item.path == "/Scans/2024/Scan 2024-12-20.pdf"
+        target = share_root / "Scans" / "2024" / "Scan 2024-12-20.pdf"
+        assert target.read_bytes() == file.read_bytes()
+        assert item.sha256 == hashlib.sha256(file.read_bytes()).hexdigest()
+        assert not item.external_id.startswith("path:")
+
+    def test_conflict_never_overwrites(
+        self,
+        adapter: WindowsAgentAdapter,
+        share_root: Path,
+        tmp_path: Path,
+    ) -> None:
+        (share_root / "scan.pdf").write_bytes(b"original")
+        file = tmp_path / "scan.pdf"
+        file.write_bytes(b"new")
+        first = adapter.upload("/", "scan.pdf", file)
+        second = adapter.upload("/", "scan.pdf", file)
+        assert first.path == "/scan (1).pdf"
+        assert second.path == "/scan (2).pdf"
+        assert (share_root / "scan.pdf").read_bytes() == b"original"
+
+    def test_uploaded_file_shows_up_as_created(
+        self,
+        adapter: WindowsAgentAdapter,
+        tmp_path: Path,
+    ) -> None:
+        _, cursor, _ = drain(adapter, None)
+        file = tmp_path / "scan.pdf"
+        file.write_bytes(b"scan")
+        item = adapter.upload("/", "scan.pdf", file)
+        events, _, _ = drain(adapter, cursor)
+        [event] = events
+        assert event.type is ChangeType.CREATED
+        assert event.item.external_id == item.external_id
+
+    def test_not_allowed(
+        self,
+        adapter: WindowsAgentAdapter,
+        online: SimAgent,
+        pairing,
+        sim_share,
+        tmp_path: Path,
+    ) -> None:
+        sim_share.uploads_allowed = False
+        harness.run(online.shares_changed())
+        harness.run(_until(lambda: not pairing.device.shares.get().uploads_allowed))
+        assert not adapter.can_upload()
+        file = tmp_path / "a.pdf"
+        file.write_bytes(b"x")
+        with pytest.raises(UploadNotSupported):
+            adapter.upload("/", "a.pdf", file)
+
+    def test_disabled_share_cannot_upload(
+        self,
+        adapter: WindowsAgentAdapter,
+        pairing,
+    ) -> None:
+        services.disable_share(pairing.device.shares.get())
+        assert not adapter.can_upload()
+
+    @pytest.mark.parametrize("name", ["", "a/b.pdf", "..", "a\\b.pdf"])
+    def test_invalid_names(
+        self,
+        adapter: WindowsAgentAdapter,
+        tmp_path: Path,
+        name: str,
+    ) -> None:
+        file = tmp_path / "a.pdf"
+        file.write_bytes(b"x")
+        with pytest.raises(ValueError, match="Invalid file name"):
+            adapter.upload("/", name, file)
+
+    def test_folder_outside_share(
+        self,
+        adapter: WindowsAgentAdapter,
+        tmp_path: Path,
+    ) -> None:
+        file = tmp_path / "a.pdf"
+        file.write_bytes(b"x")
+        with pytest.raises(ValueError, match="leaves"):
+            adapter.upload("/../outside", "a.pdf", file)
+
+    def test_offline_upload_is_retryable(
+        self,
+        enabled,
+        pairing,
+        tmp_path: Path,
+    ) -> None:
+        file = tmp_path / "a.pdf"
+        file.write_bytes(b"x")
+        adapter = enabled.get_adapter()
+        assert adapter.can_upload()
+        with pytest.raises(AgentOffline):
+            adapter.upload("/", "a.pdf", file)
+
+    def test_interrupted_upload_leaves_nothing(
+        self,
+        adapter: WindowsAgentAdapter,
+        online: SimAgent,
+        share_root: Path,
+        tmp_path: Path,
+    ) -> None:
+        file = tmp_path / "a.pdf"
+        file.write_bytes(os.urandom(3 * 1024 * 1024))
+        online.ignore.add("stream_end")
+        with (
+            mock.patch("sources_windows_agent.conf.request_timeout", return_value=0.5),
+            pytest.raises(SourceUnavailable),
+        ):
+            adapter.upload("/In", "a.pdf", file)
+        harness.run(_until(lambda: not list(share_root.rglob("*"))))
+
+
+class TestMapping:
+    def test_to_item_normalizes(self) -> None:
+        item = to_item(
+            {
+                "file_id": None,
+                "path": "\\Rechnungen\\Übersicht.pdf",
+                "size": 5,
+                "modified": "2024-03-01T10:22:31.120Z",
+                "sha256": "ABC",
+                "quick_xor_hash": "q==",
+            },
+        )
+        assert item.path == "/Rechnungen/Übersicht.pdf"
+        assert item.external_id == "path:/Rechnungen/Übersicht.pdf"
+        assert item.sha256 == "abc"
+        assert item.source_hash == "q=="
+        assert item.modified.year == 2024
+        assert item.etag == "5-2024-03-01T10:22:31.120Z"
+
+    def test_pending_hash(self) -> None:
+        item = to_item({"file_id": "1:2", "path": "/a", "size": 1, "modified": None})
+        assert item.sha256 is None
+        assert item.etag is None
+        assert item.modified is None
+
+    def test_to_event(self) -> None:
+        event = to_event(
+            {"kind": "moved", "item": {"file_id": "1", "path": "/b"}, "old_path": "/a"},
+        )
+        assert event.type is ChangeType.MOVED
+        assert event.old_path == "/a"
+        deleted = to_event({"kind": "deleted", "item": {"file_id": "1", "path": "/b"}})
+        assert deleted.type is ChangeType.DELETED
+        with pytest.raises(Exception, match="Unknown change kind"):
+            to_event({"kind": "renamed", "item": {"path": "/b"}})
+
+
+async def _until(predicate, timeout: float = 5) -> None:
+    import asyncio
+
+    from channels.db import database_sync_to_async
+
+    deadline = asyncio.get_running_loop().time() + timeout
+    while not await database_sync_to_async(predicate)():
+        if asyncio.get_running_loop().time() > deadline:
+            msg = "condition not met"
+            raise AssertionError(msg)
+        await asyncio.sleep(0.02)

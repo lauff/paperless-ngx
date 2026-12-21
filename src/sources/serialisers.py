@@ -64,7 +64,9 @@ def drive_backlog(drive: SourceDrive) -> dict[str, Any]:
 
 
 def drive_health(drive: SourceDrive) -> str:
-    """One word for the UI: inactive, reauth_required, error, never, ok."""
+    """One word for the UI: inactive, reauth_required, error, never, offline, ok."""
+    from sources.sync import OFFLINE_WARNING
+
     if not drive.active:
         return "inactive"
     if drive.account.status == SourceAccount.Status.REAUTH_REQUIRED:
@@ -74,6 +76,8 @@ def drive_health(drive: SourceDrive) -> str:
         return "error"
     if state is None or state.last_run is None:
         return "never"
+    if OFFLINE_WARNING in (state.warnings or []):
+        return "offline"
     if state.last_error:
         return "error"
     return "ok"
