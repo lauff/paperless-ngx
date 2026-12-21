@@ -23,6 +23,8 @@ The general rules in [AGENTS.md](../AGENTS.md) still apply. PRs go only to this 
 
 ## Issues and parallel work
 
+- **Every new requirement gets an issue first** (owner's rule, 2026-12-21): before implementing anything that is not covered by an existing issue (a feature request, a changed behavior, a new setting), open an issue that documents the requirement: problem, expected behavior, acceptance criteria, affected areas and open questions. Link it from the PR (`Closes #…`). Bug fixes found while working on an issue may be fixed in that issue's PR.
+- **Approval when in doubt:** if it is not clear that the owner asked for exactly this (scope, design or priority are open), give the issue the label `needs-approval` and do not start it until the owner approves (then remove the label). Requirements the owner stated explicitly may be started right away, but still get their issue.
 - Several agents work on this repository at the same time. Before starting an issue, check that it does not already carry the label `in-progress`; if it does, pick another one or coordinate with whoever holds it.
 - Add the label `in-progress` to an issue as soon as you start working on it (`gh api -X POST repos/lauff/paperless-ngx/issues/<n>/labels -f "labels[]=in-progress"`). Label only the single issues you are actually working on, never all sub-issues of an epic at once, and never the epic itself.
 - Remove the label when the PR that closes the issue is merged, or as soon as the work stops (blocked, handed over, abandoned): `gh api -X DELETE repos/lauff/paperless-ngx/issues/<n>/labels/in-progress`. A PR that only partly covers an issue keeps the label only while someone is still working on the rest.
