@@ -141,7 +141,7 @@ class AgentConsumer(AsyncWebsocketConsumer):
         token = auth[7:].strip() if auth[:7].lower() == "bearer " else ""
         device, previous = await database_sync_to_async(services.authenticate)(token)
         if device is None:
-            logger.warning("Refused agent connection with invalid token from %s", ip)
+            logger.warning("Refused unauthenticated agent connection from %s", ip)
             await self.close(code=protocol.CLOSE_UNAUTHORIZED)
             return
         self.device = device
@@ -338,7 +338,7 @@ class AgentConsumer(AsyncWebsocketConsumer):
         self.rotation_id = message["id"]
         self.used_previous_token = False
         await self._send(message)
-        logger.info("Sent a new token to Windows agent %s", self.device.pk)
+        logger.info("Started rotation for Windows agent %s", self.device.pk)
 
     async def _on_heartbeat(self, message: dict[str, Any]) -> None:
         body = message["body"]
