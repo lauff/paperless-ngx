@@ -9,7 +9,7 @@
     <select id="sourceAccount" class="form-select" [ngModel]="accountChoice()" (ngModelChange)="chooseAccount($event)">
       <option value="" disabled i18n="@@sources.add.chooseAccount">Choose an account</option>
       @for (a of accounts(); track a.id) {
-        <option [value]="'' + a.id" [disabled]="a.status === 'reauth_required'">{{ a.name }} ({{ a.adapter_name || a.adapter_type }})</option>
+        <option [value]="'' + a.id" [disabled]="a.status === 'reauth_required'">{{ accountLabel(a) }} ({{ a.adapter_name || a.adapter_type }})</option>
       }
       @for (t of newAccountTypes(); track t.type_key) {
         <option [value]="newAccountValue(t)">{{ t.display_name }}</option>

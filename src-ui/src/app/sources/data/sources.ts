@@ -253,3 +253,23 @@ export function nameErrorMessage(errors: string | string[]): string {
     ? duplicateNameMessage()
     : messages.join(' ')
 }
+
+/**
+ * How an account is labelled (#151): by its sign-in name (email/UPN), which is
+ * unique, rather than by the display name, which two accounts of one person
+ * share. Windows PCs and accounts without a sign-in name keep their name.
+ */
+export function accountLabel(
+  account: Pick<SourceAccount, 'adapter_type' | 'name' | 'username'>
+): string {
+  if (account.adapter_type === 'windows_agent') return account.name
+  return account.username?.trim() || account.name
+}
+
+/** The display name, when the label does not show it already. */
+export function accountSecondaryName(
+  account: Pick<SourceAccount, 'adapter_type' | 'name' | 'username'>
+): string | null {
+  const label = accountLabel(account)
+  return account.name && account.name !== label ? account.name : null
+}
