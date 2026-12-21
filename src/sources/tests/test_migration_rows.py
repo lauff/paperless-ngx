@@ -17,7 +17,10 @@ def test_restore_recreates_the_configuration_singleton() -> None:
 
 
 def test_restore_keeps_an_existing_singleton() -> None:
-    config = ApplicationConfiguration.objects.get()
+    # (an upstream transactional test on this worker may have flushed it)
+    config = ApplicationConfiguration.objects.first() or (
+        ApplicationConfiguration.objects.create()
+    )
     restore_rows()
     assert list(ApplicationConfiguration.objects.all()) == [config]
 
