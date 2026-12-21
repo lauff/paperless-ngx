@@ -83,10 +83,11 @@ SOURCES_IGNORE_DELETED: bool = get_bool_from_env(
 
 # How often all active drives are synced (crontab, or "disable").
 # Files from sources consumed at the same time (#35). The backlog of an
-# initial indexing never occupies more workers than this.
-SOURCES_CONSUME_CONCURRENCY: int = get_int_from_env(
+# initial indexing never occupies more workers than this. Unset: follows
+# PAPERLESS_TASK_WORKERS (one worker less, at least 2), see sources.conf.
+SOURCES_CONSUME_CONCURRENCY: int | None = get_int_from_env(
     "PAPERLESS_SOURCES_CONSUME_CONCURRENCY",
-    2,
+    None,
 )
 # Failed downloads/consumptions of one file before it is marked failed.
 SOURCES_MAX_ATTEMPTS: int = get_int_from_env("PAPERLESS_SOURCES_MAX_ATTEMPTS", 3)
