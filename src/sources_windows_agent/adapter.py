@@ -46,6 +46,7 @@ from sources.adapters import SourceAdapter
 from sources.adapters import SourceItem
 from sources.adapters import normalize_path
 from sources.exceptions import ItemNotFound
+from sources.exceptions import PreviewNotSupported
 from sources.exceptions import SourceOffline
 from sources.exceptions import SourceUnavailable
 from sources.exceptions import UploadNotSupported
@@ -126,6 +127,8 @@ class WindowsAgentAdapter(SourceAdapter):
         push_notifications=True,
         upload=True,
         streaming=True,
+        # only for enabled shares: the agent serves no others (#154)
+        preview=True,
     )
 
     def __init__(self, drive: Any) -> None:
@@ -140,8 +143,13 @@ class WindowsAgentAdapter(SourceAdapter):
     def share(self) -> AgentShare | None:
         if self._share is None:
             from sources_windows_agent.services import share_for_drive
+            from sources_windows_agent.services import share_for_unsaved_drive
 
-            self._share = share_for_drive(self.drive)
+            if getattr(self.drive, "pk", None) is None:
+                # rule validation, preview and path test before enabling
+                self._share = share_for_unsaved_drive(self.drive)
+            else:
+                self._share = share_for_drive(self.drive)
         return self._share
 
     def _target(self) -> tuple[int, str]:
@@ -218,6 +226,38 @@ class WindowsAgentAdapter(SourceAdapter):
             msg = "The last list page has no cursor"
             raise bridge.AgentError(protocol.INVALID_REQUEST, msg)
         return ChangeBatch(events=events, cursor=cursor, reset=True, resumed=resumed)
+
+    # ------------------------------------------------------------------
+    # preview
+    # ------------------------------------------------------------------
+
+    def list_paths(self, limit: int | None = None) -> Iterator[str]:
+        """File paths via a paged ``list`` (read-only on the agent).
+
+        The agent answers only for enabled shares, so a share that was never
+        enabled (or is disabled) raises
+        :class:`~sources.exceptions.PreviewNotSupported`.
+        """
+        from sources_windows_agent.models import AgentShare
+
+        share = self.share
+        if share is None or share.state != AgentShare.State.ENABLED:
+            raise PreviewNotSupported(self.type_key)
+        count = 0
+        page_token: str | None = None
+        while True:
+            body = self._request(
+                protocol.LIST,
+                {"page_token": page_token, "page_size": PAGE_SIZE},
+            )
+            for raw in body.get("items") or []:
+                yield to_item(raw).path
+                count += 1
+                if limit is not None and count >= limit:
+                    return
+            page_token = body.get("page_token") or None
+            if page_token is None:
+                return
 
     # ------------------------------------------------------------------
     # content

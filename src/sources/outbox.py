@@ -358,7 +358,9 @@ def upload(item_id: int) -> str:
 def _upload_locked(item_id: int) -> str:
     with transaction.atomic():
         item = (
-            OutboxItem.objects.select_for_update()
+            # of=("self",): ``drive`` is nullable, and PostgreSQL refuses
+            # FOR UPDATE on the nullable side of an outer join (#153)
+            OutboxItem.objects.select_for_update(of=("self",))
             .filter(pk=item_id)
             .select_related("drive")
             .first()

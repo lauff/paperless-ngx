@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from sources.testing import migration_rows
+from sources.testing.row_locks import row_lock_guard  # noqa: F401
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

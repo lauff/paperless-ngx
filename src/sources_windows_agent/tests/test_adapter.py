@@ -14,6 +14,7 @@ import pytest
 from sources.adapters import ChangeType
 from sources.adapters import SourceItem
 from sources.exceptions import ItemNotFound
+from sources.exceptions import PreviewNotSupported
 from sources.exceptions import SourceOffline
 from sources.exceptions import SourceUnavailable
 from sources.exceptions import UploadNotSupported
@@ -183,6 +184,60 @@ class TestChanges:
         assert event.item.size == 3
         assert event.item.modified is not None
         assert ":" in event.item.external_id
+
+
+class TestPreview:
+    def test_list_paths_pages_through_the_listing(
+        self,
+        adapter: WindowsAgentAdapter,
+        share_root: Path,
+    ) -> None:
+        for i in range(7):
+            (share_root / "Bills" / f"{i}.pdf").parent.mkdir(exist_ok=True)
+            (share_root / "Bills" / f"{i}.pdf").write_bytes(b"x")
+        with mock.patch.object(adapter_module, "PAGE_SIZE", 3):
+            paths = list(adapter.list_paths())
+            assert len(list(adapter.list_paths(limit=4))) == 4
+        assert sorted(paths) == [f"/Bills/{i}.pdf" for i in range(7)]
+
+    def test_disabled_share_has_no_preview(
+        self,
+        enabled,
+        online: SimAgent,
+    ) -> None:
+        services.disable_share(services.share_for_drive(enabled))
+        enabled.refresh_from_db()
+        with pytest.raises(PreviewNotSupported):
+            list(enabled.get_adapter().list_paths())
+
+    def test_unsaved_drive_finds_its_share(self, pairing, sim_share) -> None:
+        from sources.models import SourceDrive
+
+        services.update_shares(pairing.device, [sim_share.describe()])
+        unsaved = SourceDrive(
+            account=pairing.device.account,
+            external_id=sim_share.share_id,
+            root_path="/",
+        )
+        adapter = WindowsAgentAdapter(unsaved)
+        assert adapter.share is not None
+        assert adapter.share.share_id == sim_share.share_id
+        assert adapter.native_to_source_path("d:\\documents\\A\\b.pdf") == "/A/b.pdf"
+        # pending shares are not served by the agent: no preview yet
+        with pytest.raises(PreviewNotSupported):
+            list(adapter.list_paths())
+
+    def test_unsaved_drive_of_other_account(self, pairing, sim_share) -> None:
+        from sources.models import SourceDrive
+        from sources.testing.factories import SourceAccountFactory
+
+        services.update_shares(pairing.device, [sim_share.describe()])
+        unsaved = SourceDrive(
+            account=SourceAccountFactory(),
+            external_id=sim_share.share_id,
+            root_path="/",
+        )
+        assert WindowsAgentAdapter(unsaved).share is None
 
 
 class TestOffline:

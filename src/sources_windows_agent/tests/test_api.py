@@ -353,6 +353,100 @@ class TestShares:
         assert response.status_code == 200, response.json()
         assert response.json()["name"] == f"{expected} (2)"
 
+    def test_enable_locks_only_the_share_row(
+        self,
+        admin_client: APIClient,
+        device_with_shares: AgentDevice,
+    ) -> None:
+        """PostgreSQL refuses FOR UPDATE on the nullable side of the outer
+        join to ``drive`` (#153); SQLite ignores FOR UPDATE, so check the
+        queryset instead of the database's answer."""
+        from django.db.models.query import QuerySet
+
+        locks: list = []
+        original = QuerySet._fetch_all
+
+        def spy(qs: QuerySet) -> None:
+            if qs.model is AgentShare and qs.query.select_for_update:
+                locks.append(qs.query)
+            return original(qs)
+
+        share = device_with_shares.shares.get(share_id="s-1")
+        with mock.patch.object(QuerySet, "_fetch_all", spy):
+            response = admin_client.post(f"{API}/shares/{share.pk}/enable/")
+            assert response.status_code == 200, response.json()
+            admin_client.post(f"{API}/shares/{share.pk}/disable/")
+            response = admin_client.post(f"{API}/shares/{share.pk}/enable/")
+            assert response.status_code == 200, response.json()
+        joined = [q for q in locks if q.select_related]
+        assert joined, "enable_share no longer locks with select_related"
+        assert all(q.select_for_update_of == ("self",) for q in joined)
+
+    def test_reenable_keeps_stored_rules(
+        self,
+        admin_client: APIClient,
+        device_with_shares: AgentDevice,
+    ) -> None:
+        share = device_with_shares.shares.get(share_id="s-1")
+        rules = [{"kind": "exclude", "expression": "*.tmp"}]
+        admin_client.post(
+            f"{API}/shares/{share.pk}/enable/",
+            {"rules": rules},
+            format="json",
+        )
+        admin_client.post(f"{API}/shares/{share.pk}/disable/")
+        response = admin_client.post(f"{API}/shares/{share.pk}/enable/")
+        assert response.status_code == 200, response.json()
+        drive = SourceDrive.objects.get()
+        assert drive.active
+        assert list(drive.path_rules.values_list("kind", "expression")) == [
+            ("exclude", "*.tmp"),
+        ]
+
+    def test_path_test_with_native_path_before_enabling(
+        self,
+        admin_client: APIClient,
+        device_with_shares: AgentDevice,
+    ) -> None:
+        """The add dialog tests ``D:\\...`` paths before the drive exists (#154)."""
+        share = device_with_shares.shares.get(share_id="s-1")
+        response = admin_client.post(
+            "/api/sources/rules/test/",
+            {
+                "account": device_with_shares.account_id,
+                "external_id": share.share_id,
+                "path": "D:\\Documents\\Bills\\2026\\a.pdf",
+                "rules": [
+                    {"kind": "include", "expression": "D:\\Documents\\Bills\\**"},
+                    {"kind": "exclude", "expression": "*.tmp"},
+                ],
+            },
+            format="json",
+        )
+        assert response.status_code == 200, response.json()
+        data = response.json()
+        assert data["path"] == "/Bills/2026/a.pdf"
+        assert data["included"] is True
+        assert data["rule"] == 0
+
+    def test_preview_before_enabling_is_not_supported(
+        self,
+        admin_client: APIClient,
+        device_with_shares: AgentDevice,
+    ) -> None:
+        share = device_with_shares.shares.get(share_id="s-1")
+        response = admin_client.post(
+            "/api/sources/drives/preview/",
+            {
+                "account": device_with_shares.account_id,
+                "external_id": share.share_id,
+                "rules": [{"kind": "include", "expression": "**"}],
+            },
+            format="json",
+        )
+        assert response.status_code == 400
+        assert response.json()["code"] == "preview_not_supported"
+
     def test_enable_missing_share(
         self,
         admin_client: APIClient,

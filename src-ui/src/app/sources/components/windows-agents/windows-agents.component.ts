@@ -23,6 +23,7 @@ import {
 import { SourcesService } from '../../services/sources.service'
 import { WindowsAgentService } from '../../services/windows-agent.service'
 import { DriveRulesDialogComponent } from '../drive-rules-dialog/drive-rules-dialog.component'
+import { EnableShareDialogComponent } from '../enable-share-dialog/enable-share-dialog.component'
 import { PairWindowsPcDialogComponent } from '../pair-windows-pc-dialog/pair-windows-pc-dialog.component'
 
 /** How often the device list refreshes its online status. */
@@ -188,18 +189,25 @@ export class WindowsAgentsComponent implements OnInit {
     return !device.revoked && share.present && share.state !== 'enabled'
   }
 
-  enable(share: AgentShare) {
-    const isNew = share.drive === null
+  /**
+   * A folder without a source opens the dialog to choose name and rules
+   * first (#154); a folder that was indexed before keeps its rules.
+   */
+  enable(device: AgentDevice, share: AgentShare) {
+    if (share.drive === null) {
+      const modal = this.modalService.open(EnableShareDialogComponent, {
+        backdrop: 'static',
+        size: 'xl',
+        scrollable: true,
+      })
+      const dialog: EnableShareDialogComponent = modal.componentInstance
+      dialog.device.set(device)
+      dialog.share.set(share)
+      modal.closed.subscribe(() => this.enabled(share))
+      return
+    }
     this.run(`share-${share.id}`, this.agentService.enableShare(share.id), {
-      next: (drive) => {
-        this.toastService.showInfo(
-          $localize`:@@sources.agent.enabled:"${share.name}:name:" is being indexed.`
-        )
-        this.reload()
-        this.changed.emit()
-        // a new source starts with the default rules: offer to adjust them
-        if (isNew) this.editRules(drive)
-      },
+      next: () => this.enabled(share),
       error: (e) => {
         const message =
           e?.error?.code === 'share_missing'
@@ -211,6 +219,14 @@ export class WindowsAgentsComponent implements OnInit {
         this.reload(true)
       },
     })
+  }
+
+  private enabled(share: AgentShare) {
+    this.toastService.showInfo(
+      $localize`:@@sources.agent.enabled:"${share.name}:name:" is being indexed.`
+    )
+    this.reload()
+    this.changed.emit()
   }
 
   disable(share: AgentShare) {
@@ -230,15 +246,28 @@ export class WindowsAgentsComponent implements OnInit {
     })
   }
 
-  private editRules(drive: { id?: number }) {
-    if (!drive?.id) return
-    const modal = this.modalService.open(DriveRulesDialogComponent, {
-      backdrop: 'static',
-      size: 'xl',
-      scrollable: true,
+  /** Include/exclude rules of the folder's source, as for OneDrive. */
+  editRules(share: AgentShare) {
+    if (share.drive === null) return
+    this.run(`rules-${share.id}`, this.sourcesService.getDrive(share.drive), {
+      next: (drive) => {
+        const modal = this.modalService.open(DriveRulesDialogComponent, {
+          backdrop: 'static',
+          size: 'xl',
+          scrollable: true,
+        })
+        modal.componentInstance.drive.set(drive)
+        modal.closed.subscribe(() => {
+          this.reload(true)
+          this.changed.emit()
+        })
+      },
+      error: (e) =>
+        this.toastService.showError(
+          $localize`:@@sources.rulesDialog.loadFailed:The rules could not be loaded.`,
+          e
+        ),
     })
-    modal.componentInstance.drive.set(drive)
-    modal.closed.subscribe(() => this.changed.emit())
   }
 
   // --- helpers ---

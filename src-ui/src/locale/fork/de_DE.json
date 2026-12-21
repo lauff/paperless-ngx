@@ -178,6 +178,8 @@
   "sources.agent.share.source": "(Quelle „{INTERPOLATION}“)",
   "sources.agent.share.disable": "Nicht mehr indizieren",
   "sources.agent.share.enable": "Indizieren",
+  "sources.agent.enableDialog.title": "Ordner indizieren",
+  "sources.agent.enableDialog.rulesHint": "Indiziert werden nur Dateien, die eine Einschluss-Regel und keine Ausschluss-Regel treffen. Regeln können Pfade relativ zum Ordner oder absolute Windows-Pfade darunter enthalten (z. B. D:\\Documents\\Scans\\**).",
   "sources.agent.noShares": "Noch keine freigegebenen Ordner. Füge Ordner im Agent auf dem PC hinzu.",
   "sources.agent.noDevices": "Noch kein PC gekoppelt.",
   "sources.agent.loadFailed": "Windows-PCs konnten nicht geladen werden.",

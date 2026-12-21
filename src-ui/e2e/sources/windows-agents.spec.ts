@@ -40,6 +40,7 @@ class SimulatedAgent {
     share(21, 'Scans', { uploads_allowed: true }),
   ]
   enabled: number[] = []
+  enableBodies: unknown[] = []
 
   devices() {
     if (!this.paired) return []
@@ -126,6 +127,7 @@ class SimulatedAgent {
       const enable = path.match(/^agent\/shares\/(\d+)\/enable\/$/)
       if (enable) {
         const id = Number(enable[1])
+        this.enableBodies.push(route.request().postDataJSON())
         this.enabled.push(id)
         this.shares = this.shares.map((s) =>
           s.id === id
@@ -141,6 +143,26 @@ class SimulatedAgent {
           name: 'Documents',
         })
       }
+      if (path === 'drives/default-rules/')
+        return json([{ kind: 'include', expression: '*.pdf', comment: '' }])
+      if (path === 'drives/preview/')
+        return json(
+          {
+            detail: 'This source type cannot show a preview.',
+            code: 'preview_not_supported',
+          },
+          400
+        )
+      const drive = path.match(/^drives\/(\d+)\/$/)
+      if (drive)
+        return json({
+          id: Number(drive[1]),
+          account: 5,
+          kind: 'other',
+          external_id: 's-1',
+          root_path: '/',
+          name: 'Documents',
+        })
       if (path.match(/^drives\/\d+\/rules\/$/)) return json([])
       if (path.startsWith('ignored/'))
         return json({ count: 0, next: null, previous: null, results: [] })
@@ -179,13 +201,39 @@ test('pairs a Windows PC and indexes one of its folders', async ({ page }) => {
     .locator('.share', { hasText: 'Documents' })
     .getByRole('button', { name: 'Index' })
     .click()
-  // a new source starts with the default rules: the rules dialog opens
+  // include/exclude rules are chosen before the folder is indexed
+  const enableDialog = page.getByRole('dialog')
+  await expect(enableDialog).toContainText('Index folder')
+  await expect(enableDialog).toContainText('D:\\Documents')
+  await expect(enableDialog.locator('.rule-expression')).toHaveValue('*.pdf')
+  await expect(enableDialog).toContainText('cannot show a preview')
+  await enableDialog
+    .locator('[data-kind="exclude"]')
+    .getByRole('button', { name: 'Add rule' })
+    .click()
+  await enableDialog
+    .locator('.rule-expression')
+    .nth(1)
+    .fill('D:\\Documents\\Tmp\\')
+  expect(agent.enabled).toEqual([])
+  await enableDialog.getByRole('button', { name: 'Index', exact: true }).click()
+  await expect(enableDialog).toHaveCount(0)
+  expect(agent.enableBodies).toEqual([
+    {
+      rules: [
+        { kind: 'include', expression: '*.pdf', comment: '' },
+        { kind: 'exclude', expression: 'D:\\Documents\\Tmp\\', comment: '' },
+      ],
+    },
+  ])
+  const documents = device.locator('.share', { hasText: 'Documents' })
+  await expect(documents.locator('.share-state')).toHaveText('Indexed')
+
+  // the rules stay editable from the Windows PCs card
+  await documents.getByRole('button', { name: 'Rules' }).click()
   const rules = page.getByRole('dialog')
   await expect(rules).toContainText('Rules of Documents')
   await rules.getByRole('button', { name: 'Close' }).first().click()
   await expect(rules).toHaveCount(0)
-  await expect(
-    device.locator('.share', { hasText: 'Documents' }).locator('.share-state')
-  ).toHaveText('Indexed')
   await expect(page.locator('.drive')).toContainText('Documents')
 })
