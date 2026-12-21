@@ -1,0 +1,44 @@
+<div class="modal-header">
+  <h4 class="modal-title" i18n="@@sources.agent.enableDialog.title">Index folder</h4>
+  <button type="button" class="btn-close" aria-label="Close" i18n-aria-label="@@sources.close" (click)="activeModal.dismiss()" [disabled]="saving()"></button>
+</div>
+<div class="modal-body">
+  <p class="mb-3 share-summary">
+    <span class="fw-semibold">{{ share()?.name }}</span>
+    @if (share()?.native_root) {
+      <code class="ms-1 small">{{ share()?.native_root }}</code>
+    }
+    <span class="text-muted ms-1">· {{ device()?.name }}</span>
+  </p>
+  <div class="row g-3 mb-3">
+    <div class="col-md-8">
+      <label class="form-label" for="enableShareName" i18n="@@sources.add.name">Name</label>
+      <input id="enableShareName" type="text" class="form-control share-name" [ngModel]="name()" (ngModelChange)="name.set($event)" [placeholder]="defaultName()" maxlength="256" [disabled]="saving()">
+    </div>
+  </div>
+  <div class="form-text mb-3" i18n="@@sources.agent.enableDialog.rulesHint">Only files matching an include rule and no exclude rule are indexed. Rules can use paths relative to the folder or absolute Windows paths below it (e.g. D:\Documents\Scans\**).</div>
+  <div class="row g-3">
+    <div class="col-xl-7">
+      <pngx-sources-rules-editor [(rules)]="rules" [errors]="ruleErrors()" [ruleCounts]="preview()?.rule_counts ?? null" [disabled]="saving()"></pngx-sources-rules-editor>
+    </div>
+    <div class="col-xl-5">
+      <pngx-sources-rule-preview [target]="target()" [rules]="rules()" (previewChange)="preview.set($event)" (errorsChange)="ruleErrors.set($event)"></pngx-sources-rule-preview>
+      <div class="mt-3">
+        <pngx-sources-path-test [target]="target()" [rules]="rules()"></pngx-sources-path-test>
+      </div>
+    </div>
+  </div>
+
+  @if (error()) {
+    <div class="alert alert-danger mt-3 mb-0 enable-error">{{ error() }}</div>
+  }
+</div>
+<div class="modal-footer">
+  <button type="button" class="btn btn-outline-secondary" (click)="activeModal.dismiss()" [disabled]="saving()" i18n="@@sources.cancel">Cancel</button>
+  <button type="button" class="btn btn-primary save-enable" (click)="save()" [disabled]="saving() || !share()">
+    @if (saving()) {
+      <output class="spinner-border spinner-border-sm me-1" aria-hidden="true"></output>
+    }
+    <ng-container i18n="@@sources.agent.share.enable">Index</ng-container>
+  </button>
+</div>

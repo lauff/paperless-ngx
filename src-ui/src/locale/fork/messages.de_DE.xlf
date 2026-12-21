@@ -94,6 +94,14 @@
         <source>&quot;<x id="name" equiv-text="share.name"/>&quot; is no longer indexed. Its documents stay in Paperless.</source>
         <target state="translated">„<x id="name" equiv-text="share.name"/>“ wird nicht mehr indiziert. Seine Dokumente bleiben in Paperless.</target>
       </trans-unit>
+      <trans-unit id="sources.agent.enableDialog.rulesHint" datatype="html">
+        <source>Only files matching an include rule and no exclude rule are indexed. Rules can use paths relative to the folder or absolute Windows paths below it (e.g. D:\Documents\Scans\**).</source>
+        <target state="translated">Indiziert werden nur Dateien, die eine Einschluss-Regel und keine Ausschluss-Regel treffen. Regeln können Pfade relativ zum Ordner oder absolute Windows-Pfade darunter enthalten (z. B. D:\Documents\Scans\**).</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.enableDialog.title" datatype="html">
+        <source>Index folder</source>
+        <target state="translated">Ordner indizieren</target>
+      </trans-unit>
       <trans-unit id="sources.agent.enableFailed" datatype="html">
         <source>The folder could not be enabled.</source>
         <target state="translated">Der Ordner konnte nicht aktiviert werden.</target>

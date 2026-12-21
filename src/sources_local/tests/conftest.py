@@ -5,6 +5,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sources.testing.row_locks import row_lock_guard  # noqa: F401
+
 if TYPE_CHECKING:
     from pathlib import Path
 
