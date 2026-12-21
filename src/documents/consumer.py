@@ -78,6 +78,7 @@ from paperless.parsers.registry import get_parser_registry
 from paperless.parsers.utils import pdf_born_digital_text
 from sources.consumer import attach_location  # FORK(sources)
 from sources.consumer import is_index_only  # FORK(sources)
+from sources.consumer import refine_mime_type  # FORK(sources)
 from sources.duplicates import stop_if_duplicate  # FORK(sources)
 from sources.protection import ensure_not_in_source  # FORK(sources)
 
@@ -438,6 +439,13 @@ class ConsumerPlugin(
             # Determine the parser class.
 
             mime_type = magic.from_file(self.working_copy, mime=True)
+            # FORK(sources): begin, a generic type of an indexed file -> its extension
+            mime_type = refine_mime_type(
+                self.input_doc,
+                self.filename,
+                mime_type,
+            )
+            # FORK(sources): end
 
             self.log.debug(f"Detected mime type: {mime_type}")
 

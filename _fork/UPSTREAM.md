@@ -111,7 +111,7 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `.github/workflows/ci-static-analysis.yml` | 5 | Push runs only on `dev`/`main`; skip documentation-only changes |
 | `.github/workflows/codeql-analysis.yml` | 4 | Skip documentation-only changes |
 | `README.md` | 1 | Fork preface at the top |
-| `src/documents/consumer.py` | 10 | Index-only: do not store the original (begin/end block), create the `DocumentLocation`, duplicates become locations; safety net: never delete an input file inside a source folder |
+| `src/documents/consumer.py` | 13 | Index-only: do not store the original (begin/end block), create the `DocumentLocation`, duplicates become locations, a generic detected type of an indexed file falls back to its extension; safety net: never delete an input file inside a source folder |
 | `src/documents/data_models.py` | 2 | `ConsumableDocument.source_location` for index-only consumption |
 | `src/documents/tasks.py` | 10 | Validate index-only requests, skip barcode splitting and collation; reprocess reads the original via `local_original` |
 | `src/documents/views.py` | 13 | Metadata, email and download/preview read originals of indexed documents from their source (`local_original`, `open_original`, `original_size`, `Content-Length`); page/file operations on indexed documents are rejected (`reject_file_operations`) |
