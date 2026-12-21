@@ -316,6 +316,29 @@ describe('SourcesPageComponent', () => {
     expect(error).toHaveBeenCalled()
   })
 
+  it('labels accounts by their sign-in name, the display name second', () => {
+    create()
+    const labels = fixture.debugElement
+      .queryAll(By.css('.account-label'))
+      .map((e) => e.nativeElement.textContent.trim())
+    expect(labels).toEqual(['Server', 'm@example.test'])
+    const details = fixture.debugElement
+      .queryAll(By.css('.account-details'))
+      .map((e) => e.nativeElement.textContent.replace(/\s+/g, ' ').trim())
+    expect(details).toEqual(['Local folder', 'Business · OneDrive'])
+    const driveAccounts = fixture.debugElement
+      .queryAll(By.css('.drive-account'))
+      .map((e) => e.nativeElement.textContent.trim())
+    expect(driveAccounts).toEqual(['Server', 'm@example.test'])
+  })
+
+  it('falls back to the account name of a drive without a loaded account', () => {
+    create()
+    expect(component.driveAccountLabel({ ...drives[0], account: 99 })).toBe(
+      'Server'
+    )
+  })
+
   describe('rename', () => {
     function input(): HTMLInputElement {
       return fixture.debugElement.query(By.css('.rename-drive-input'))
