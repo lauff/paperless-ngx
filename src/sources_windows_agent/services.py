@@ -352,7 +352,9 @@ def update_shares(
 
 
 def _drive_name(share: AgentShare) -> str:
-    return f"{share.name} ({share.device.account.name})"[:256]
+    from sources import naming
+
+    return naming.unique_name(f"{share.name} ({share.device.account.name})")
 
 
 def enable_share(

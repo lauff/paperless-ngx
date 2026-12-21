@@ -317,6 +317,28 @@ describe('AddSourceDialogComponent', () => {
     expect(component.error()).toContain('could not be saved')
   })
 
+  it('shows the name errors of the server', () => {
+    component.accounts.set([
+      { id: 6, adapter_type: 'local', name: 'S', kind: 'other' },
+    ])
+    fixture.detectChanges()
+    component.chooseAccount('6')
+    component.localPathChanged('/mnt/x')
+    const spy = jest.spyOn(service, 'createDrive')
+    spy.mockReturnValue(
+      throwError(() => ({
+        error: { name: ['A source with this name already exists.'] },
+      }))
+    )
+    component.save()
+    expect(component.error()).toBe('A source with this name already exists.')
+    spy.mockReturnValue(
+      throwError(() => ({ error: { name: 'This field may not be blank.' } }))
+    )
+    component.save()
+    expect(component.error()).toBe('This field may not be blank.')
+  })
+
   it('does not save without target or name', () => {
     fixture.detectChanges()
     const spy = jest.spyOn(service, 'createDrive')
