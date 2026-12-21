@@ -13,12 +13,15 @@ from paperless.settings.sources import parse_sources_beat_schedule
 from sources import sync as sync_module
 from sources import tasks
 from sources.exceptions import AuthExpired
+from sources.exceptions import SourceOffline
 from sources.exceptions import SourceUnavailable
 from sources.exceptions import Throttled
 from sources.handlers import EventHandler
 from sources.models import SourceAccount
 from sources.models import SyncState
 from sources.registry import registry
+from sources.serialisers import drive_health
+from sources.sync import OFFLINE_WARNING
 from sources.sync import SyncRunner
 from sources.sync import lock_for
 from sources.testing.dummy import DummyAdapter
@@ -208,6 +211,46 @@ class TestRunner:
         assert state.cursor is None
         with pytest.raises(SourceUnavailable):
             SyncRunner(drive).run(raise_errors=True)
+
+    def test_offline_source_is_skipped_not_failed(self) -> None:
+        drive, backend = make_drive()
+        backend.create("/a.pdf", b"a")
+        SyncRunner(drive).run()
+        state = SyncState.objects.get(drive=drive)
+        cursor, counts, success = state.cursor, state.last_counts, state.last_success
+        backend.create("/b.pdf", b"b")
+        with mock.patch.object(
+            SyncDummyAdapter,
+            "changes",
+            side_effect=SourceOffline("PC switched off"),
+        ):
+            result = SyncRunner(drive).run(raise_errors=True)
+        assert result.status == "offline"
+        assert result.error == ""
+        state.refresh_from_db()
+        assert state.warnings == [OFFLINE_WARNING]
+        assert state.last_error == ""
+        assert state.cursor == cursor
+        assert state.last_counts == counts
+        assert state.last_success == success
+        drive = type(drive).objects.get(pk=drive.pk)
+        assert drive_health(drive) == "offline"
+        assert drive.account.status == SourceAccount.Status.OK
+        # back online: the next run continues from the cursor and clears it
+        result = SyncRunner(drive).run()
+        assert result.status == "ok"
+        state.refresh_from_db()
+        assert state.warnings == []
+        assert drive_health(type(drive).objects.get(pk=drive.pk)) == "ok"
+
+    def test_offline_task_returns_summary(self) -> None:
+        drive, _ = make_drive()
+        with mock.patch.object(
+            SyncDummyAdapter,
+            "changes",
+            side_effect=SourceOffline("off"),
+        ):
+            assert tasks.sync_drive(drive.pk) == f"drive {drive.pk}: offline"
 
     def test_auth_expired_marks_account_and_success_clears_it(self) -> None:
         drive, _backend = make_drive()

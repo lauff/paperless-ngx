@@ -11,6 +11,12 @@ class SourceUnavailable(SourceError):
     """The source cannot be reached right now (network, mount missing ...)."""
 
 
+class SourceOffline(SourceUnavailable):
+    """The source is switched off or disconnected (e.g. a PC with the Windows
+    agent). Expected, not an error: a sync run is skipped and reported as
+    offline instead of failed."""
+
+
 class ItemNotFound(SourceError):
     """The requested file does not exist (any more) in the source."""
 
