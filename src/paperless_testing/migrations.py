@@ -63,3 +63,15 @@ class TestMigrations(TransactionTestCase):
             executor.migrate(targets)
         finally:
             super().tearDown()
+
+    # FORK(sources): begin, the flush after a migration test removes the
+    # ApplicationConfiguration singleton created by a data migration; recreate
+    # it so later tests on the same xdist worker still find it (#145)
+    def _fixture_teardown(self) -> None:
+        super()._fixture_teardown()
+        from paperless.models import ApplicationConfiguration
+
+        if not ApplicationConfiguration.objects.exists():
+            ApplicationConfiguration.objects.create()
+
+    # FORK(sources): end
