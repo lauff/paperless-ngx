@@ -161,7 +161,7 @@ jobs:
         env:
           PAPERLESS_CI_TEST: 1
           # FORK(sources): live tests need the containers, fork-live-tests.yml runs them on GitHub
-          PYTEST_ADDOPTS: ${{ runner.environment == 'self-hosted' && format('-m "not live" --maxprocesses={0}', vars.CI_PYTEST_WORKERS || '6') || '' }}
+          PYTEST_ADDOPTS: ${{ runner.environment == 'self-hosted' && format('-m "not live" --maxprocesses={0}', vars.CI_PYTEST_WORKERS || '3') || '' }}
           PYTHON_VERSION: ${{ steps.setup-python.outputs.python-version }}
         run: |
           uv run \
