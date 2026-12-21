@@ -152,3 +152,16 @@ Personal OneDrive, OneDrive for Business and SharePoint document libraries throu
 - **Webhooks** (`webhooks.py`, optional with `PAPERLESS_SOURCES_ONEDRIVE_WEBHOOK_URL`): one Graph subscription per drive, created/renewed/recreated by the hourly task `sources_onedrive.tasks.renew_subscriptions`; the public endpoint `/api/sources/onedrive/webhook/` answers the validation handshake, checks the per-drive `clientState` (HMAC of the drive ID) and only queues a debounced `sync_drive`. Subscription ID and expiry are stored with the tree mirror.
 - **Path rules** accept pasted web URLs of the library (file/folder URLs and `AllItems.aspx?id=` views); personal OneDrive URLs are not path based and are ignored.
 - Rule preview: `known_paths` reads the stored tree of a saved drive (no Graph call; partial while the first listing runs). `list_paths` (unsaved drives) walks a fresh delta listing in memory without touching the stored tree. `web_url(item)` returns the item's `webUrl` (from the item, the tree, or built from the library URL).
+
+### Windows agent (`windows_agent`, `src/sources_windows_agent/`)
+
+Folders on Windows PCs, served read-only by the [Windows agent](https://github.com/lauff/paperless-windows-agent) over an outbound WebSocket. Setup: [WINDOWS_AGENT.md](WINDOWS_AGENT.md); protocol and server internals: [WINDOWS_AGENT_PROTOCOL.md](WINDOWS_AGENT_PROTOCOL.md). One `SourceAccount` per paired PC (`AgentDevice`), one `SourceDrive` per enabled folder (`AgentShare`); `external_id` is the share ID chosen by the agent.
+
+- **Accounts** are created by pairing (code → device token, `services.pair`), not by `capabilities.interactive_auth`. Folders reported by the agent are `pending` until an admin enables them (`services.enable_share`), which creates the drive with the default rules.
+- **Requests** go through `bridge.py` (channel layer, one reply channel per request) to the `AgentConsumer` that holds the PC's connection. The consumer refuses requests for folders that are not enabled before they reach the agent.
+- **Changes**: the agent keeps its own journal (NTFS file IDs, so renames and moves keep their ID); `changes()` pages through it, and through `list` for the first sync or after a journal reset (`reset=True`); a continued listing is marked `resumed`. `changes_available` from the agent queues a debounced `sync_drive`.
+- **Content** is streamed with credit-based flow control (`AgentDownload`, chunks ≤ 256 KiB) and checked against size and SHA-256; a file that changes during the download is retried once. `source_hash` = `quickXorHash`, so copies group with local and OneDrive copies.
+- **Offline**: `AgentOffline` (a `SourceOffline`, i.e. `SourceUnavailable`); the sync is skipped with status `offline`, no deletions are inferred, downloads answer `503`.
+- **Upload**: `can_upload()` is true for enabled folders where the user allowed uploads on the PC (`uploads_allowed`), independent of the online state, so the outbox retries while the PC is off. The agent creates the file once and never replaces anything.
+- **Path rules** accept native Windows paths (`D:\Scans\**`, UNC paths), case-insensitive.
+- Tests: `testing/sim_agent.py` (Python implementation of the agent side, fault injection) and `testing/harness.py` run the `AdapterContract` suite and the end-to-end test without a PC.
