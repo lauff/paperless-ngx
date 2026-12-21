@@ -3,7 +3,7 @@
 export type RuleKind = 'include' | 'exclude'
 
 export type DriveHealth =
-  'ok' | 'error' | 'never' | 'inactive' | 'reauth_required'
+  'ok' | 'error' | 'never' | 'inactive' | 'reauth_required' | 'offline'
 
 export type AccountKind = 'personal' | 'business' | 'other'
 

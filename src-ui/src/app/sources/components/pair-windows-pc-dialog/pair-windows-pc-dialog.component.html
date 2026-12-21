@@ -1,0 +1,72 @@
+<div class="modal-header">
+  <h4 class="modal-title" i18n="@@sources.agent.pair.title">Add Windows PC</h4>
+  <button type="button" class="btn-close" aria-label="Close" i18n-aria-label="@@sources.close" (click)="close()"></button>
+</div>
+<div class="modal-body">
+  @switch (state()) {
+    @case ('creating') {
+      <div class="d-flex align-items-center gap-2 text-muted pairing-creating">
+        <div class="spinner-border spinner-border-sm" role="status"></div>
+        <ng-container i18n="@@sources.agent.pair.creating">Creating a pairing code…</ng-container>
+      </div>
+    }
+    @case ('error') {
+      <div class="alert alert-danger mb-0 pairing-error" i18n="@@sources.agent.pair.error">The pairing code could not be created or checked. Please try again.</div>
+    }
+    @case ('paired') {
+      <div class="alert alert-success mb-0 pairing-done">
+        <pngx-bs-icon name="check-circle" class="me-1"></pngx-bs-icon>
+        <ng-container i18n="@@sources.agent.pair.done">The PC is paired. Its shared folders appear in the list as soon as the agent reports them; enable the ones Paperless should index.</ng-container>
+      </div>
+    }
+    @default {
+      <ol class="mb-3 pairing-steps">
+        <li i18n="@@sources.agent.pair.step1">Install the Paperless agent on the PC and start it.</li>
+        <li i18n="@@sources.agent.pair.step2">Choose "Pair with Paperless…" in its tray menu.</li>
+        <li i18n="@@sources.agent.pair.step3">Paste the pairing link (or enter the server URL and the code).</li>
+      </ol>
+      <label class="form-label small text-muted mb-1" for="pairUrl" i18n="@@sources.agent.pair.link">Pairing link</label>
+      <div class="input-group mb-3">
+        <input id="pairUrl" type="text" class="form-control font-monospace pair-url" readonly [value]="pairing()?.pair_url ?? ''" [disabled]="state() === 'expired'">
+        <button type="button" class="btn btn-outline-secondary copy-link" (click)="copy('link')" [disabled]="state() === 'expired'" title="Copy" i18n-title="@@sources.agent.pair.copy">
+          <pngx-bs-icon [name]="copied() === 'link' ? 'clipboard-check' : 'clipboard'"></pngx-bs-icon>
+        </button>
+      </div>
+      <div class="d-flex align-items-center gap-3">
+        <div>
+          <div class="small text-muted" i18n="@@sources.agent.pair.code">Code</div>
+          <div class="fs-3 font-monospace fw-semibold pairing-code" [class.text-decoration-line-through]="state() === 'expired'">{{ pairing()?.code }}</div>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-secondary copy-code" (click)="copy('code')" [disabled]="state() === 'expired'" title="Copy" i18n-title="@@sources.agent.pair.copy">
+          <pngx-bs-icon [name]="copied() === 'code' ? 'clipboard-check' : 'clipboard'"></pngx-bs-icon>
+        </button>
+        <div class="ms-auto text-end">
+          @if (state() === 'expired') {
+            <span class="badge text-bg-warning pairing-expired" i18n="@@sources.agent.pair.expired">Code expired</span>
+          } @else {
+            <div class="small text-muted" i18n="@@sources.agent.pair.validFor">Valid for</div>
+            <div class="font-monospace pairing-countdown">{{ countdown() }}</div>
+          }
+        </div>
+      </div>
+      @if (state() === 'waiting') {
+        <div class="d-flex align-items-center gap-2 small text-muted mt-3 pairing-waiting">
+          <div class="spinner-grow spinner-grow-sm" role="status"></div>
+          <ng-container i18n="@@sources.agent.pair.waiting">Waiting for the PC…</ng-container>
+        </div>
+      }
+    }
+  }
+</div>
+<div class="modal-footer">
+  @if (state() === 'expired' || state() === 'error') {
+    <button type="button" class="btn btn-outline-primary new-code" (click)="createCode()" i18n="@@sources.agent.pair.newCode">Create new code</button>
+  }
+  <button type="button" class="btn btn-primary close-dialog" (click)="close()">
+    @if (state() === 'paired') {
+      <ng-container i18n="@@sources.agent.pair.finish">Done</ng-container>
+    } @else {
+      <ng-container i18n="@@sources.close">Close</ng-container>
+    }
+  </button>
+</div>

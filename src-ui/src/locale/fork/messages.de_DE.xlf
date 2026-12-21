@@ -78,6 +78,218 @@
         <source>Up</source>
         <target state="translated">Nach oben</target>
       </trans-unit>
+      <trans-unit id="sources.agent.connectedSince" datatype="html">
+        <source>connected since <x id="INTERPOLATION" equiv-text="{{ device.connected_since | customDate:&apos;medium&apos; }}"/></source>
+        <target state="translated">verbunden seit <x id="INTERPOLATION" equiv-text="{{ device.connected_since | customDate:&apos;medium&apos; }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.agent.deviceRevoked" datatype="html">
+        <source>The pairing of this PC was revoked.</source>
+        <target state="translated">Die Kopplung dieses PCs wurde aufgehoben.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.disableFailed" datatype="html">
+        <source>The folder could not be disabled.</source>
+        <target state="translated">Der Ordner konnte nicht deaktiviert werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.disabled" datatype="html">
+        <source>&quot;<x id="name" equiv-text="share.name"/>&quot; is no longer indexed. Its documents stay in Paperless.</source>
+        <target state="translated">„<x id="name" equiv-text="share.name"/>“ wird nicht mehr indiziert. Seine Dokumente bleiben in Paperless.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.enableFailed" datatype="html">
+        <source>The folder could not be enabled.</source>
+        <target state="translated">Der Ordner konnte nicht aktiviert werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.enabled" datatype="html">
+        <source>&quot;<x id="name" equiv-text="share.name"/>&quot; is being indexed.</source>
+        <target state="translated">„<x id="name" equiv-text="share.name"/>“ wird indiziert.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.lastSeen" datatype="html">
+        <source>last seen <x id="INTERPOLATION" equiv-text="{{ device.last_seen | customDate:&apos;medium&apos; }}"/></source>
+        <target state="translated">zuletzt gesehen <x id="INTERPOLATION" equiv-text="{{ device.last_seen | customDate:&apos;medium&apos; }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.agent.loadFailed" datatype="html">
+        <source>Windows PCs could not be loaded.</source>
+        <target state="translated">Windows-PCs konnten nicht geladen werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.name" datatype="html">
+        <source>Name</source>
+        <target state="translated">Name</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.neverConnected" datatype="html">
+        <source>not connected yet</source>
+        <target state="translated">noch nicht verbunden</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.noDevices" datatype="html">
+        <source>No PC paired yet.</source>
+        <target state="translated">Noch kein PC gekoppelt.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.noShares" datatype="html">
+        <source>No shared folders yet. Add folders in the agent on the PC.</source>
+        <target state="translated">Noch keine freigegebenen Ordner. Füge Ordner im Agent auf dem PC hinzu.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.code" datatype="html">
+        <source>Code</source>
+        <target state="translated">Code</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.copy" datatype="html">
+        <source>Copy</source>
+        <target state="translated">Kopieren</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.creating" datatype="html">
+        <source>Creating a pairing code…</source>
+        <target state="translated">Kopplungscode wird erzeugt …</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.done" datatype="html">
+        <source>The PC is paired. Its shared folders appear in the list as soon as the agent reports them; enable the ones Paperless should index.</source>
+        <target state="translated">Der PC ist gekoppelt. Seine freigegebenen Ordner erscheinen in der Liste, sobald der Agent sie meldet; aktiviere die, die Paperless indizieren soll.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.error" datatype="html">
+        <source>The pairing code could not be created or checked. Please try again.</source>
+        <target state="translated">Der Kopplungscode konnte nicht erzeugt oder geprüft werden. Bitte versuche es erneut.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.expired" datatype="html">
+        <source>Code expired</source>
+        <target state="translated">Code abgelaufen</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.finish" datatype="html">
+        <source>Done</source>
+        <target state="translated">Fertig</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.link" datatype="html">
+        <source>Pairing link</source>
+        <target state="translated">Kopplungslink</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.newCode" datatype="html">
+        <source>Create new code</source>
+        <target state="translated">Neuen Code erzeugen</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.step1" datatype="html">
+        <source>Install the Paperless agent on the PC and start it.</source>
+        <target state="translated">Installiere den Paperless-Agent auf dem PC und starte ihn.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.step2" datatype="html">
+        <source>Choose &quot;Pair with Paperless…&quot; in its tray menu.</source>
+        <target state="translated">Wähle im Tray-Menü „Mit Paperless koppeln…“.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.step3" datatype="html">
+        <source>Paste the pairing link (or enter the server URL and the code).</source>
+        <target state="translated">Füge den Kopplungslink ein (oder gib Server-URL und Code einzeln ein).</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.title" datatype="html">
+        <source>Add Windows PC</source>
+        <target state="translated">Windows-PC hinzufügen</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.validFor" datatype="html">
+        <source>Valid for</source>
+        <target state="translated">Gültig noch</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.waiting" datatype="html">
+        <source>Waiting for the PC…</source>
+        <target state="translated">Warte auf den PC …</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.removeBold" datatype="html">
+        <source>Remove &quot;<x id="name" equiv-text="device.name"/>&quot; and all its sources from Paperless?</source>
+        <target state="translated">„<x id="name" equiv-text="device.name"/>“ und alle seine Quellen aus Paperless entfernen?</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.removeTitle" datatype="html">
+        <source>Remove PC</source>
+        <target state="translated">PC entfernen</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.rename" datatype="html">
+        <source>Rename</source>
+        <target state="translated">Umbenennen</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.revoke" datatype="html">
+        <source>Revoke</source>
+        <target state="translated">Kopplung aufheben</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.revokeBold" datatype="html">
+        <source>Revoke the pairing of &quot;<x id="name" equiv-text="device.name"/>&quot;?</source>
+        <target state="translated">Kopplung von „<x id="name" equiv-text="device.name"/>“ aufheben?</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.revokeFailed" datatype="html">
+        <source>Revoking failed.</source>
+        <target state="translated">Aufheben der Kopplung fehlgeschlagen.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.revokeMessage" datatype="html">
+        <source>The PC can no longer connect until it is paired again. Its sources and documents stay in Paperless.</source>
+        <target state="translated">Der PC kann sich erst nach erneutem Koppeln wieder verbinden. Seine Quellen und Dokumente bleiben in Paperless.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.revokeTitle" datatype="html">
+        <source>Revoke pairing</source>
+        <target state="translated">Kopplung aufheben</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.share.disable" datatype="html">
+        <source>Stop indexing</source>
+        <target state="translated">Nicht mehr indizieren</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.share.disabled" datatype="html">
+        <source>Not indexed</source>
+        <target state="translated">Nicht indiziert</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.share.enable" datatype="html">
+        <source>Index</source>
+        <target state="translated">Indizieren</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.share.enabled" datatype="html">
+        <source>Indexed</source>
+        <target state="translated">Indiziert</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.share.missing" datatype="html">
+        <source>No longer shared by the PC</source>
+        <target state="translated">Vom PC nicht mehr freigegeben</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.share.pending" datatype="html">
+        <source>New</source>
+        <target state="translated">Neu</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.share.source" datatype="html">
+        <source>(source &quot;<x id="INTERPOLATION" equiv-text="{{ share.drive_name }}"/>&quot;)</source>
+        <target state="translated">(Quelle „<x id="INTERPOLATION" equiv-text="{{ share.drive_name }}"/>“)</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.share.uploads" datatype="html">
+        <source>Uploads allowed</source>
+        <target state="translated">Uploads erlaubt</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.share.uploadsHint" datatype="html">
+        <source>Set on the PC; Paperless rules decide which uploads go here.</source>
+        <target state="translated">Wird auf dem PC festgelegt; Paperless-Regeln bestimmen, welche Uploads hier landen.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.shareMissing" datatype="html">
+        <source>The PC no longer shares this folder.</source>
+        <target state="translated">Der PC gibt diesen Ordner nicht mehr frei.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.status.offline" datatype="html">
+        <source>Offline</source>
+        <target state="translated">Offline</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.status.online" datatype="html">
+        <source>Online</source>
+        <target state="translated">Online</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.status.paused" datatype="html">
+        <source>Paused</source>
+        <target state="translated">Pausiert</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.status.revoked" datatype="html">
+        <source>Pairing revoked</source>
+        <target state="translated">Kopplung aufgehoben</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.status.updateRequired" datatype="html">
+        <source>Update required</source>
+        <target state="translated">Update erforderlich</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.title" datatype="html">
+        <source>Windows PCs</source>
+        <target state="translated">Windows-PCs</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.updateHint" datatype="html">
+        <source>This agent version is not supported by the server. Please update the agent on the PC.</source>
+        <target state="translated">Diese Agent-Version wird vom Server nicht unterstützt. Bitte aktualisiere den Agent auf dem PC.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.version" datatype="html">
+        <source>Agent <x id="INTERPOLATION" equiv-text="{{ device.agent_version }}"/></source>
+        <target state="translated">Agent <x id="INTERPOLATION" equiv-text="{{ device.agent_version }}"/></target>
+      </trans-unit>
       <trans-unit id="sources.bulk.blocked" datatype="html">
         <source>Not available: the selection contains documents indexed from a source. Paperless never changes their originals.</source>
         <target state="translated">Nicht verfügbar: Die Auswahl enthält Dokumente aus einer Quelle. Paperless verändert deren Originale nie.</target>
@@ -494,6 +706,10 @@
         <source>Rules of <x id="INTERPOLATION" equiv-text="{{ drive()?.name }}"/></source>
         <target state="translated">Regeln von <x id="INTERPOLATION" equiv-text="{{ drive()?.name }}"/></target>
       </trans-unit>
+      <trans-unit id="sources.save" datatype="html">
+        <source>Save</source>
+        <target state="translated">Speichern</target>
+      </trans-unit>
       <trans-unit id="sources.status.error" datatype="html">
         <source>Error</source>
         <target state="translated">Fehler</target>
@@ -505,6 +721,10 @@
       <trans-unit id="sources.status.never" datatype="html">
         <source>Not synced yet</source>
         <target state="translated">Noch nicht synchronisiert</target>
+      </trans-unit>
+      <trans-unit id="sources.status.offline" datatype="html">
+        <source>Offline</source>
+        <target state="translated">Offline</target>
       </trans-unit>
       <trans-unit id="sources.status.ok" datatype="html">
         <source>OK</source>
