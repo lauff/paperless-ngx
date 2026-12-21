@@ -277,6 +277,7 @@ class TestPresence:
     ) -> None:
         agent = connect([sim_share])
         agent.paused = True
+        agent.received.clear()  # drop the ack of the harness' settle heartbeat
         harness.run(agent.heartbeat())
         harness.run(
             _until(lambda: any(m["type"] == "heartbeat_ack" for m in agent.received)),

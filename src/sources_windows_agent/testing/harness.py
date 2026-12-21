@@ -78,6 +78,8 @@ async def connect_agent(
     agent = SimAgent(CommunicatorTransport(comm), shares, **kwargs)
     if start:
         await agent.start()
+        if agent.welcomed.is_set():
+            await agent.settle()
     return agent
 
 

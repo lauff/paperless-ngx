@@ -495,6 +495,23 @@ class SimAgent:
             ),
         )
 
+    async def settle(self, timeout: float = 10) -> None:
+        """Wait until the server has finished handling everything sent so far.
+
+        The consumer handles messages in order, so the answer to a heartbeat
+        sent now arrives only after it has processed ``hello`` completely.
+        """
+        message = protocol.envelope(
+            protocol.HEARTBEAT,
+            {"queued_changes": 0, "hashing_pending": 0, "paused": self.paused},
+        )
+        await self.send(message)
+        deadline = asyncio.get_running_loop().time() + timeout
+        while not any(m.get("reply_to") == message["id"] for m in self.received):
+            if self.closed.is_set() or asyncio.get_running_loop().time() > deadline:
+                return
+            await asyncio.sleep(0.01)
+
     def truncate_journal(self, share_id: str) -> None:
         share = self.shares[share_id]
         share.refresh()
