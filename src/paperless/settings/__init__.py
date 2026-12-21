@@ -26,6 +26,7 @@ from paperless.settings.parsers import get_int_from_env
 from paperless.settings.parsers import get_json_from_env
 from paperless.settings.parsers import get_list_from_env
 from paperless.settings.parsers import get_path_from_env
+from paperless.settings.sources import *  # noqa: F403  # FORK(sources): index-only sources settings
 
 logger = logging.getLogger("paperless.settings")
 
@@ -145,6 +146,10 @@ INSTALLED_APPS = [
     "paperless",
     "documents.apps.DocumentsConfig",
     "paperless_mail.apps.PaperlessMailConfig",
+    "sources.apps.SourcesConfig",  # FORK(sources): index-only sources core
+    "sources_local.apps.SourcesLocalConfig",  # FORK(sources): local folder adapter
+    "sources_onedrive.apps.SourcesOneDriveConfig",  # FORK(sources): OneDrive/SharePoint adapter
+    "sources_windows_agent.apps.SourcesWindowsAgentConfig",  # FORK(sources): Windows agent adapter
     "django.contrib.admin",
     "rest_framework",
     "rest_framework.authtoken",
@@ -200,6 +205,7 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "allauth.account.middleware.AccountMiddleware",
+    "sources.middleware.SourceUnavailableMiddleware",  # FORK(sources): 503 for share links
 ]
 
 # Optional to enable compression. The subclass leaves server-sent events
@@ -234,6 +240,7 @@ SPECTACULAR_SETTINGS = {
     },
     "SCHEMA_PATH_PREFIX_INSERT": FORCE_SCRIPT_NAME or "",
 }
+SPECTACULAR_SETTINGS["ENUM_NAME_OVERRIDES"].update(SOURCES_ENUM_NAME_OVERRIDES)  # noqa: F405  # FORK(sources): stable enum names
 
 WSGI_APPLICATION = "paperless.wsgi.application"
 ASGI_APPLICATION = "paperless.asgi.application"
@@ -762,6 +769,7 @@ CELERY_ACCEPT_CONTENT = ["application/json", "application/x-signed-pickle"]
 
 # https://docs.celeryq.dev/en/stable/userguide/configuration.html#beat-schedule
 CELERY_BEAT_SCHEDULE = parse_beat_schedule()
+CELERY_BEAT_SCHEDULE.update(SOURCES_BEAT_SCHEDULE)  # noqa: F405  # FORK(sources): sync schedule
 
 # https://docs.celeryq.dev/en/stable/userguide/configuration.html#beat-schedule-filename
 CELERY_BEAT_SCHEDULE_FILENAME = str(DATA_DIR / "celerybeat-schedule.db")

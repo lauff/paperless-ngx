@@ -4,16 +4,19 @@ import shutil
 from documents.management.commands.base import PaperlessCommand
 from documents.models import Document
 from paperless.parsers.registry import get_parser_registry
+from sources.access import local_original  # FORK(sources)
+from sources.access import releases_leases  # FORK(sources)
 
 logger = logging.getLogger("paperless.management.thumbnails")
 
 
+@releases_leases  # FORK(sources): runs in worker processes, not in a task
 def _process_document(doc_id: int) -> None:
     document: Document = Document.objects.get(id=doc_id)
     parser_class = get_parser_registry().get_parser_for_file(
         document.mime_type,
         document.original_filename or "",
-        document.source_path,
+        local_original(document),  # FORK(sources)
     )
 
     if parser_class is None:
@@ -25,7 +28,8 @@ def _process_document(doc_id: int) -> None:
         return
 
     with parser_class() as parser:
-        thumb = parser.get_thumbnail(document.source_path, document.mime_type)
+        # FORK(sources): originals of indexed documents come from their source
+        thumb = parser.get_thumbnail(local_original(document), document.mime_type)
         shutil.move(thumb, document.thumbnail_path)
 
 

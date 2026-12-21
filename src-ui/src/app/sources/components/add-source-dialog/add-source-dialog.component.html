@@ -1,0 +1,121 @@
+<div class="modal-header">
+  <h4 class="modal-title" id="addSourceTitle" i18n="@@sources.add.title">Add source</h4>
+  <button type="button" class="btn-close" aria-label="Close" i18n-aria-label="@@sources.close" (click)="activeModal.dismiss()" [disabled]="saving()"></button>
+</div>
+<div class="modal-body">
+  <!-- 1. account -->
+  <div class="mb-3">
+    <label class="form-label" for="sourceAccount" i18n="@@sources.add.account">Account</label>
+    <select id="sourceAccount" class="form-select" [ngModel]="accountChoice()" (ngModelChange)="chooseAccount($event)">
+      <option value="" disabled i18n="@@sources.add.chooseAccount">Choose an account</option>
+      @for (a of accounts(); track a.id) {
+        <option [value]="'' + a.id" [disabled]="a.status === 'reauth_required'">{{ a.name }} ({{ a.adapter_name || a.adapter_type }})</option>
+      }
+      @for (t of newAccountTypes(); track t.type_key) {
+        <option [value]="newAccountValue(t)">{{ t.display_name }}</option>
+      }
+    </select>
+    @if (accounts().length === 0 && newAccountTypes().length === 0) {
+      <div class="form-text" i18n="@@sources.add.connectFirst">Connect an account on the sources page first.</div>
+    }
+  </div>
+
+  <!-- 2. folder -->
+  @if (account()) {
+    @if (interactive()) {
+      <div class="mb-3">
+        <label class="form-label" i18n="@@sources.add.drive">Drive or library</label>
+        <div class="input-group input-group-sm mb-2">
+          <input type="search" class="form-control" [ngModel]="driveSearch()" (ngModelChange)="driveSearch.set($event)" (keydown.enter)="loadDrives()"
+            placeholder="Search SharePoint sites" i18n-placeholder="@@sources.add.searchSites">
+          <button type="button" class="btn btn-outline-secondary search-drives" (click)="loadDrives()">
+            <pngx-bs-icon name="search"></pngx-bs-icon>
+          </button>
+        </div>
+        @if (loadingDrives()) {
+          <output class="spinner-border spinner-border-sm" aria-hidden="true"></output>
+        }
+        <div class="list-group available-drives">
+          @for (d of availableDrives(); track d.external_id) {
+            <button type="button" class="list-group-item list-group-item-action" [class.active]="selectedDrive()?.external_id === d.external_id" (click)="selectDrive(d)">
+              <pngx-bs-icon [name]="d.kind === 'sharepoint' ? 'building' : 'microsoft'" class="me-2"></pngx-bs-icon>{{ d.name }}
+              @if (d.site_name) {
+                <span class="text-muted small ms-1">{{ d.site_name }}</span>
+              }
+            </button>
+          }
+        </div>
+      </div>
+      @if (selectedDrive()) {
+        <div class="mb-3">
+          <label class="form-label" i18n="@@sources.add.folder">Folder</label>
+          <div class="d-flex align-items-center mb-1">
+            <code class="me-auto current-folder">{{ folderPath() }}</code>
+            @if (folderPath() !== '/') {
+              <button type="button" class="btn btn-sm btn-link folder-up" (click)="openFolder(parentFolder())" i18n="@@sources.add.up">Up</button>
+            }
+          </div>
+          @if (loadingFolders()) {
+            <output class="spinner-border spinner-border-sm" aria-hidden="true"></output>
+          }
+          <div class="list-group list-group-flush border rounded folder-list" style="max-height: 12rem; overflow-y: auto;">
+            @for (f of folders(); track f.path) {
+              <button type="button" class="list-group-item list-group-item-action py-1" (click)="openFolder(f.path)">
+                <pngx-bs-icon name="folder" class="me-2"></pngx-bs-icon>{{ f.name }}
+              </button>
+            } @empty {
+              <div class="list-group-item text-muted small py-1" i18n="@@sources.add.noSubfolders">No sub folders.</div>
+            }
+          </div>
+          <div class="form-text" i18n="@@sources.add.folderHint">The shown folder becomes the root of the source; everything below it is checked against the rules.</div>
+        </div>
+      }
+    } @else {
+      <div class="mb-3">
+        <label class="form-label" for="localPath" i18n="@@sources.add.localPath">Folder on the server</label>
+        <input id="localPath" type="text" class="form-control font-monospace" [ngModel]="localPath()" (ngModelChange)="localPathChanged($event)" placeholder="/mnt/documents">
+        <div class="form-text" i18n="@@sources.add.localPathHint">Absolute path as seen by Paperless, e.g. a read-only mount. Paperless never changes files there.</div>
+      </div>
+    }
+  }
+
+  <!-- 3. name and rules -->
+  @if (target()) {
+    <div class="row g-3 mb-3">
+      <div class="col-md-8">
+        <label class="form-label" for="sourceName" i18n="@@sources.add.name">Name</label>
+        <input id="sourceName" type="text" class="form-control" [ngModel]="name()" (ngModelChange)="name.set($event)">
+      </div>
+      <div class="col-md-4 d-flex align-items-end">
+        <div class="form-check">
+          <input id="caseSensitive" type="checkbox" class="form-check-input" [ngModel]="caseSensitive()" (ngModelChange)="caseSensitive.set($event)">
+          <label class="form-check-label" for="caseSensitive" i18n="@@sources.add.caseSensitive">Case-sensitive rules</label>
+        </div>
+      </div>
+    </div>
+    <div class="row g-3">
+      <div class="col-xl-7">
+        <pngx-sources-rules-editor [(rules)]="rules" [errors]="ruleErrors()" [ruleCounts]="preview()?.rule_counts ?? null" [disabled]="saving()"></pngx-sources-rules-editor>
+      </div>
+      <div class="col-xl-5">
+        <pngx-sources-rule-preview [target]="target()" [rules]="rules()" (previewChange)="preview.set($event)" (errorsChange)="ruleErrors.set($event)"></pngx-sources-rule-preview>
+        <div class="mt-3">
+          <pngx-sources-path-test [target]="target()" [rules]="rules()"></pngx-sources-path-test>
+        </div>
+      </div>
+    </div>
+  }
+
+  @if (error()) {
+    <div class="alert alert-danger mt-3 mb-0 add-error">{{ error() }}</div>
+  }
+</div>
+<div class="modal-footer">
+  <button type="button" class="btn btn-outline-secondary" (click)="activeModal.dismiss()" [disabled]="saving()" i18n="@@sources.cancel">Cancel</button>
+  <button type="button" class="btn btn-primary save-source" (click)="save()" [disabled]="!canSave()">
+    @if (saving()) {
+      <output class="spinner-border spinner-border-sm me-1" aria-hidden="true"></output>
+    }
+    <ng-container i18n="@@sources.add.save">Add source</ng-container>
+  </button>
+</div>

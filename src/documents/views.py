@@ -285,6 +285,11 @@ from paperless_mail.models import MailRule
 from paperless_mail.oauth import PaperlessMailOAuth2Manager
 from paperless_mail.serialisers import MailAccountSerializer
 from paperless_mail.serialisers import MailRuleSerializer
+from sources.access import complete_file_response  # FORK(sources)
+from sources.access import local_original  # FORK(sources)
+from sources.access import open_original  # FORK(sources)
+from sources.access import original_size  # FORK(sources)
+from sources.operations import reject_file_operations  # FORK(sources)
 
 if settings.AUDIT_LOG_ENABLED:
     from auditlog.models import LogEntry
@@ -1514,7 +1519,11 @@ class DocumentViewSet(
             archive_metadata = document_cached_metadata.archive_metadata
             refresh_metadata_cache(doc.pk)
         else:
-            original_metadata = self.get_metadata(doc.source_path, doc.mime_type)
+            # FORK(sources): originals of indexed documents come from their source
+            original_metadata = self.get_metadata(
+                local_original(doc, missing_ok=True),
+                doc.mime_type,
+            )
 
             if doc.has_archive_version:
                 archive_metadata = self.get_metadata(
@@ -1525,7 +1534,7 @@ class DocumentViewSet(
 
         meta = {
             "original_checksum": doc.checksum,
-            "original_size": self.get_filesize(doc.source_path),
+            "original_size": original_size(doc),  # FORK(sources): no fetch
             "original_mime_type": doc.mime_type,
             "media_filename": doc.filename,
             "has_archive_version": doc.has_archive_version,
@@ -2148,7 +2157,8 @@ class DocumentViewSet(
                 use_archive = use_archive_version and doc.has_archive_version
                 attachments.append(
                     EmailAttachment(
-                        path=doc.archive_path if use_archive else doc.source_path,
+                        # FORK(sources): originals of indexed documents come from their source
+                        path=doc.archive_path if use_archive else local_original(doc),
                         mime_type="application/pdf" if use_archive else doc.mime_type,
                         friendly_name=doc.get_public_filename(archive=use_archive),
                     ),
@@ -3167,6 +3177,7 @@ class DocumentOperationPermissionMixin(PassUserMixin, DocumentSelectionMixin):
             parameters=parameters,
         ):
             return HttpResponseForbidden("Insufficient permissions")
+        reject_file_operations(method, documents, parameters)  # FORK(sources)
 
         try:
             return self._queue_bulk_operation(
@@ -3238,6 +3249,7 @@ class BulkEditView(DocumentOperationPermissionMixin):
             parameters=parameters,
         ):
             return HttpResponseForbidden("Insufficient permissions")
+        reject_file_operations(method, documents, parameters)  # FORK(sources)
 
         try:
             return self._queue_bulk_operation(
@@ -5250,8 +5262,13 @@ def serve_file(
         if TYPE_CHECKING:
             assert doc.filename
 
-        file_handle = doc.source_file
-        filename = doc.filename if follow_formatting else doc.get_public_filename()
+        file_handle = open_original(doc)  # FORK(sources): streamed from the source
+        # FORK(sources): indexed documents have no media filename
+        filename = (
+            (doc.filename or doc.get_public_filename())
+            if follow_formatting
+            else doc.get_public_filename()
+        )
         mime_type = doc.mime_type
         # Support browser previewing csv files by using text mime type
         if mime_type in {"application/csv", "text/csv"} and disposition == "inline":
@@ -5261,6 +5278,7 @@ def serve_file(
             mime_type = f"{mime_type}; charset=utf-8"
 
     response = FileResponse(file_handle, content_type=mime_type)
+    complete_file_response(response, file_handle)  # FORK(sources): Content-Length
     # Firefox is not able to handle unicode characters in filename field
     # RFC 5987 addresses this issue
     # see https://datatracker.ietf.org/doc/html/rfc5987#section-4.2

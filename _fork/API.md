@@ -1,0 +1,101 @@
+# Sources REST API
+
+Additional endpoints of the fork under `/api/sources/`. They are purely additive: no upstream endpoint, serializer or OpenAPI component changes (checked by `src/sources/tests/test_api.py::TestOpenApi` and against the upstream release, see [Compatibility with upstream clients](#compatibility-with-upstream-clients)). The full schema is in `/api/schema/view/`.
+
+Permissions: managing accounts, drives, rules and ignored files requires an admin (`is_staff` or superuser). `status/` is readable by every authenticated user, `documents/{id}/` by users who may view the document.
+
+No endpoint moves, renames or deletes files in a source. Deleting a drive or an account only removes paperless' own records.
+
+## Endpoints
+
+| Endpoint                          | Methods                  | Purpose                                                                                                                                                                                                                                                                             |
+| --------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status/`                         | GET                      | `enabled` flag plus one entry per drive: `health` (`ok`, `error`, `never`, `inactive`, `reauth_required`) and the sync state.                                                                                                                                                       |
+| `adapters/`                       | GET                      | Installed source types with `display_name` and `capabilities` (`preview`, `interactive_auth`, `upload` …).                                                                                                                                                                          |
+| `accounts/`                       | GET, POST, PATCH, DELETE | Accounts. Types with `interactive_auth` are created via `connect/`, others (e.g. `local`) directly. Credentials are never returned.                                                                                                                                                 |
+| `accounts/connect/`               | POST                     | `{adapter_type, kind?, account?}` → `{authorize_url}`. Starts a browser sign-in; `account` re-authenticates an existing account.                                                                                                                                                    |
+| `accounts/admin-consent/`         | POST                     | `{adapter_type, tenant}` → `{authorize_url}` for tenant-wide admin consent.                                                                                                                                                                                                         |
+| `oauth/callback/`                 | GET                      | Redirect target of the sign-in (register it as redirect URI, see `PAPERLESS_URL`). Redirects to `/sources?connected=<id>`, `?admin_consent=ok` or `?connect_error=<message>`. The `state` is single-use, expires after 15 minutes and is bound to the user who started the sign-in. |
+| `accounts/{id}/available-drives/` | GET                      | Drives and libraries that can be added (`?search=` for SharePoint sites).                                                                                                                                                                                                           |
+| `accounts/{id}/folders/`          | GET                      | `?drive=<external_id>&path=/` → sub folders, to choose the root folder.                                                                                                                                                                                                             |
+| `drives/`                         | GET, POST, PATCH, DELETE | Sources. `POST` takes optional `rules` (omit = default rules, `[]` = everything) and queues the first sync. `account`, `external_id` and `root_path` cannot be changed later. `?account=` filters.                                                                                  |
+| `drives/default-rules/`           | GET                      | Rules a new source starts with.                                                                                                                                                                                                                                                     |
+| `drives/preview/`                 | POST                     | Dry run for an unsaved source: `{account, external_id, root_path?, kind?, case_sensitive?, rules?, limit?}`.                                                                                                                                                                        |
+| `drives/{id}/rules/`              | GET, PUT                 | Rules of a source; `PUT {rules: [...]}` replaces all of them and queues a sync.                                                                                                                                                                                                     |
+| `drives/{id}/rules/preview/`      | POST                     | Dry run with the stored rules, or with `rules` from the body (not saved).                                                                                                                                                                                                           |
+| `drives/{id}/sync/`               | POST                     | Queue a sync now (`409` with `code` `disabled` or `inactive`).                                                                                                                                                                                                                      |
+| `rules/`                          | GET, POST, PATCH, DELETE | Single rules (`?drive=` filters). Every change queues a sync. `expression` is the input as typed, `normalized` the form used for matching.                                                                                                                                          |
+| `rules/test/`                     | POST                     | `{drive \| account+external_id, path, rules?}` → would `path` be indexed, and which rule (index) decided.                                                                                                                                                                           |
+| `ignored/`                        | GET, POST, DELETE        | Ignored files (paginated, `?drive=`, `?reason=`). `DELETE` re-includes the file and queues a sync.                                                                                                                                                                                  |
+| `documents/indexed/`              | POST                     | Body `{"documents": [ids]}`; returns `indexed` (the given documents the user may view whose original lives only in a source) and `blocked_operations`. Used by the bulk editor.                                                                                                     |
+| `documents/{document_id}/`        | GET                      | All locations of a document with `status`, `web_url` ("Open in OneDrive") and `preferred`; `duplicate` is true for more than one location; `indexed` (no stored original) and `blocked_operations` (bulk edit methods rejected, see #51).                                           |
+| `documents/{document_id}/upload/` | POST                     | Approve the upload of a document to its source now, or retry a failed one (`409` `disabled`/`not_in_outbox`).                                                                                                                                                                       |
+| `agent/pairing-codes/`            | POST                     | Windows agent: new pairing code (admin) → `{id, code: "ABCD-EFGH", pair_url, expires}`. Valid 10 minutes, single use; the code is only in this answer and stored hashed.                                                                                                            |
+| `agent/pairing-codes/{id}/`       | GET                      | `{used, device}`: whether the code was used and by which device (the UI waits for this).                                                                                                                                                                                            |
+| `agent/pair/`                     | POST                     | Called by the agent, no session: `{code, device_id, device_name, agent_version}` → `201 {device_token, device, ws_url}`. Wrong codes: `400`; more than 5 failures per minute or 20 per hour from one IP: `429` with `Retry-After`.                                                  |
+| `agent/devices/`                  | GET, PATCH               | Paired PCs with `status` (`online`, `offline`, `paused`, `update_required`, `revoked`), `last_seen`, agent version and `shares`. `PATCH` renames (`name`). Removing a PC with its drives: `DELETE accounts/{account}/`.                                                             |
+| `agent/devices/{id}/revoke/`      | POST                     | Invalidate the device token and close the connection. Drives and documents stay; the PC must be paired again.                                                                                                                                                                       |
+| `agent/shares/`                   | GET                      | Shared folders (`?device=`): `state` (`pending`, `enabled`, `disabled`), `uploads_allowed` (set on the PC, read-only), `present`, `drive`.                                                                                                                                          |
+| `agent/shares/{id}/enable/`       | POST                     | `{name?, short_name?, rules?}` → the created (or reactivated) drive; queues a sync. Rules may use Windows paths of the folder (`D:\Documents\Scans\**`). `409 share_missing` if the PC no longer shares the folder.                                                                 |
+| `agent/shares/{id}/disable/`      | POST                     | Stop indexing the folder; the drive and its documents stay.                                                                                                                                                                                                                         |
+
+## Preview response
+
+```json
+{
+  "total": 6,
+  "included": 2,
+  "excluded": 4,
+  "not_included": 2,
+  "truncated": false,
+  "limit": 50000,
+  "included_samples": ["/Scans/a.pdf"],
+  "excluded_samples": [{ "path": "/Pictures/IMG_1.jpg", "rule": 1 }],
+  "rule_counts": [2, 2]
+}
+```
+
+`rule` and `rule_counts` refer to the position of a rule in the submitted (or stored) list; `rule: null` means no include rule matched. Invalid rules return `400` with one entry per rule: `{"rules": [{}, {"expression": ["…"]}]}`.
+
+## Errors from sources
+
+Adapter errors carry a `code`: `reauth_required` (409, the account is marked as such), `source_unavailable` (503), `preview_not_supported`, `connect_not_supported`, `unknown_adapter` (400).
+
+## Compatibility with upstream clients
+
+Mobile apps and AI tools such as paperless-ai and paperless-gpt talk to the upstream REST API. They must keep working, also with indexed documents (no stored original, the file is read from the source on demand).
+
+### OpenAPI schema compared with upstream
+
+`_fork/openapi/upstream.json` is the OpenAPI schema of the upstream release the fork is based on. `src/sources/tests/test_api_compat.py::TestSchemaAgainstUpstream` compares the fork's schema with it and fails on every change that could break a client:
+
+- allowed: new paths, operations, response codes and components, new response fields, new optional request fields and query parameters, new enum values, changed descriptions;
+- reported: removed or renamed paths, operations (`operationId`), parameters, fields, components and enum values; changed types, formats, `nullable` or `$ref`s; new required request fields, parameters or bodies; response fields that are no longer required.
+
+The rules are in `src/sources/tests/openapi_compat.py`. The test runs in the backend job of CI like every fork test. After merging an upstream release, regenerate the baseline (step 5 in [UPSTREAM.md](UPSTREAM.md#process)):
+
+```bash
+uv run python _fork/tools/upstream_openapi.py vX.Y.Z
+```
+
+### AI tools
+
+`TestPaperlessGpt` and `TestPaperlessAi` in the same file replay the requests these tools send against an indexed document and check that its source is left untouched: listing and filtering (tags, correspondents, content, full-text search, `fields=`), reading the document, metadata, thumbnail and file (`download/`, `?original=true`), creating tags, correspondents, document types and custom fields, `PATCH` of metadata and custom fields, `bulk_edit`, notes, task status, deleting into the trash and emptying it, and paperless-gpt's OCR result stored with `update_version/` (the new version is stored in paperless' media like any upstream document; the original in the source is not changed).
+
+The request lists come from the clients' sources (paperless-gpt `paperless.go`, paperless-ai `src/server/paperless/client.ts` and `src/server/backend/paperless.ts`). Check them again when a client adds features.
+
+### Manual check with a mobile app
+
+Run through this list with a mobile app (e.g. Paperless Mobile or Swift Paperless) against a fork instance with at least one connected source, before a fork release that changes the API or document handling:
+
+- [ ] Log in with user name and password, and with an API token.
+- [ ] The document list shows indexed documents with thumbnails; scrolling loads further pages.
+- [ ] Full-text search and filters (tag, correspondent, document type, date) find indexed documents.
+- [ ] Open an indexed document: the preview shows the original file (PDF and an image scan).
+- [ ] Download and share the original of an indexed document; the file is identical to the one in the source.
+- [ ] Edit title, created date, tags, correspondent, document type and a custom field; the changes show in the web UI.
+- [ ] Add a note.
+- [ ] Delete an indexed document: it goes to the trash, the file in the source stays.
+- [ ] Upload a new document from the app (camera scan); it is consumed and appears in the list.
+- [ ] Inbox and saved views (dashboard) work.
+- [ ] The file in the source is unchanged afterwards (same size, modification time and checksum).

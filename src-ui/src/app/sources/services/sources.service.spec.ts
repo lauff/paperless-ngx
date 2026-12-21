@@ -1,0 +1,187 @@
+import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http'
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing'
+import { TestBed } from '@angular/core/testing'
+import { environment } from 'src/environments/environment'
+import { SourcesService } from './sources.service'
+
+const base = `${environment.apiBaseUrl}sources/`
+
+describe('SourcesService', () => {
+  let service: SourcesService
+  let http: HttpTestingController
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptorsFromDi()),
+        provideHttpClientTesting(),
+      ],
+    })
+    service = TestBed.inject(SourcesService)
+    http = TestBed.inject(HttpTestingController)
+  })
+
+  afterEach(() => http.verify())
+
+  it('reads status, adapters, accounts and drives', () => {
+    service.status().subscribe()
+    http.expectOne(`${base}status/`).flush({ enabled: true, drives: [] })
+    service.adapters().subscribe()
+    http.expectOne(`${base}adapters/`).flush([])
+    service.listAccounts().subscribe()
+    http.expectOne(`${base}accounts/`).flush([])
+    service.listDrives().subscribe()
+    http.expectOne(`${base}drives/`).flush([])
+    service.defaultRules().subscribe()
+    http.expectOne(`${base}drives/default-rules/`).flush([])
+  })
+
+  it('manages accounts', () => {
+    service
+      .createAccount({ adapter_type: 'local', name: 'Server', kind: 'other' })
+      .subscribe()
+    let req = http.expectOne(`${base}accounts/`)
+    expect(req.request.method).toBe('POST')
+    expect(req.request.body.adapter_type).toBe('local')
+    req.flush({})
+    service.updateAccount(3, { name: 'X' }).subscribe()
+    req = http.expectOne(`${base}accounts/3/`)
+    expect(req.request.method).toBe('PATCH')
+    req.flush({})
+    service.deleteAccount(3).subscribe()
+    expect(http.expectOne(`${base}accounts/3/`).request.method).toBe('DELETE')
+  })
+
+  it('starts sign-ins and admin consent', () => {
+    service.connect('onedrive', 'business', 7).subscribe()
+    let req = http.expectOne(`${base}accounts/connect/`)
+    expect(req.request.body).toEqual({
+      adapter_type: 'onedrive',
+      kind: 'business',
+      account: 7,
+    })
+    req.flush({ authorize_url: 'x' })
+    service.adminConsent('onedrive', 'contoso').subscribe()
+    req = http.expectOne(`${base}accounts/admin-consent/`)
+    expect(req.request.body).toEqual({
+      adapter_type: 'onedrive',
+      tenant: 'contoso',
+    })
+    req.flush({ authorize_url: 'y' })
+  })
+
+  it('discovers drives and folders', () => {
+    service.availableDrives(2, 'team').subscribe()
+    http.expectOne(`${base}accounts/2/available-drives/?search=team`).flush([])
+    service.availableDrives(2).subscribe()
+    http.expectOne(`${base}accounts/2/available-drives/`).flush([])
+    service.folders(2, 'b!1', '/Finance').subscribe()
+    http
+      .expectOne(`${base}accounts/2/folders/?drive=b!1&path=/Finance`)
+      .flush([])
+  })
+
+  it('manages drives', () => {
+    service
+      .createDrive({
+        account: 1,
+        kind: 'local',
+        external_id: '/x',
+        root_path: '/',
+        name: 'X',
+      })
+      .subscribe()
+    expect(http.expectOne(`${base}drives/`).request.method).toBe('POST')
+    service.updateDrive(4, { active: false }).subscribe()
+    expect(http.expectOne(`${base}drives/4/`).request.body).toEqual({
+      active: false,
+    })
+    service.deleteDrive(4).subscribe()
+    expect(http.expectOne(`${base}drives/4/`).request.method).toBe('DELETE')
+    service.syncDrive(4).subscribe()
+    expect(http.expectOne(`${base}drives/4/sync/`).request.method).toBe('POST')
+    service.retryFailed(4).subscribe()
+    expect(http.expectOne(`${base}drives/4/retry-failed/`).request.method).toBe(
+      'POST'
+    )
+  })
+
+  it('reads and replaces rules', () => {
+    service.getRules(4).subscribe()
+    http.expectOne(`${base}drives/4/rules/`).flush([])
+    service
+      .replaceRules(4, [{ kind: 'include', expression: '*.pdf' }])
+      .subscribe()
+    const req = http.expectOne(`${base}drives/4/rules/`)
+    expect(req.request.method).toBe('PUT')
+    expect(req.request.body.rules[0].expression).toBe('*.pdf')
+    req.flush([])
+  })
+
+  it('previews saved and unsaved drives', () => {
+    service.preview({ id: 4 }, null).subscribe()
+    let req = http.expectOne(`${base}drives/4/rules/preview/`)
+    expect(req.request.body).toEqual({ rules: null })
+    req.flush({})
+    service
+      .preview(
+        { account: 1, external_id: '/mnt', kind: 'local' },
+        [{ kind: 'include', expression: '*.pdf' }],
+        100
+      )
+      .subscribe()
+    req = http.expectOne(`${base}drives/preview/`)
+    expect(req.request.body).toEqual({
+      rules: [{ kind: 'include', expression: '*.pdf' }],
+      limit: 100,
+      account: 1,
+      kind: 'local',
+      external_id: '/mnt',
+      root_path: '/',
+      case_sensitive: false,
+    })
+    req.flush({})
+  })
+
+  it('tests paths', () => {
+    service.testPath({ id: 4 }, '/a.pdf', null).subscribe()
+    let req = http.expectOne(`${base}rules/test/`)
+    expect(req.request.body).toEqual({ path: '/a.pdf', rules: null, drive: 4 })
+    req.flush({})
+    service
+      .testPath(
+        { account: 1, external_id: 'e', root_path: '/R', case_sensitive: true },
+        '/a.pdf',
+        []
+      )
+      .subscribe()
+    req = http.expectOne(`${base}rules/test/`)
+    expect(req.request.body).toEqual({
+      path: '/a.pdf',
+      rules: [],
+      account: 1,
+      external_id: 'e',
+      root_path: '/R',
+      case_sensitive: true,
+    })
+    req.flush({})
+  })
+
+  it('manages ignored files and reads document sources', () => {
+    service.listIgnored(4, 2, 10).subscribe()
+    http.expectOne(`${base}ignored/?drive=4&page=2&page_size=10`).flush({})
+    service.ignore({ drive: 4, external_id: 'i', path: '/p.jpg' }).subscribe()
+    expect(http.expectOne(`${base}ignored/`).request.method).toBe('POST')
+    service.reinclude(9).subscribe()
+    expect(http.expectOne(`${base}ignored/9/`).request.method).toBe('DELETE')
+    service.documentSources(12).subscribe()
+    http.expectOne(`${base}documents/12/`).flush({})
+    service.approveUpload(12).subscribe()
+    const approve = http.expectOne(`${base}documents/12/upload/`)
+    expect(approve.request.method).toBe('POST')
+    approve.flush({})
+  })
+})

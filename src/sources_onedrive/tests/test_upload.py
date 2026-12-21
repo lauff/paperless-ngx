@@ -1,0 +1,312 @@
+"""Uploads create new files only, never overwrite (#31)."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import httpx
+import pytest
+
+from sources.exceptions import SourceUnavailable
+from sources.exceptions import UploadNotSupported
+from sources.testing.contract import drain
+from sources_onedrive import uploads
+from sources_onedrive.adapter import OneDriveAdapter
+from sources_onedrive.tests.conftest import memory_account
+from sources_onedrive.tests.fakes import MemoryDrive
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+    from pytest_django.fixtures import Settings
+
+    from sources_onedrive.tests.graph_mock import FakeAccount
+    from sources_onedrive.tests.graph_mock import FakeGraphDrive
+    from sources_onedrive.tests.graph_mock import GraphMock
+
+
+@pytest.fixture(autouse=True)
+def _enabled(settings: Settings) -> None:
+    settings.SOURCES_ONEDRIVE_UPLOAD = True
+
+
+def make_adapter(fake: FakeAccount, root_path: str = "/") -> OneDriveAdapter:
+    return OneDriveAdapter(
+        MemoryDrive(
+            account=memory_account(fake),
+            external_id=fake.drive.id,
+            root_path=root_path,
+            web_url=fake.drive.web_url,
+        ),
+        sleep=lambda s: None,
+    )
+
+
+@pytest.fixture
+def drive(graph_account: FakeAccount) -> FakeGraphDrive:
+    return graph_account.drive
+
+
+@pytest.fixture
+def adapter(
+    graph_httpx: GraphMock,
+    graph_account: FakeAccount,
+) -> Iterator[OneDriveAdapter]:
+    adapter = make_adapter(graph_account)
+    yield adapter
+    adapter.close()
+
+
+@pytest.fixture
+def small(tmp_path: Path) -> Path:
+    path = tmp_path / "scan.pdf"
+    path.write_bytes(b"%PDF new scan")
+    return path
+
+
+@pytest.fixture
+def large(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(uploads, "SIMPLE_UPLOAD_LIMIT", 1000)
+    monkeypatch.setattr(uploads, "CHUNK_SIZE", uploads.CHUNK_UNIT)
+    path = tmp_path / "big.pdf"
+    path.write_bytes(bytes(range(256)) * 4000)  # 1 MB -> 4 chunks of 320 KiB
+    return path
+
+
+def requests_to(graph: GraphMock, host_prefix: str) -> list[httpx.Request]:
+    return [r for r in graph.requests if r.url.host.startswith(host_prefix)]
+
+
+class TestSimpleUpload:
+    def test_new_file(
+        self,
+        adapter: OneDriveAdapter,
+        drive: FakeGraphDrive,
+        small: Path,
+        graph_httpx: GraphMock,
+    ) -> None:
+        item = adapter.upload("/Inbox/2024", "scan.pdf", small)
+        assert item.path == "/Inbox/2024/scan.pdf"
+        assert drive.files()["/Inbox/2024/scan.pdf"] == b"%PDF new scan"
+        assert item.external_id == drive.find("/Inbox/2024/scan.pdf").id
+        assert item.source_hash
+        put = next(r for r in graph_httpx.requests if r.method == "PUT")
+        assert put.url.params["@microsoft.graph.conflictBehavior"] == "rename"
+
+    def test_existing_name_is_never_overwritten(
+        self,
+        adapter: OneDriveAdapter,
+        drive: FakeGraphDrive,
+        small: Path,
+    ) -> None:
+        drive.create("/Inbox/scan.pdf", b"existing original")
+        original_id = drive.find("/Inbox/scan.pdf").id
+        version = drive.find("/Inbox/scan.pdf").version
+        item = adapter.upload("/Inbox", "scan.pdf", small)
+        assert item.path == "/Inbox/scan 1.pdf"
+        assert item.external_id != original_id
+        existing = drive.find("/Inbox/scan.pdf")
+        assert existing.content == b"existing original"
+        assert existing.version == version
+        assert drive.files()["/Inbox/scan 1.pdf"] == b"%PDF new scan"
+
+    def test_root_folder_is_respected(
+        self,
+        graph_httpx: GraphMock,
+        graph_account: FakeAccount,
+        small: Path,
+    ) -> None:
+        adapter = make_adapter(graph_account, root_path="/Documents")
+        item = adapter.upload("/", "scan.pdf", small)
+        assert item.path == "/scan.pdf"
+        assert "/Documents/scan.pdf" in graph_account.drive.files()
+        adapter.close()
+
+    def test_upload_shows_up_in_next_delta_as_created(
+        self,
+        adapter: OneDriveAdapter,
+        small: Path,
+    ) -> None:
+        _, cursor, _ = drain(adapter, None)
+        item = adapter.upload("/Inbox", "scan.pdf", small)
+        events, _, _ = drain(adapter, cursor)
+        assert [(e.type.value, e.item.external_id) for e in events] == [
+            ("created", item.external_id),
+        ]
+
+    def test_disabled_by_setting(
+        self,
+        adapter: OneDriveAdapter,
+        small: Path,
+        settings: Settings,
+        graph_httpx: GraphMock,
+    ) -> None:
+        settings.SOURCES_ONEDRIVE_UPLOAD = False
+        with pytest.raises(UploadNotSupported, match="disabled"):
+            adapter.upload("/Inbox", "scan.pdf", small)
+        assert graph_httpx.requests == []
+
+    @pytest.mark.parametrize("name", ["", "a/b.pdf", "a\\b.pdf", "..", "."])
+    def test_invalid_names(
+        self,
+        adapter: OneDriveAdapter,
+        small: Path,
+        name: str,
+    ) -> None:
+        with pytest.raises(ValueError, match="Invalid file name"):
+            adapter.upload("/Inbox", name, small)
+
+    def test_folder_outside_source_is_rejected(
+        self,
+        adapter: OneDriveAdapter,
+        small: Path,
+    ) -> None:
+        with pytest.raises(ValueError, match="leaves the source root"):
+            adapter.upload("/../outside", "scan.pdf", small)
+
+
+class TestUploadSession:
+    def test_chunks(
+        self,
+        adapter: OneDriveAdapter,
+        drive: FakeGraphDrive,
+        large: Path,
+        graph_httpx: GraphMock,
+    ) -> None:
+        drive.create("/Inbox/big.pdf", b"existing")
+        item = adapter.upload("/Inbox", "big.pdf", large)
+        assert item.path == "/Inbox/big 1.pdf"
+        assert drive.files()["/Inbox/big 1.pdf"] == large.read_bytes()
+        assert drive.files()["/Inbox/big.pdf"] == b"existing"
+        chunks = [r for r in requests_to(graph_httpx, "upload") if r.method == "PUT"]
+        assert len(chunks) == 4
+        assert all("Authorization" not in r.headers for r in chunks)
+        session = next(
+            r
+            for r in graph_httpx.requests
+            if r.url.path.endswith("createUploadSession")
+        )
+        assert b'"rename"' in session.content
+
+    def test_failed_chunk_resumes_at_expected_offset(
+        self,
+        adapter: OneDriveAdapter,
+        drive: FakeGraphDrive,
+        large: Path,
+        graph_httpx: GraphMock,
+    ) -> None:
+        state = {"failed": False}
+
+        def flaky(request: httpx.Request, response: httpx.Response):
+            if (
+                request.url.host.startswith("upload")
+                and request.method == "PUT"
+                and request.headers["Content-Range"].startswith("bytes 327680-")
+                and not state["failed"]
+            ):
+                state["failed"] = True
+                return httpx.Response(503, headers={"Retry-After": "0"})
+            return response
+
+        # the hook runs after the mock stored the chunk: the retry must ask the
+        # session where to continue instead of resending blindly
+        graph_httpx.hooks.append(flaky)
+        item = adapter.upload("/Inbox", "big.pdf", large)
+        assert drive.files()[item.path] == large.read_bytes()
+        assert any(
+            r.method == "GET" and r.url.host.startswith("upload")
+            for r in graph_httpx.requests
+        )
+
+    def test_network_error_on_chunk_is_retried(
+        self,
+        adapter: OneDriveAdapter,
+        drive: FakeGraphDrive,
+        large: Path,
+        graph_httpx: GraphMock,
+    ) -> None:
+        state = {"left": 1}
+
+        def drop(request: httpx.Request, response: httpx.Response):
+            if (
+                request.url.host.startswith("upload")
+                and request.method == "PUT"
+                and state["left"]
+            ):
+                state["left"] -= 1
+                raise httpx.WriteError("connection reset")
+            return response
+
+        graph_httpx.hooks.append(drop)
+        item = adapter.upload("/Inbox", "big.pdf", large)
+        assert drive.files()[item.path] == large.read_bytes()
+
+    def test_persistent_failure_cancels_session(
+        self,
+        adapter: OneDriveAdapter,
+        drive: FakeGraphDrive,
+        large: Path,
+        graph_httpx: GraphMock,
+    ) -> None:
+        graph_httpx.inject(
+            500,
+            times=100,
+            match=lambda r: r.url.host.startswith("upload") and r.method == "PUT",
+        )
+        with pytest.raises(SourceUnavailable, match="Upload failed"):
+            adapter.upload("/Inbox", "big.pdf", large)
+        assert any(r.method == "DELETE" for r in requests_to(graph_httpx, "upload"))
+        assert drive.files() == {}
+
+    def test_expired_session(
+        self,
+        adapter: OneDriveAdapter,
+        large: Path,
+        graph_httpx: GraphMock,
+    ) -> None:
+        graph_httpx.hooks.append(
+            lambda request, response: (
+                httpx.Response(404)
+                if request.url.host.startswith("upload") and request.method == "PUT"
+                else response
+            ),
+        )
+        with pytest.raises(SourceUnavailable, match="expired"):
+            adapter.upload("/Inbox", "big.pdf", large)
+
+    def test_chunk_size_must_be_multiple_of_320k(
+        self,
+        adapter: OneDriveAdapter,
+        large: Path,
+    ) -> None:
+        with pytest.raises(ValueError, match="320 KiB"):
+            uploads.upload_file(
+                adapter.client,
+                adapter.drive_id,
+                "/x.pdf",
+                large,
+                chunk_size=1000,
+            )
+
+
+class TestNeverDestructive:
+    def test_no_request_ever_uses_replace_or_delete_on_items(
+        self,
+        adapter: OneDriveAdapter,
+        drive: FakeGraphDrive,
+        small: Path,
+        large: Path,
+        graph_httpx: GraphMock,
+    ) -> None:
+        drive.create("/Inbox/scan.pdf", b"x")
+        drive.create("/Inbox/big.pdf", b"y")
+        adapter.upload("/Inbox", "scan.pdf", small)
+        adapter.upload("/Inbox", "big.pdf", large)
+        drain(adapter, None)
+        for request in graph_httpx.requests:
+            if request.url.host == "graph.microsoft.com":
+                assert request.method in {"GET", "PUT", "POST"}
+                assert b"replace" not in request.content
+                assert "replace" not in str(request.url)
+                assert "fail" not in str(request.url)

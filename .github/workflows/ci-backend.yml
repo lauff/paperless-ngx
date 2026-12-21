@@ -1,11 +1,28 @@
 name: Backend Tests
 on:
   push:
-    branches-ignore:
-      - 'translations**'
+    branches: [dev, main] # FORK(sources): feature branches are covered by their PR runs
+    # FORK(sources): begin, start only for backend changes (same list as the changes job)
+    paths:
+      - 'src/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'docker/compose/docker-compose.ci-test.yml'
+      - '.github/workflows/ci-backend.yml'
+      - '.github/actions/apt-install/**'
+      # FORK(sources): end
   pull_request:
     branches-ignore:
       - 'translations**'
+    # FORK(sources): begin, start only for backend changes (same list as the changes job)
+    paths:
+      - 'src/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - 'docker/compose/docker-compose.ci-test.yml'
+      - '.github/workflows/ci-backend.yml'
+      - '.github/actions/apt-install/**'
+      # FORK(sources): end
   workflow_dispatch:
 concurrency:
   # Let dev/main commits finish, PR and feature-branch runs supersede older ones
@@ -82,12 +99,14 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend_changed == 'true'
     name: "Python ${{ matrix.python-version }}"
-    runs-on: ubuntu-26.04
+    # FORK(sources): self-hosted runner for same-repo runs, see _fork/UPSTREAM.md
+    runs-on: ${{ (vars.CI_RUNNER != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","paperless-ngx"]') || 'ubuntu-26.04' }}
+    timeout-minutes: 45 # FORK(sources): a hung self-hosted run must not block a runner for 6 hours
     permissions:
       contents: read
     strategy:
       matrix:
-        python-version: ['3.11', '3.12', '3.13', '3.14']
+        python-version: ['3.14'] # FORK(sources): only the Docker image's Python in the fork
       fail-fast: false
     steps:
       - name: Checkout
@@ -95,6 +114,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Start containers
+        if: runner.environment == 'github-hosted' # FORK(sources): no Docker on the self-hosted runner
         run: |
           docker compose --file docker/compose/docker-compose.ci-test.yml pull --quiet
           docker compose --file docker/compose/docker-compose.ci-test.yml up --detach
@@ -103,6 +123,18 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "${{ matrix.python-version }}"
+      # FORK(sources): begin, keep the persistent uv cache on the self-hosted runner when it is writable
+      - name: Choose uv cache directory
+        if: runner.environment == 'self-hosted'
+        run: |
+          cache_dir="${UV_CACHE_DIR:-${XDG_CACHE_HOME:-${HOME}/.cache}/uv}"
+          if mkdir -p "${cache_dir}" 2>/dev/null && [[ -w "${cache_dir}" ]]; then
+            echo "Using uv cache ${cache_dir}"
+          else
+            echo "::warning::uv cache ${cache_dir} is not writable, using a temporary cache for this run"
+            echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache" >> "${GITHUB_ENV}"
+          fi
+      # FORK(sources): end
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
@@ -113,7 +145,7 @@ jobs:
         timeout-minutes: 12
         uses: $/.github/actions/apt-install
         with:
-          packages: unpaper tesseract-ocr ghostscript poppler-utils qpdf
+          packages: unpaper tesseract-ocr ghostscript poppler-utils qpdf libmagic1 gnupg fonts-liberation # FORK(sources): preinstalled on GitHub runners only
       - name: Install Python dependencies
         env:
           PYTHON_VERSION: ${{ steps.setup-python.outputs.python-version }}
@@ -128,6 +160,8 @@ jobs:
       - name: Run tests
         env:
           PAPERLESS_CI_TEST: 1
+          # FORK(sources): live tests need the containers, fork-live-tests.yml runs them on GitHub
+          PYTEST_ADDOPTS: ${{ runner.environment == 'self-hosted' && format('-m "not live" --maxprocesses={0}', vars.CI_PYTEST_WORKERS || '6') || '' }}
           PYTHON_VERSION: ${{ steps.setup-python.outputs.python-version }}
         run: |
           uv run \
@@ -149,7 +183,7 @@ jobs:
           files: coverage.xml
           report_type: coverage
       - name: Stop containers
-        if: always()
+        if: always() && runner.environment == 'github-hosted' # FORK(sources)
         run: |
           docker compose --file docker/compose/docker-compose.ci-test.yml logs
           docker compose --file docker/compose/docker-compose.ci-test.yml down

@@ -40,6 +40,7 @@ from documents.file_handling import generate_unique_filename
 from documents.media_lock import media_lock
 from documents.models import Document
 from documents.utils import compute_checksum
+from sources.protection import ensure_not_in_source  # FORK(sources)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -224,6 +225,7 @@ def _validate_move(
     new_path: Path,
     root: Path,
 ) -> None:
+    ensure_not_in_source(old_path, new_path, action="move")  # FORK(sources): #52
     if not new_path.is_relative_to(root):
         msg = (
             f"Document {document!s}: Refusing to move file outside root {root}: "

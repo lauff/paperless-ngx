@@ -21,6 +21,8 @@ from documents.plugins.base import StopConsumeTaskError
 from documents.signals import document_consumption_finished
 from documents.templating.workflows import parse_w_workflow_placeholders
 from documents.workflows.webhooks import send_webhook
+from sources.access import local_original  # FORK(sources)
+from sources.access import resolve_original  # FORK(sources)
 
 logger = logging.getLogger("paperless.workflows.actions")
 
@@ -168,10 +170,10 @@ def execute_email_action(
                 friendly_name = (
                     Path(context["current_filename"]).name
                     if context["current_filename"]
-                    else document.source_path.name
+                    else local_original(document).name  # FORK(sources)
                 )
                 attachment = EmailAttachment(
-                    path=document.source_path,
+                    path=local_original(document),  # FORK(sources)
                     mime_type=document.mime_type,
                     friendly_name=friendly_name,
                 )
@@ -264,6 +266,8 @@ def execute_webhook_action(
                 )
         files = None
         if action.webhook.include_document:
+            # FORK(sources): indexed documents have no stored original
+            original_file = resolve_original(document, original_file)
             with original_file.open("rb") as f:
                 files = {
                     "file": (

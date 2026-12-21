@@ -1,0 +1,102 @@
+# Build the fork's Docker image and push it to GHCR (ghcr.io/<owner>/paperless-ngx).
+# - Pushing a fork release tag (vX.Y.Z-fork.N) pushes :<tag>, :latest and :sha-<short>
+#   for linux/amd64.
+# - Manual run (Actions -> "Fork Docker image" -> Run workflow) on any branch/tag pushes
+#   :<input tag> and :sha-<short>; it never moves :latest.
+# See _fork/UPSTREAM.md ("Making a fork release").
+name: Fork Docker image
+on:
+  push:
+    tags:
+      - 'v*-fork.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Image tag (an additional tag with the short commit SHA is always pushed)
+        required: true
+        default: dev
+      platform:
+        description: Target platform (match the CPU of the server)
+        required: true
+        default: linux/amd64
+        type: choice
+        options:
+          - linux/amd64
+          - linux/arm64
+permissions: {}
+jobs:
+  build-push:
+    name: Build and push to GHCR
+    # native runner per architecture, like upstream's ci-docker.yml
+    runs-on: ${{ inputs.platform == 'linux/arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    if: github.repository_owner == 'lauff'
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compute image name and tags
+        id: meta
+        env:
+          OWNER: ${{ github.repository_owner }}
+          EVENT: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [[ "${EVENT}" == "push" ]]; then
+            TAG="${REF_NAME}"
+          else
+            TAG="${INPUT_TAG}"
+          fi
+          if ! [[ "${TAG}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+            echo "Invalid tag: ${TAG}" >&2
+            exit 1
+          fi
+          image="ghcr.io/${OWNER,,}/paperless-ngx"
+          {
+            echo "image=${image}"
+            if [[ "${EVENT}" == "push" ]]; then
+              echo "tags=${image}:${TAG},${image}:latest,${image}:sha-${SHA::7}"
+              echo "version=${TAG}"
+            else
+              echo "tags=${image}:${TAG},${image}:sha-${SHA::7}"
+              echo "version=${TAG}-${SHA::7}"
+            fi
+          } >> "$GITHUB_OUTPUT"
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: ${{ inputs.platform || 'linux/amd64' }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          build-args: |
+            PNGX_TAG_VERSION=${{ steps.meta.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.description=paperless-ngx index-only fork
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Summary
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          {
+            echo "### Pushed"
+            echo
+            for t in ${TAGS//,/ }; do echo "- \`${t}\`"; done
+          } >> "$GITHUB_STEP_SUMMARY"

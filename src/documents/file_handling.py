@@ -8,6 +8,7 @@ from documents.models import Document
 from documents.templating.filepath import is_safe_relative_path
 from documents.templating.filepath import validate_filepath_template_and_render
 from documents.templating.utils import convert_format_str_to_template_format
+from sources.protection import ensure_not_in_source  # FORK(sources)
 
 logger = logging.getLogger("paperless.filehandling")
 
@@ -30,12 +31,14 @@ def validate_path_in_root(path: Path, root: Path) -> None:
 
 
 def create_source_path_directory(source_path: Path) -> None:
+    ensure_not_in_source(source_path)  # FORK(sources): safety net, see #52
     source_path.parent.mkdir(parents=True, exist_ok=True)
 
 
 def delete_empty_directories(directory: Path, root: Path) -> None:
     if not directory.is_dir():
         return
+    ensure_not_in_source(directory, action="remove directories in")  # FORK(sources)
 
     if not directory.is_relative_to(root):
         # don't do anything outside our originals folder.

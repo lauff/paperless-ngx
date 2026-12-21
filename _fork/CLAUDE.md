@@ -1,0 +1,31 @@
+# Notes for Claude
+
+This is a fork of paperless-ngx with its own goals. **Read [FORK.md](FORK.md) before every change.**
+
+Summary:
+
+- Goal: index documents in the existing folder structure instead of importing them.
+- paperless must never move, rename or delete original files. Archive, thumbnails and index are stored separately.
+- Keep the REST API compatible (mobile apps, paperless-ai, paperless-gpt).
+- Keep changes to upstream code minimal; encapsulate new logic where possible.
+- Language: all development artifacts (code, comments, docs, issues, commits, PRs) are in **English**. Only the UI is German (English i18n source strings plus a German translation). Chat with the owner is in German.
+
+The general rules in [AGENTS.md](../AGENTS.md) still apply. PRs go only to this fork (`lauff/paperless-ngx`), never to the upstream project.
+
+## Code layout and upstream changes
+
+- Fork logic lives in its own Django apps: the core `src/sources/` and one app per adapter (`src/sources_local/`, `src/sources_onedrive/` …). Migrations only in those apps.
+- Fork settings are prefixed `PAPERLESS_SOURCES_*` and defined in `src/paperless/settings/sources.py`; fallbacks that depend on other settings are resolved in `src/sources/conf.py`.
+- Every changed or added line in upstream code is marked with `# FORK(sources): <reason>` (or a trailing `# FORK(sources)` when the reason is obvious). This keeps upstream merges reviewable: `git grep -n "FORK(sources)"` lists every touch point. When an upstream block has to be re-indented (e.g. wrapped in a condition), mark only its start with `# FORK(sources): begin, <reason>` and its end with `# FORK(sources): end` instead of every line.
+- The fork is based on upstream **releases**, never on upstream `dev`. Branches: `dev` = integration (PRs go here, upstream releases are merged here first), `main` = fork releases tagged `vX.Y.Z-fork.N`. See [UPSTREAM.md](UPSTREAM.md).
+- Fork frontend code lives in `src-ui/src/app/sources/` (standalone components, own service and routes); upstream templates only get small marked hooks. UI strings use explicit IDs `@@sources.*`; German texts are in `src-ui/src/locale/fork/de_DE.json` and compiled with `_fork/tools/fork_i18n.py` into `src-ui/src/locale/fork/messages.de_DE.xlf` (never edit upstream's `messages.*.xlf`).
+- Fork tests live next to the fork apps (`src/sources/tests/` …) and are registered in `testpaths` in `pyproject.toml`. Fork Playwright tests live in `src-ui/e2e/sources/` (mocked `/api/sources/`).
+
+## Issues and parallel work
+
+- Several agents work on this repository at the same time. Before starting an issue, check that it does not already carry the label `in-progress`; if it does, pick another one or coordinate with whoever holds it.
+- Add the label `in-progress` to an issue as soon as you start working on it (`gh api -X POST repos/lauff/paperless-ngx/issues/<n>/labels -f "labels[]=in-progress"`). Label only the single issues you are actually working on, never all sub-issues of an epic at once, and never the epic itself.
+- Remove the label when the PR that closes the issue is merged, or as soon as the work stops (blocked, handed over, abandoned): `gh api -X DELETE repos/lauff/paperless-ngx/issues/<n>/labels/in-progress`. A PR that only partly covers an issue keeps the label only while someone is still working on the rest.
+- The same rule applies in the Windows agent repository (`lauff/paperless-windows-agent`).
+- The implementation plan is tracked as issues (epics with sub-issues, milestones, "blocked by" relations). Start only issues whose blockers are closed.
+- One PR per issue or small group, against `dev`, with a detailed description and `Closes #…`. Code PRs are merged only when the GitHub checks are green; PRs that only change docs or workflows may be merged after a local check.

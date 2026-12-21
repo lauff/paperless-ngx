@@ -1,0 +1,31 @@
+# Fork-specific checks for lauff/paperless-ngx (index-only sources).
+# The fork's tests run in upstream's backend job (they are listed in testpaths).
+name: Fork CI
+on:
+  push:
+    branches: [dev, main] # feature branches are covered by their PR runs
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: fork-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+permissions: {}
+jobs:
+  fork-changes:
+    name: Upstream touch points documented
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch upstream
+        run: |
+          git remote add upstream https://github.com/paperless-ngx/paperless-ngx.git
+          git fetch --quiet upstream main
+      - name: Check FORK(sources) markers against _fork/UPSTREAM.md
+        # upstream/main is the latest upstream release (the fork never merges upstream dev).
+        run: python3 _fork/tools/fork_changes.py check --upstream upstream/main

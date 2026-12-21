@@ -147,6 +147,8 @@ import { DocumentBarcodesComponent } from './document-barcodes/document-barcodes
 import { DocumentHistoryComponent } from './document-history/document-history.component'
 import { DocumentVersionDropdownComponent } from './document-version-dropdown/document-version-dropdown.component'
 import { MetadataCollapseComponent } from './metadata-collapse/metadata-collapse.component'
+import { DocumentLocationsComponent } from 'src/app/sources/components/document-locations/document-locations.component' // FORK(sources)
+import { SourcesDocumentStateService } from 'src/app/sources/services/sources-document-state.service' // FORK(sources)
 
 enum DocumentDetailNavIDs {
   Details = 1,
@@ -210,6 +212,7 @@ interface IncomingDocumentUpdate {
     RouterModule,
     PngxPdfViewerComponent,
     DocumentVersionDropdownComponent,
+    DocumentLocationsComponent, // FORK(sources)
   ],
 })
 export class DocumentDetailComponent
@@ -219,6 +222,7 @@ export class DocumentDetailComponent
   PdfRenderMode = PdfRenderMode
 
   documentsService = inject(DocumentService)
+  readonly sourcesState = inject(SourcesDocumentStateService) // FORK(sources)
   private route = inject(ActivatedRoute)
   private tagService = inject(TagService)
   private correspondentService = inject(CorrespondentService)
@@ -1524,6 +1528,9 @@ export class DocumentDetailComponent
     modal.componentInstance.title = $localize`Confirm`
     modal.componentInstance.messageBold = $localize`Do you really want to move the document "${this.document().title}" to the trash?`
     modal.componentInstance.message = $localize`Documents can be restored prior to permanent deletion.`
+    modal.componentInstance.message += this.sourcesState.deleteNote(
+      this.documentId()
+    ) // FORK(sources): original stays in the source
     modal.componentInstance.btnClass = 'btn-danger'
     modal.componentInstance.btnCaption = $localize`Move to trash`
     this.subscribeModalDelete(modal) // so can be re-subscribed if error

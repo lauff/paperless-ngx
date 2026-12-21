@@ -4,6 +4,7 @@ on:
     types: [opened]
 jobs:
   Anti-slop:
+    if: github.repository_owner == 'paperless-ngx' # FORK(sources): upstream-only, skipped in the fork
     runs-on: ubuntu-slim
     permissions:
       contents: read
@@ -28,7 +29,7 @@ jobs:
     # Runs after Anti-slop so the welcome comment can see whether the PR was closed
     # instead of racing it. Still runs if that job fails, so labeling is not lost.
     needs: Anti-slop
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.repository_owner == 'paperless-ngx' }} # FORK(sources): upstream-only, skipped in the fork
     permissions:
       contents: read
       pull-requests: write

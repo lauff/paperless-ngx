@@ -1,0 +1,333 @@
+"""The ``SourceAdapter`` plugin interface.
+
+Every source of original documents (OneDrive/SharePoint, local folder, later
+Google Drive, WebDAV ...) is implemented as an adapter. The core
+(:mod:`sources`) only talks to adapters through this interface, so a new
+source can be added without touching the core. A guide for writing adapters
+is in ``_fork/ADAPTER.md``.
+
+Design rules:
+
+* Adapters are **read-only** towards existing files. The only write method is
+  :meth:`SourceAdapter.upload`, which creates a *new* file and never
+  overwrites an existing one. There is deliberately no ``delete``, ``move``,
+  ``rename`` or ``write`` method, and the contract test suite checks that.
+* Paths are *source paths*: POSIX style, relative to the source root, with a
+  leading ``/`` (``/Finance/2024/invoice.pdf``). See :func:`normalize_path`.
+* Only files are reported, never folders.
+"""
+
+from __future__ import annotations
+
+import abc
+import enum
+import posixpath
+import shutil
+import tempfile
+from contextlib import contextmanager
+from dataclasses import dataclass
+from dataclasses import field
+from pathlib import Path
+from typing import TYPE_CHECKING
+from typing import Any
+from typing import BinaryIO
+from typing import ClassVar
+
+from sources import conf
+from sources.exceptions import ConnectNotSupported
+from sources.exceptions import PreviewNotSupported
+from sources.exceptions import UploadNotSupported
+
+if TYPE_CHECKING:
+    import datetime
+    from collections.abc import Iterator
+
+    from sources.connect import AccountInfo
+    from sources.connect import AuthStart
+    from sources.connect import AvailableDrive
+    from sources.connect import FolderEntry
+
+
+def normalize_path(path: str) -> str:
+    """Normalize a source path to the canonical ``/a/b/c`` form.
+
+    Backslashes become slashes, duplicate separators and ``.`` segments are
+    removed, a leading ``/`` is added and a trailing one removed. ``..``
+    segments that would leave the source root raise ``ValueError``.
+    """
+    candidate = path.replace("\\", "/")
+    if not candidate.startswith("/"):
+        candidate = "/" + candidate
+    normalized = posixpath.normpath(candidate)
+    # posixpath keeps a leading '//' as is (POSIX allows it to be special)
+    normalized = "/" + normalized.lstrip("/")
+    segments = [s for s in candidate.split("/") if s not in {"", "."}]
+    depth = 0
+    for segment in segments:
+        depth += -1 if segment == ".." else 1
+        if depth < 0:
+            msg = f"Path leaves the source root: {path!r}"
+            raise ValueError(msg)
+    return normalized
+
+
+class ChangeType(enum.StrEnum):
+    CREATED = "created"
+    MODIFIED = "modified"
+    MOVED = "moved"
+    DELETED = "deleted"
+
+
+@dataclass(frozen=True, slots=True)
+class SourceItem:
+    """A file in a source, as reported by an adapter.
+
+    ``external_id`` identifies the file within its drive. For sources with
+    stable IDs (``Capabilities.stable_ids``) it survives moves and renames.
+    """
+
+    external_id: str
+    path: str
+    size: int | None = None
+    mime_type: str | None = None
+    etag: str | None = None
+    ctag: str | None = None
+    sha256: str | None = None
+    source_hash: str | None = None
+    modified: datetime.datetime | None = None
+    extra: dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
+
+    @property
+    def name(self) -> str:
+        return posixpath.basename(self.path)
+
+    @property
+    def parent(self) -> str:
+        return posixpath.dirname(self.path) or "/"
+
+
+@dataclass(frozen=True, slots=True)
+class ChangeEvent:
+    """One change of one file. ``old_path`` is set for ``MOVED`` events."""
+
+    type: ChangeType
+    item: SourceItem
+    old_path: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ChangeBatch:
+    """Result of :meth:`SourceAdapter.changes`.
+
+    ``cursor`` is opaque to the core and is passed back on the next call.
+    ``reset`` is ``True`` when the batch is a full listing (first run, or the
+    old cursor was no longer valid): files known to the core but not listed in
+    a reset run (across all pages) are gone. ``has_more`` means the core
+    should call again immediately with the new cursor to get the next page.
+    """
+
+    events: list[ChangeEvent]
+    cursor: str | None
+    reset: bool = False
+    has_more: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Capabilities:
+    """What an adapter can do. Used by the core to choose code paths."""
+
+    push_notifications: bool = False
+    stable_ids: bool = False
+    upload: bool = False
+    streaming: bool = True
+    #: ``list_paths`` is implemented (rule preview before the first sync).
+    preview: bool = False
+    #: ``start_auth``/``finish_auth``/``list_available_drives`` are implemented
+    #: (accounts are connected through a browser sign-in, e.g. OAuth).
+    interactive_auth: bool = False
+
+
+class SourceAdapter(abc.ABC):
+    """Base class of all source adapters.
+
+    An adapter instance is bound to one *drive* (a OneDrive, a SharePoint
+    library, a local folder ...). ``drive`` is usually a
+    ``sources.models.SourceDrive`` but adapters only rely on the attributes
+    they document, so tests can pass simple objects.
+    """
+
+    #: Unique key used in the registry and stored on accounts, e.g. ``"local"``.
+    type_key: ClassVar[str]
+    #: Human readable name (UI).
+    display_name: ClassVar[str]
+    capabilities: ClassVar[Capabilities] = Capabilities()
+
+    def __init__(self, drive: Any) -> None:
+        self.drive = drive
+
+    # --- reading changes -------------------------------------------------
+
+    @abc.abstractmethod
+    def changes(self, cursor: str | None) -> ChangeBatch:
+        """Return changes since ``cursor``.
+
+        ``cursor=None`` (first run) returns every file as ``CREATED`` with
+        ``reset=True``. An invalid or expired cursor must also lead to a full
+        listing with ``reset=True`` instead of an error.
+
+        Raises :class:`~sources.exceptions.SourceUnavailable`,
+        :class:`~sources.exceptions.AuthExpired` or
+        :class:`~sources.exceptions.Throttled`.
+        """
+
+    # --- reading content -------------------------------------------------
+
+    @abc.abstractmethod
+    def open_stream(self, item: SourceItem) -> BinaryIO:
+        """Open the file content for reading as a binary stream.
+
+        The caller closes the stream. Raises
+        :class:`~sources.exceptions.ItemNotFound` if the file is gone.
+        """
+
+    @abc.abstractmethod
+    def exists(self, item: SourceItem) -> bool:
+        """Whether the file still exists in the source."""
+
+    @contextmanager
+    def fetch(self, item: SourceItem) -> Iterator[Path]:
+        """Provide the file as a local path for the duration of the block.
+
+        The default implementation copies :meth:`open_stream` into a
+        temporary file below ``PAPERLESS_SOURCES_TMP_DIR`` and removes it on
+        exit, also on exceptions. Adapters with local files may yield the real
+        path instead; callers must treat the path as read-only.
+        """
+        base = conf.tmp_dir()
+        base.mkdir(parents=True, exist_ok=True)
+        workdir = Path(tempfile.mkdtemp(prefix="fetch-", dir=base))
+        try:
+            target = workdir / (item.name or "original")
+            with self.open_stream(item) as stream, target.open("wb") as out:
+                shutil.copyfileobj(stream, out, length=1024 * 1024)
+            yield target
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+
+    # --- writing (new files only) -----------------------------------------
+
+    def upload(self, folder: str, name: str, file: Path) -> SourceItem:
+        """Create a **new** file ``name`` in ``folder`` with the content of ``file``.
+
+        Must never overwrite an existing file: on a name conflict the adapter
+        picks a new name (conflict behavior "rename"). Only available when
+        ``capabilities.upload`` is true.
+        """
+        raise UploadNotSupported(self.type_key)
+
+    def can_upload(self) -> bool:
+        """Whether this drive accepts uploads right now (configuration only).
+
+        Defaults to ``capabilities.upload``. Adapters override it for
+        per-drive or per-setting switches (e.g. a Windows agent share that
+        allows uploads, OneDrive write permissions). Must be cheap and must not
+        contact the source: an offline source raises ``SourceUnavailable``
+        from :meth:`upload` instead, which the outbox retries.
+        """
+        return self.capabilities.upload
+
+    # --- health -----------------------------------------------------------
+
+    def warnings(self) -> list[str]:
+        """Non-fatal problems to show in the sync status (e.g. a writable
+        mount). The sync stores them in ``SyncState.warnings``."""
+        return []
+
+    def web_url(self, item: SourceItem) -> str | None:
+        """Link that opens the file in the source's own web UI (e.g. "Open in
+        OneDrive"), or ``None``. Shown with the document's locations; must be
+        cheap (no network call per item if avoidable)."""
+        return None
+
+    # --- path rules support ----------------------------------------------
+
+    def native_to_source_path(self, native: str) -> str | None:
+        """Translate a native absolute path (file system path, web URL ...)
+        into a source path, or return ``None`` if ``native`` is not a native
+        form this adapter understands.
+
+        Raise ``ValueError`` if ``native`` is a native form of this adapter
+        but lies outside the source. Used by the path rule engine (#64).
+        """
+        return None
+
+    # --- preview ------------------------------------------------------------
+
+    def list_paths(self, limit: int | None = None) -> Iterator[str]:
+        """Yield the source paths of all files, at most ``limit``.
+
+        Used for the path rule preview before a drive is saved or synced, so
+        it must be cheap and side-effect free: no hashing, no stored state,
+        no cursor. Paths are normalized (:func:`normalize_path`), only files
+        are reported. Path rules are applied by the caller, not here. Only
+        available when ``capabilities.preview`` is true; raises
+        :class:`~sources.exceptions.PreviewNotSupported` otherwise.
+        """
+        raise PreviewNotSupported(self.type_key)
+
+    # --- connecting accounts (optional, see sources.connect) ----------------
+    #
+    # Class methods, because they run before a drive (or an account) exists.
+    # The adapter stays stateless: the view creates ``state``, keeps
+    # ``AuthStart.session_data`` in the user's session and passes it back.
+
+    @classmethod
+    def start_auth(
+        cls,
+        *,
+        redirect_uri: str,
+        state: str,
+        kind: str | None = None,
+    ) -> AuthStart:
+        """Begin a browser sign-in. ``kind`` is a ``SourceAccount.Kind`` value."""
+        raise ConnectNotSupported(cls.type_key)
+
+    @classmethod
+    def finish_auth(
+        cls,
+        *,
+        redirect_uri: str,
+        params: dict[str, str],
+        session_data: dict[str, Any],
+    ) -> AccountInfo:
+        """Complete the sign-in with the callback's query ``params``.
+
+        Raises :class:`~sources.exceptions.AuthExpired` or ``ValueError``
+        with a readable message.
+        """
+        raise ConnectNotSupported(cls.type_key)
+
+    @classmethod
+    def admin_consent_url(cls, *, redirect_uri: str, state: str, tenant: str) -> str:
+        """URL where a tenant admin grants consent (business accounts)."""
+        raise ConnectNotSupported(cls.type_key)
+
+    @classmethod
+    def list_available_drives(
+        cls,
+        account: Any,
+        *,
+        search: str | None = None,
+    ) -> list[AvailableDrive]:
+        """Drives and libraries of ``account`` that can be added as sources."""
+        raise ConnectNotSupported(cls.type_key)
+
+    @classmethod
+    def list_folders(
+        cls,
+        account: Any,
+        drive_external_id: str,
+        path: str = "/",
+    ) -> list[FolderEntry]:
+        """Sub folders of ``path`` in a drive, for choosing the root folder."""
+        raise ConnectNotSupported(cls.type_key)

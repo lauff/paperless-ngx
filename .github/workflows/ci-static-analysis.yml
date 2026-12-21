@@ -1,11 +1,20 @@
 name: Static Analysis
 on:
   push:
-    branches-ignore:
-      - 'translations**'
+    branches: [dev, main] # FORK(sources): feature branches are covered by their PR runs
+    # FORK(sources): begin, skip documentation-only changes
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      # FORK(sources): end
   pull_request:
     branches-ignore:
       - 'translations**'
+    # FORK(sources): begin, skip documentation-only changes
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      # FORK(sources): end
   workflow_dispatch:
 concurrency:
   # Let dev/main commits finish, PR and feature-branch runs supersede older ones

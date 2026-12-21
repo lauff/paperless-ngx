@@ -7,10 +7,18 @@ on:
     branches:
       - dev
       - beta
+    # FORK(sources): begin, the jobs are upstream-only, so start only when this file changes
+    paths:
+      - '.github/workflows/ci-docker.yml'
+      # FORK(sources): end
   pull_request:
     branches:
       - dev
       - main
+    # FORK(sources): begin, the jobs are upstream-only, so start only when this file changes
+    paths:
+      - '.github/workflows/ci-docker.yml'
+      # FORK(sources): end
   workflow_dispatch:
 concurrency:
   # Let dev/main commits finish, PR and feature-branch runs supersede older ones
@@ -21,6 +29,7 @@ env:
 jobs:
   build-arch:
     name: Build ${{ matrix.arch }}
+    if: github.repository_owner == 'paperless-ngx' # FORK(sources): fork images come from fork-docker-image.yml
     strategy:
       fail-fast: false
       matrix:

@@ -1,3 +1,19 @@
+<!-- FORK(sources): fork preface, the upstream README follows unchanged below -->
+
+> [!IMPORTANT]
+> **This is an index-only fork of paperless-ngx: work in progress, not ready for production.**
+>
+> Upstream paperless-ngx imports documents and takes ownership of the files. This fork instead **indexes documents where they already are** (local folders, network shares, OneDrive and SharePoint via Microsoft Graph) and keeps your existing folder structure:
+>
+> - **Originals stay untouched.** paperless never moves, renames or deletes original files; you keep managing them as before. OCR archive, thumbnails and search index are stored separately.
+> - **OneDrive and SharePoint** (personal and business accounts) are read online through the Graph API, without a local copy. Uploads from the apps can be written back once.
+> - **REST API compatible** with upstream, so mobile apps and AI tools such as paperless-ai and paperless-gpt keep working.
+> - Follows upstream **releases**; fork changes are kept small and isolated in their own Django apps.
+>
+> Goals, architecture and status: [`_fork/`](_fork/) ([FORK.md](_fork/FORK.md), [ARCHITECTURE.md](_fork/ARCHITECTURE.md)). Issues and milestones: [lauff/paperless-ngx](https://github.com/lauff/paperless-ngx/issues). The fork is not affiliated with the paperless-ngx project; please do not report fork issues upstream.
+
+---
+
 [![ci](https://github.com/paperless-ngx/paperless-ngx/workflows/ci/badge.svg)](https://github.com/paperless-ngx/paperless-ngx/actions)
 [![Crowdin](https://badges.crowdin.net/paperless-ngx/localized.svg)](https://crowdin.com/project/paperless-ngx)
 [![Documentation Status](https://img.shields.io/github/deployments/paperless-ngx/paperless-ngx/github-pages?label=docs)](https://docs.paperless-ngx.com)

@@ -1,0 +1,165 @@
+"""Index-only consumption: the original is only borrowed.
+
+A file from a source is consumed through the regular upstream consumer, with
+three differences:
+
+* the consumer gets a **temporary copy** (below ``SOURCES_TMP_DIR`` or
+  ``SCRATCH_DIR``), never a path inside a source. Everything upstream does
+  with its input file (pre-consume scripts, duplicate handling, deleting the
+  input after success) therefore only ever touches that copy;
+* no copy of the original is stored under ``ORIGINALS_DIR``: the document
+  keeps ``filename = None``. Archive and thumbnail are stored as usual;
+* the ``DocumentLocation`` that points to the file in the source is created
+  in the same transaction as the document, so a failed consumption leaves no
+  location behind and consuming the same source item twice fails on the
+  unique (drive, external ID) constraint instead of creating a second row.
+
+Upstream hooks (all marked ``FORK(sources)``):
+
+* ``ConsumableDocument.source_location`` carries a :class:`LocationSpec`
+  as a plain dict (picklable, no import of fork code in upstream modules);
+* ``documents.tasks.consume_file`` calls :func:`index_only_plugins`;
+* ``ConsumerPlugin.run`` skips writing the original and calls
+  :func:`attach_location`;
+* ``ConsumerPreflightPlugin.run`` calls ``sources.duplicates.stop_if_duplicate``
+  so identical content becomes another location of the existing document.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from pathlib import Path
+from typing import TYPE_CHECKING
+from typing import Any
+
+from django.conf import settings
+
+from sources import conf
+from sources.exceptions import SourceError
+
+if TYPE_CHECKING:
+    import datetime
+    from collections.abc import Sequence
+
+    from documents.data_models import ConsumableDocument
+    from documents.models import Document
+    from sources.models import DocumentLocation
+
+
+class IndexOnlyError(SourceError):
+    """An index-only consumption request is invalid; nothing was consumed."""
+
+
+@dataclasses.dataclass(frozen=True)
+class LocationSpec:
+    """Where the consumed file lives in its source.
+
+    Passed to the consumer as ``ConsumableDocument.source_location`` via
+    :meth:`as_dict`, stored as a ``DocumentLocation`` once the document exists.
+    """
+
+    drive_id: int
+    path: str
+    external_id: str = ""
+    etag: str = ""
+    ctag: str = ""
+    size: int | None = None
+    source_hash: str = ""
+    modified: datetime.datetime | None = None
+    # Existing location to move to the new document (a modified copy that
+    # splits off its duplicate group, see sources.duplicates).
+    location_id: int | None = None
+    # Token of the backlog row this consumption was dispatched for
+    # (sources.backlog); storing the location completes that row.
+    pending: str = ""
+
+    def as_dict(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> LocationSpec:
+        if not isinstance(data, dict):
+            msg = f"source_location must be a dict, got {type(data).__name__}"
+            raise IndexOnlyError(msg)
+        known = {field.name for field in dataclasses.fields(cls)}
+        unknown = set(data) - known
+        if unknown:
+            msg = f"Unknown source_location keys: {', '.join(sorted(unknown))}"
+            raise IndexOnlyError(msg)
+        try:
+            spec = cls(**data)
+        except TypeError as e:
+            raise IndexOnlyError(f"Invalid source_location: {e}") from e
+        if not spec.path.startswith("/"):
+            msg = f"source_location path must be absolute in the source: {spec.path!r}"
+            raise IndexOnlyError(msg)
+        return spec
+
+
+def is_index_only(input_doc: ConsumableDocument) -> bool:
+    return getattr(input_doc, "source_location", None) is not None
+
+
+def borrow_roots() -> list[Path]:
+    """Directories a borrowed (temporary) copy may live in."""
+    return [conf.tmp_dir().resolve(), Path(settings.SCRATCH_DIR).resolve()]
+
+
+def check_borrowed_copy(path: Path) -> None:
+    """Refuse to consume anything that is not a temporary copy.
+
+    The upstream consumer deletes its input file after success (and on
+    duplicates). For index-only consumption that input must therefore never
+    be the original in a source, whatever the caller passed.
+    """
+    resolved = Path(path).resolve()
+    for root in borrow_roots():
+        if resolved.is_relative_to(root) and resolved != root:
+            return
+    roots = ", ".join(str(root) for root in borrow_roots())
+    msg = (
+        f"Refusing index-only consumption of {resolved}: the input must be a "
+        f"temporary copy below {roots}, never the original in a source"
+    )
+    raise IndexOnlyError(msg)
+
+
+def index_only_plugins(
+    input_doc: ConsumableDocument,
+    plugins: Sequence[type],
+) -> list[type]:
+    """Validate an index-only request and return the plugins to run.
+
+    Barcode splitting and double-sided collation are skipped: one file in a
+    source is exactly one document, and both plugins would consume or replace
+    the input file.
+    """
+    from documents.barcodes import BarcodePlugin
+    from documents.double_sided import CollatePlugin
+    from sources.models import SourceDrive
+
+    spec = LocationSpec.from_dict(input_doc.source_location)
+    check_borrowed_copy(input_doc.original_file)
+    if not SourceDrive.objects.filter(pk=spec.drive_id).exists():
+        msg = f"Source drive {spec.drive_id} does not exist"
+        raise IndexOnlyError(msg)
+    skipped = (BarcodePlugin, CollatePlugin)
+    return [plugin for plugin in plugins if plugin not in skipped]
+
+
+def attach_location(
+    document: Document,
+    input_doc: ConsumableDocument,
+) -> DocumentLocation | None:
+    """Create (or move) the ``DocumentLocation`` of a freshly consumed document.
+
+    Runs inside the consumer's transaction. For a new version (the only file
+    of a document changed) the location stays on the root document and gets
+    the new checksum.
+    """
+    from sources.duplicates import store_location
+
+    if not is_index_only(input_doc):
+        return None
+    spec = LocationSpec.from_dict(input_doc.source_location)
+    return store_location(document, spec, sha256=document.checksum or "")

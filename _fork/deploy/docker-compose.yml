@@ -1,0 +1,58 @@
+# Example deployment of the paperless-ngx index-only fork on a server.
+# Guide: _fork/DEPLOYMENT.md. Copy this folder to the server, copy
+# fork.env.example to fork.env, fill in the secrets and start with
+#   docker compose up -d
+# HTTPS comes from your own reverse proxy in front of port 8000 (DEPLOYMENT.md).
+services:
+  broker:
+    image: docker.io/valkey/valkey:9-alpine
+    restart: unless-stopped
+    volumes:
+      - redisdata:/data
+  db:
+    image: docker.io/library/postgres:18
+    restart: unless-stopped
+    volumes:
+      - pgdata:/var/lib/postgresql
+    environment:
+      POSTGRES_DB: paperless
+      POSTGRES_USER: paperless
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+  webserver:
+    # Fork release (vX.Y.Z-fork.N) or "latest"; see DEPLOYMENT.md for other tags.
+    image: ghcr.io/lauff/paperless-ngx:${PAPERLESS_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      - db
+      - broker
+    # Published on localhost only; your reverse proxy terminates HTTPS and
+    # forwards to this port (or reaches the container over a shared network).
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      # paperless' own state. Nothing here is an original: indexed documents
+      # are read from the sources on demand.
+      - data:/usr/src/paperless/data # database-independent state, sync snapshots
+      - index:/usr/src/paperless/data/index # full-text index (rebuildable)
+      - media:/usr/src/paperless/media # archive PDFs, thumbnails, uploads
+      - scratch:/tmp/paperless # temporary copies (OCR, downloads)
+      - ./export:/usr/src/paperless/export
+      - ./consume:/usr/src/paperless/consume
+      # Local sources: always read-only. Add one line per folder; the path
+      # inside the container is what you enter as folder in Paperless.
+      - ${LOCAL_SOURCE_DIR:-./documents}:/sources/local:ro
+    env_file: fork.env
+    environment:
+      PAPERLESS_REDIS: redis://broker:6379
+      PAPERLESS_DBHOST: db
+      PAPERLESS_DBENGINE: postgresql
+      PAPERLESS_DBPASS: ${POSTGRES_PASSWORD}
+      PAPERLESS_SCRATCH_DIR: /tmp/paperless
+      PAPERLESS_SOURCES_TMP_DIR: /tmp/paperless/sources
+volumes:
+  data:
+  index:
+  media:
+  scratch:
+  pgdata:
+  redisdata:

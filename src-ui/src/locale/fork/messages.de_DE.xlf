@@ -1,0 +1,863 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">
+  <file source-language="en-US" target-language="de-DE" datatype="plaintext" original="ng2.template">
+    <body>
+      <trans-unit id="sources.actions.blocked" datatype="html">
+        <source>Not available: the original lives in a source and is never changed by Paperless.</source>
+        <target state="translated">Nicht verfügbar: Das Original liegt in einer Quelle und wird von Paperless nie verändert.</target>
+      </trans-unit>
+      <trans-unit id="sources.add.account" datatype="html">
+        <source>Account</source>
+        <target state="translated">Konto</target>
+      </trans-unit>
+      <trans-unit id="sources.add.caseSensitive" datatype="html">
+        <source>Case-sensitive rules</source>
+        <target state="translated">Groß-/Kleinschreibung in Regeln beachten</target>
+      </trans-unit>
+      <trans-unit id="sources.add.chooseAccount" datatype="html">
+        <source>Choose an account</source>
+        <target state="translated">Konto wählen</target>
+      </trans-unit>
+      <trans-unit id="sources.add.connectFirst" datatype="html">
+        <source>Connect an account on the sources page first.</source>
+        <target state="translated">Verbinde zuerst auf der Quellen-Seite ein Konto.</target>
+      </trans-unit>
+      <trans-unit id="sources.add.drive" datatype="html">
+        <source>Drive or library</source>
+        <target state="translated">Laufwerk oder Bibliothek</target>
+      </trans-unit>
+      <trans-unit id="sources.add.failed" datatype="html">
+        <source>The source could not be saved.</source>
+        <target state="translated">Die Quelle konnte nicht gespeichert werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.add.folder" datatype="html">
+        <source>Folder</source>
+        <target state="translated">Ordner</target>
+      </trans-unit>
+      <trans-unit id="sources.add.folderHint" datatype="html">
+        <source>The shown folder becomes the root of the source; everything below it is checked against the rules.</source>
+        <target state="translated">Der angezeigte Ordner wird zur Wurzel der Quelle; alles darunter wird gegen die Regeln geprüft.</target>
+      </trans-unit>
+      <trans-unit id="sources.add.invalidRules" datatype="html">
+        <source>Some rules are invalid.</source>
+        <target state="translated">Einige Regeln sind ungültig.</target>
+      </trans-unit>
+      <trans-unit id="sources.add.localPath" datatype="html">
+        <source>Folder on the server</source>
+        <target state="translated">Ordner auf dem Server</target>
+      </trans-unit>
+      <trans-unit id="sources.add.localPathHint" datatype="html">
+        <source>Absolute path as seen by Paperless, e.g. a read-only mount. Paperless never changes files there.</source>
+        <target state="translated">Absoluter Pfad, wie Paperless ihn sieht, z. B. ein schreibgeschützter Mount. Paperless ändert dort keine Dateien.</target>
+      </trans-unit>
+      <trans-unit id="sources.add.name" datatype="html">
+        <source>Name</source>
+        <target state="translated">Name</target>
+      </trans-unit>
+      <trans-unit id="sources.add.noSubfolders" datatype="html">
+        <source>No sub folders.</source>
+        <target state="translated">Keine Unterordner.</target>
+      </trans-unit>
+      <trans-unit id="sources.add.reauth" datatype="html">
+        <source>The account must be signed in again.</source>
+        <target state="translated">Das Konto muss neu angemeldet werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.add.save" datatype="html">
+        <source>Add source</source>
+        <target state="translated">Quelle hinzufügen</target>
+      </trans-unit>
+      <trans-unit id="sources.add.searchSites" datatype="html">
+        <source>Search SharePoint sites</source>
+        <target state="translated">SharePoint-Websites suchen</target>
+      </trans-unit>
+      <trans-unit id="sources.add.title" datatype="html">
+        <source>Add source</source>
+        <target state="translated">Quelle hinzufügen</target>
+      </trans-unit>
+      <trans-unit id="sources.add.up" datatype="html">
+        <source>Up</source>
+        <target state="translated">Nach oben</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.connectedSince" datatype="html">
+        <source>connected since <x id="INTERPOLATION" equiv-text="{{ device.connected_since | customDate:&apos;medium&apos; }}"/></source>
+        <target state="translated">verbunden seit <x id="INTERPOLATION" equiv-text="{{ device.connected_since | customDate:&apos;medium&apos; }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.agent.deviceRevoked" datatype="html">
+        <source>The pairing of this PC was revoked.</source>
+        <target state="translated">Die Kopplung dieses PCs wurde aufgehoben.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.disableFailed" datatype="html">
+        <source>The folder could not be disabled.</source>
+        <target state="translated">Der Ordner konnte nicht deaktiviert werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.disabled" datatype="html">
+        <source>&quot;<x id="name" equiv-text="share.name"/>&quot; is no longer indexed. Its documents stay in Paperless.</source>
+        <target state="translated">„<x id="name" equiv-text="share.name"/>“ wird nicht mehr indiziert. Seine Dokumente bleiben in Paperless.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.enableFailed" datatype="html">
+        <source>The folder could not be enabled.</source>
+        <target state="translated">Der Ordner konnte nicht aktiviert werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.enabled" datatype="html">
+        <source>&quot;<x id="name" equiv-text="share.name"/>&quot; is being indexed.</source>
+        <target state="translated">„<x id="name" equiv-text="share.name"/>“ wird indiziert.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.lastSeen" datatype="html">
+        <source>last seen <x id="INTERPOLATION" equiv-text="{{ device.last_seen | customDate:&apos;medium&apos; }}"/></source>
+        <target state="translated">zuletzt gesehen <x id="INTERPOLATION" equiv-text="{{ device.last_seen | customDate:&apos;medium&apos; }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.agent.loadFailed" datatype="html">
+        <source>Windows PCs could not be loaded.</source>
+        <target state="translated">Windows-PCs konnten nicht geladen werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.name" datatype="html">
+        <source>Name</source>
+        <target state="translated">Name</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.neverConnected" datatype="html">
+        <source>not connected yet</source>
+        <target state="translated">noch nicht verbunden</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.noDevices" datatype="html">
+        <source>No PC paired yet.</source>
+        <target state="translated">Noch kein PC gekoppelt.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.noShares" datatype="html">
+        <source>No shared folders yet. Add folders in the agent on the PC.</source>
+        <target state="translated">Noch keine freigegebenen Ordner. Füge Ordner im Agent auf dem PC hinzu.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.code" datatype="html">
+        <source>Code</source>
+        <target state="translated">Code</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.copy" datatype="html">
+        <source>Copy</source>
+        <target state="translated">Kopieren</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.creating" datatype="html">
+        <source>Creating a pairing code…</source>
+        <target state="translated">Kopplungscode wird erzeugt …</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.done" datatype="html">
+        <source>The PC is paired. Its shared folders appear in the list as soon as the agent reports them; enable the ones Paperless should index.</source>
+        <target state="translated">Der PC ist gekoppelt. Seine freigegebenen Ordner erscheinen in der Liste, sobald der Agent sie meldet; aktiviere die, die Paperless indizieren soll.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.error" datatype="html">
+        <source>The pairing code could not be created or checked. Please try again.</source>
+        <target state="translated">Der Kopplungscode konnte nicht erzeugt oder geprüft werden. Bitte versuche es erneut.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.expired" datatype="html">
+        <source>Code expired</source>
+        <target state="translated">Code abgelaufen</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.finish" datatype="html">
+        <source>Done</source>
+        <target state="translated">Fertig</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.link" datatype="html">
+        <source>Pairing link</source>
+        <target state="translated">Kopplungslink</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.newCode" datatype="html">
+        <source>Create new code</source>
+        <target state="translated">Neuen Code erzeugen</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.step1" datatype="html">
+        <source>Install the Paperless agent on the PC and start it.</source>
+        <target state="translated">Installiere den Paperless-Agent auf dem PC und starte ihn.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.step2" datatype="html">
+        <source>Choose &quot;Pair with Paperless…&quot; in its tray menu.</source>
+        <target state="translated">Wähle im Tray-Menü „Mit Paperless koppeln…“.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.step3" datatype="html">
+        <source>Paste the pairing link (or enter the server URL and the code).</source>
+        <target state="translated">Füge den Kopplungslink ein (oder gib Server-URL und Code einzeln ein).</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.title" datatype="html">
+        <source>Add Windows PC</source>
+        <target state="translated">Windows-PC hinzufügen</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.validFor" datatype="html">
+        <source>Valid for</source>
+        <target state="translated">Gültig noch</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.pair.waiting" datatype="html">
+        <source>Waiting for the PC…</source>
+        <target state="translated">Warte auf den PC …</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.removeBold" datatype="html">
+        <source>Remove &quot;<x id="name" equiv-text="device.name"/>&quot; and all its sources from Paperless?</source>
+        <target state="translated">„<x id="name" equiv-text="device.name"/>“ und alle seine Quellen aus Paperless entfernen?</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.removeTitle" datatype="html">
+        <source>Remove PC</source>
+        <target state="translated">PC entfernen</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.rename" datatype="html">
+        <source>Rename</source>
+        <target state="translated">Umbenennen</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.revoke" datatype="html">
+        <source>Revoke</source>
+        <target state="translated">Kopplung aufheben</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.revokeBold" datatype="html">
+        <source>Revoke the pairing of &quot;<x id="name" equiv-text="device.name"/>&quot;?</source>
+        <target state="translated">Kopplung von „<x id="name" equiv-text="device.name"/>“ aufheben?</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.revokeFailed" datatype="html">
+        <source>Revoking failed.</source>
+        <target state="translated">Aufheben der Kopplung fehlgeschlagen.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.revokeMessage" datatype="html">
+        <source>The PC can no longer connect until it is paired again. Its sources and documents stay in Paperless.</source>
+        <target state="translated">Der PC kann sich erst nach erneutem Koppeln wieder verbinden. Seine Quellen und Dokumente bleiben in Paperless.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.revokeTitle" datatype="html">
+        <source>Revoke pairing</source>
+        <target state="translated">Kopplung aufheben</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.share.disable" datatype="html">
+        <source>Stop indexing</source>
+        <target state="translated">Nicht mehr indizieren</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.share.disabled" datatype="html">
+        <source>Not indexed</source>
+        <target state="translated">Nicht indiziert</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.share.enable" datatype="html">
+        <source>Index</source>
+        <target state="translated">Indizieren</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.share.enabled" datatype="html">
+        <source>Indexed</source>
+        <target state="translated">Indiziert</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.share.missing" datatype="html">
+        <source>No longer shared by the PC</source>
+        <target state="translated">Vom PC nicht mehr freigegeben</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.share.pending" datatype="html">
+        <source>New</source>
+        <target state="translated">Neu</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.share.source" datatype="html">
+        <source>(source &quot;<x id="INTERPOLATION" equiv-text="{{ share.drive_name }}"/>&quot;)</source>
+        <target state="translated">(Quelle „<x id="INTERPOLATION" equiv-text="{{ share.drive_name }}"/>“)</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.share.uploads" datatype="html">
+        <source>Uploads allowed</source>
+        <target state="translated">Uploads erlaubt</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.share.uploadsHint" datatype="html">
+        <source>Set on the PC; Paperless rules decide which uploads go here.</source>
+        <target state="translated">Wird auf dem PC festgelegt; Paperless-Regeln bestimmen, welche Uploads hier landen.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.shareMissing" datatype="html">
+        <source>The PC no longer shares this folder.</source>
+        <target state="translated">Der PC gibt diesen Ordner nicht mehr frei.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.status.offline" datatype="html">
+        <source>Offline</source>
+        <target state="translated">Offline</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.status.online" datatype="html">
+        <source>Online</source>
+        <target state="translated">Online</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.status.paused" datatype="html">
+        <source>Paused</source>
+        <target state="translated">Pausiert</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.status.revoked" datatype="html">
+        <source>Pairing revoked</source>
+        <target state="translated">Kopplung aufgehoben</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.status.updateRequired" datatype="html">
+        <source>Update required</source>
+        <target state="translated">Update erforderlich</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.title" datatype="html">
+        <source>Windows PCs</source>
+        <target state="translated">Windows-PCs</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.updateHint" datatype="html">
+        <source>This agent version is not supported by the server. Please update the agent on the PC.</source>
+        <target state="translated">Diese Agent-Version wird vom Server nicht unterstützt. Bitte aktualisiere den Agent auf dem PC.</target>
+      </trans-unit>
+      <trans-unit id="sources.agent.version" datatype="html">
+        <source>Agent <x id="INTERPOLATION" equiv-text="{{ device.agent_version }}"/></source>
+        <target state="translated">Agent <x id="INTERPOLATION" equiv-text="{{ device.agent_version }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.backlog.etaDays" datatype="html">
+        <source>about <x id="count" equiv-text="days"/> days left</source>
+        <target state="translated">noch ca. <x id="count" equiv-text="days"/> Tage</target>
+      </trans-unit>
+      <trans-unit id="sources.backlog.etaHours" datatype="html">
+        <source>about <x id="count" equiv-text="hours"/> h left</source>
+        <target state="translated">noch ca. <x id="count" equiv-text="hours"/> Std.</target>
+      </trans-unit>
+      <trans-unit id="sources.backlog.etaMinutes" datatype="html">
+        <source>about <x id="count" equiv-text="minutes"/> min left</source>
+        <target state="translated">noch ca. <x id="count" equiv-text="minutes"/> Min.</target>
+      </trans-unit>
+      <trans-unit id="sources.backlog.etaUnderMinute" datatype="html">
+        <source>less than a minute left</source>
+        <target state="translated">noch weniger als eine Minute</target>
+      </trans-unit>
+      <trans-unit id="sources.backlog.etaUnknown" datatype="html">
+        <source>estimating time left</source>
+        <target state="translated">Restzeit wird geschätzt</target>
+      </trans-unit>
+      <trans-unit id="sources.backlog.failed" datatype="html">
+        <source><x id="INTERPOLATION" equiv-text="{{ drive.backlog.failed }}"/> failed</source>
+        <target state="translated"><x id="INTERPOLATION" equiv-text="{{ drive.backlog.failed }}"/> fehlgeschlagen</target>
+      </trans-unit>
+      <trans-unit id="sources.backlog.progress" datatype="html">
+        <source>Indexing: <x id="INTERPOLATION" equiv-text="{{ drive.backlog.pending }}"/> waiting, <x id="INTERPOLATION_1" equiv-text="{{ drive.backlog.processing }}"/> in progress</source>
+        <target state="translated">Indizierung: <x id="INTERPOLATION" equiv-text="{{ drive.backlog.pending }}"/> wartend, <x id="INTERPOLATION_1" equiv-text="{{ drive.backlog.processing }}"/> in Arbeit</target>
+      </trans-unit>
+      <trans-unit id="sources.backlog.retry" datatype="html">
+        <source>Retry failed</source>
+        <target state="translated">Fehlgeschlagene erneut versuchen</target>
+      </trans-unit>
+      <trans-unit id="sources.bulk.blocked" datatype="html">
+        <source>Not available: the selection contains documents indexed from a source. Paperless never changes their originals.</source>
+        <target state="translated">Nicht verfügbar: Die Auswahl enthält Dokumente aus einer Quelle. Paperless verändert deren Originale nie.</target>
+      </trans-unit>
+      <trans-unit id="sources.cancel" datatype="html">
+        <source>Cancel</source>
+        <target state="translated">Abbrechen</target>
+      </trans-unit>
+      <trans-unit id="sources.close" datatype="html">
+        <source>Close</source>
+        <target state="translated">Schließen</target>
+      </trans-unit>
+      <trans-unit id="sources.delete.note" datatype="html">
+        <source>The original file stays untouched in its source; this only affects the document in Paperless.</source>
+        <target state="translated">Die Originaldatei bleibt in ihrer Quelle unverändert; betroffen ist nur das Dokument in Paperless.</target>
+      </trans-unit>
+      <trans-unit id="sources.ignored.deleted" datatype="html">
+        <source>deleted</source>
+        <target state="translated">Dokument gelöscht</target>
+      </trans-unit>
+      <trans-unit id="sources.ignored.help" datatype="html">
+        <source>Single files that are not indexed although the rules include them. Re-including a file indexes it with the next sync.</source>
+        <target state="translated">Einzelne Dateien, die nicht indiziert werden, obwohl die Regeln sie einschließen. Wieder aufgenommene Dateien werden bei der nächsten Synchronisation indiziert.</target>
+      </trans-unit>
+      <trans-unit id="sources.ignored.heuristic" datatype="html">
+        <source>automatic</source>
+        <target state="translated">automatisch</target>
+      </trans-unit>
+      <trans-unit id="sources.ignored.manual" datatype="html">
+        <source>manual</source>
+        <target state="translated">manuell</target>
+      </trans-unit>
+      <trans-unit id="sources.ignored.none" datatype="html">
+        <source>No ignored files.</source>
+        <target state="translated">Keine ignorierten Dateien.</target>
+      </trans-unit>
+      <trans-unit id="sources.ignored.reinclude" datatype="html">
+        <source>Re-include</source>
+        <target state="translated">Wieder aufnehmen</target>
+      </trans-unit>
+      <trans-unit id="sources.ignored.reincludeFailed" datatype="html">
+        <source>The file could not be re-included.</source>
+        <target state="translated">Die Datei konnte nicht wieder aufgenommen werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.ignored.reincluded" datatype="html">
+        <source><x id="path" equiv-text="item.path"/> will be indexed again with the next sync.</source>
+        <target state="translated"><x id="path" equiv-text="item.path"/> wird bei der nächsten Synchronisation wieder indiziert.</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.deleted" datatype="html">
+        <source>deleted in source</source>
+        <target state="translated">in der Quelle gelöscht</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.duplicateNote" datatype="html">
+        <source>The same content exists in several places. They share this document; changes apply to all of them.</source>
+        <target state="translated">Derselbe Inhalt liegt an mehreren Orten. Sie teilen sich dieses Dokument; Änderungen gelten für alle.</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.ignore" datatype="html">
+        <source>Ignore</source>
+        <target state="translated">Ignorieren</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.ignoreBold" datatype="html">
+        <source>Stop indexing <x id="path" equiv-text="location.path"/>?</source>
+        <target state="translated"><x id="path" equiv-text="location.path"/> nicht mehr indizieren?</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.ignoreFailed" datatype="html">
+        <source>The file could not be ignored.</source>
+        <target state="translated">Die Datei konnte nicht ignoriert werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.ignoreMessage" datatype="html">
+        <source>The file itself stays untouched. It can be re-included on the sources page.</source>
+        <target state="translated">Die Datei selbst bleibt unverändert. Sie kann auf der Quellen-Seite wieder aufgenommen werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.ignoreTitle" datatype="html">
+        <source>Ignore file</source>
+        <target state="translated">Datei ignorieren</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.ignored" datatype="html">
+        <source><x id="path" equiv-text="location.path"/> is ignored from the next sync on.</source>
+        <target state="translated"><x id="path" equiv-text="location.path"/> wird ab der nächsten Synchronisation ignoriert.</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.open" datatype="html">
+        <source>Open in source</source>
+        <target state="translated">In der Quelle öffnen</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.openOneDrive" datatype="html">
+        <source>Open in OneDrive</source>
+        <target state="translated">In OneDrive öffnen</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.pending" datatype="html">
+        <source>upload pending</source>
+        <target state="translated">Upload ausstehend</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.preferred" datatype="html">
+        <source>used</source>
+        <target state="translated">verwendet</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.title" datatype="html">
+        <source>Original in a source</source>
+        <target state="translated">Original in einer Quelle</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.titleMany" datatype="html">
+        <source>Original in <x id="INTERPOLATION" equiv-text="{{ sources().locations.length }}"/> places</source>
+        <target state="translated">Original an <x id="INTERPOLATION" equiv-text="{{ sources().locations.length }}"/> Orten</target>
+      </trans-unit>
+      <trans-unit id="sources.locations.unreachable" datatype="html">
+        <source>unreachable</source>
+        <target state="translated">nicht erreichbar</target>
+      </trans-unit>
+      <trans-unit id="sources.page.accounts" datatype="html">
+        <source>Accounts</source>
+        <target state="translated">Konten</target>
+      </trans-unit>
+      <trans-unit id="sources.page.active" datatype="html">
+        <source>Active</source>
+        <target state="translated">Aktiv</target>
+      </trans-unit>
+      <trans-unit id="sources.page.addSource" datatype="html">
+        <source>Add source</source>
+        <target state="translated">Quelle hinzufügen</target>
+      </trans-unit>
+      <trans-unit id="sources.page.added" datatype="html">
+        <source>Source &quot;<x id="name" equiv-text="drive.name"/>&quot; added.</source>
+        <target state="translated">Quelle „<x id="name" equiv-text="drive.name"/>“ hinzugefügt.</target>
+      </trans-unit>
+      <trans-unit id="sources.page.adminConsent" datatype="html">
+        <source>Admin consent granted. Users of the organization can now connect their accounts.</source>
+        <target state="translated">Administratorzustimmung erteilt. Benutzer der Organisation können jetzt ihre Konten verbinden.</target>
+      </trans-unit>
+      <trans-unit id="sources.page.business" datatype="html">
+        <source>Work or school account</source>
+        <target state="translated">Geschäfts- oder Schulkonto</target>
+      </trans-unit>
+      <trans-unit id="sources.page.connect" datatype="html">
+        <source>Connect <x id="INTERPOLATION" equiv-text="{{ adapter.display_name }}"/></source>
+        <target state="translated"><x id="INTERPOLATION" equiv-text="{{ adapter.display_name }}"/> verbinden</target>
+      </trans-unit>
+      <trans-unit id="sources.page.connectFailed" datatype="html">
+        <source>Signing in failed: <x id="error" equiv-text="error"/></source>
+        <target state="translated">Anmeldung fehlgeschlagen: <x id="error" equiv-text="error"/></target>
+      </trans-unit>
+      <trans-unit id="sources.page.connectStartFailed" datatype="html">
+        <source>The sign-in could not be started.</source>
+        <target state="translated">Die Anmeldung konnte nicht gestartet werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.page.connected" datatype="html">
+        <source>Account connected. You can now add its drives as sources.</source>
+        <target state="translated">Konto verbunden. Du kannst jetzt seine Laufwerke als Quellen hinzufügen.</target>
+      </trans-unit>
+      <trans-unit id="sources.page.deleteAccountBold" datatype="html">
+        <source>Remove &quot;<x id="name" equiv-text="account.name"/>&quot; and all its sources from Paperless?</source>
+        <target state="translated">„<x id="name" equiv-text="account.name"/>“ und alle zugehörigen Quellen aus Paperless entfernen?</target>
+      </trans-unit>
+      <trans-unit id="sources.page.deleteAccountTitle" datatype="html">
+        <source>Remove account</source>
+        <target state="translated">Konto entfernen</target>
+      </trans-unit>
+      <trans-unit id="sources.page.deleteDriveBold" datatype="html">
+        <source>Remove &quot;<x id="name" equiv-text="drive.name"/>&quot; from Paperless?</source>
+        <target state="translated">„<x id="name" equiv-text="drive.name"/>“ aus Paperless entfernen?</target>
+      </trans-unit>
+      <trans-unit id="sources.page.deleteDriveTitle" datatype="html">
+        <source>Remove source</source>
+        <target state="translated">Quelle entfernen</target>
+      </trans-unit>
+      <trans-unit id="sources.page.deleteFailed" datatype="html">
+        <source>Removing failed.</source>
+        <target state="translated">Entfernen fehlgeschlagen.</target>
+      </trans-unit>
+      <trans-unit id="sources.page.deleteKeepsFiles" datatype="html">
+        <source>The files in the source are not touched. Documents that are only indexed from there lose their original.</source>
+        <target state="translated">Die Dateien in der Quelle bleiben unberührt. Dokumente, die nur von dort indiziert sind, verlieren ihr Original.</target>
+      </trans-unit>
+      <trans-unit id="sources.page.disabled" datatype="html">
+        <source>Syncing is switched off (<x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>PAPERLESS_SOURCES_ENABLED<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/>). Sources can be set up, but are not synced.</source>
+        <target state="translated">Die Synchronisation ist ausgeschaltet (<x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>PAPERLESS_SOURCES_ENABLED<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/>). Quellen können eingerichtet, aber nicht synchronisiert werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.page.info" datatype="html">
+        <source>Folders and drives whose documents are indexed in place. Paperless never moves, renames or deletes files there.</source>
+        <target state="translated">Ordner und Laufwerke, deren Dokumente an Ort und Stelle indiziert werden. Paperless verschiebt, benennt oder löscht dort keine Dateien.</target>
+      </trans-unit>
+      <trans-unit id="sources.page.lastRun" datatype="html">
+        <source>last sync <x id="INTERPOLATION" equiv-text="{{ drive.sync_state.last_run | customDate:&apos;medium&apos; }}"/></source>
+        <target state="translated">zuletzt synchronisiert <x id="INTERPOLATION" equiv-text="{{ drive.sync_state.last_run | customDate:&apos;medium&apos; }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.page.loadFailed" datatype="html">
+        <source>Sources could not be loaded.</source>
+        <target state="translated">Die Quellen konnten nicht geladen werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.page.noAccounts" datatype="html">
+        <source>No accounts yet. Connect an account, or add a local folder as a source.</source>
+        <target state="translated">Noch keine Konten. Verbinde ein Konto oder füge einen lokalen Ordner als Quelle hinzu.</target>
+      </trans-unit>
+      <trans-unit id="sources.page.noSources" datatype="html">
+        <source>No sources yet.</source>
+        <target state="translated">Noch keine Quellen.</target>
+      </trans-unit>
+      <trans-unit id="sources.page.openSource" datatype="html">
+        <source>Open</source>
+        <target state="translated">Öffnen</target>
+      </trans-unit>
+      <trans-unit id="sources.page.personal" datatype="html">
+        <source>Personal account</source>
+        <target state="translated">Privates Konto</target>
+      </trans-unit>
+      <trans-unit id="sources.page.reauth" datatype="html">
+        <source>Sign in again</source>
+        <target state="translated">Neu anmelden</target>
+      </trans-unit>
+      <trans-unit id="sources.page.remove" datatype="html">
+        <source>Remove</source>
+        <target state="translated">Entfernen</target>
+      </trans-unit>
+      <trans-unit id="sources.page.retryFailedError" datatype="html">
+        <source>The failed files could not be queued again.</source>
+        <target state="translated">Die fehlgeschlagenen Dateien konnten nicht erneut eingereiht werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.page.retryQueued" datatype="html">
+        <source><x id="count" equiv-text="queued"/> failed files of &quot;<x id="name" equiv-text="drive.name"/>&quot; queued again.</source>
+        <target state="translated"><x id="count" equiv-text="queued"/> fehlgeschlagene Dateien von „<x id="name" equiv-text="drive.name"/>“ erneut eingereiht.</target>
+      </trans-unit>
+      <trans-unit id="sources.page.rules" datatype="html">
+        <source>Rules</source>
+        <target state="translated">Regeln</target>
+      </trans-unit>
+      <trans-unit id="sources.page.sources" datatype="html">
+        <source>Sources</source>
+        <target state="translated">Quellen</target>
+      </trans-unit>
+      <trans-unit id="sources.page.stats" datatype="html">
+        <source><x id="INTERPOLATION" equiv-text="{{ drive.sync_state?.items_total ?? 0 }}"/> files indexed · <x id="INTERPOLATION_1" equiv-text="{{ drive.rule_count ?? 0 }}"/> rules · <x id="INTERPOLATION_2" equiv-text="{{ drive.ignored_count ?? 0 }}"/> ignored</source>
+        <target state="translated"><x id="INTERPOLATION" equiv-text="{{ drive.sync_state?.items_total ?? 0 }}"/> Dateien indiziert · <x id="INTERPOLATION_1" equiv-text="{{ drive.rule_count ?? 0 }}"/> Regeln · <x id="INTERPOLATION_2" equiv-text="{{ drive.ignored_count ?? 0 }}"/> ignoriert</target>
+      </trans-unit>
+      <trans-unit id="sources.page.syncDisabled" datatype="html">
+        <source>Syncing is switched off (PAPERLESS_SOURCES_ENABLED).</source>
+        <target state="translated">Die Synchronisation ist ausgeschaltet (PAPERLESS_SOURCES_ENABLED).</target>
+      </trans-unit>
+      <trans-unit id="sources.page.syncFailed" datatype="html">
+        <source>The sync could not be started.</source>
+        <target state="translated">Die Synchronisation konnte nicht gestartet werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.page.syncNow" datatype="html">
+        <source>Sync now</source>
+        <target state="translated">Jetzt synchronisieren</target>
+      </trans-unit>
+      <trans-unit id="sources.page.syncQueued" datatype="html">
+        <source>Sync of &quot;<x id="name" equiv-text="drive.name"/>&quot; started.</source>
+        <target state="translated">Synchronisation von „<x id="name" equiv-text="drive.name"/>“ gestartet.</target>
+      </trans-unit>
+      <trans-unit id="sources.page.title" datatype="html">
+        <source>Sources</source>
+        <target state="translated">Quellen</target>
+      </trans-unit>
+      <trans-unit id="sources.page.updateFailed" datatype="html">
+        <source>Saving failed.</source>
+        <target state="translated">Speichern fehlgeschlagen.</target>
+      </trans-unit>
+      <trans-unit id="sources.photos.disabled" datatype="html">
+        <source>New images are indexed again without the photo check.</source>
+        <target state="translated">Neue Bilder werden wieder ohne Fotoprüfung indiziert.</target>
+      </trans-unit>
+      <trans-unit id="sources.photos.enabled" datatype="html">
+        <source>New images that look like photos are ignored from now on.</source>
+        <target state="translated">Neue Bilder, die wie Fotos aussehen, werden ab jetzt ignoriert.</target>
+      </trans-unit>
+      <trans-unit id="sources.photos.failed" datatype="html">
+        <source>The setting could not be saved.</source>
+        <target state="translated">Die Einstellung konnte nicht gespeichert werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.photos.help" datatype="html">
+        <source>New images with camera data and hardly any text are ignored. Phone shots of documents with text are still indexed. Files that are already indexed stay. Re-included photos are not checked again.</source>
+        <target state="translated">Neue Bilder mit Kameradaten und kaum Text werden ignoriert. Handyfotos von Dokumenten mit Text werden trotzdem indiziert. Bereits indizierte Dateien bleiben. Wieder aufgenommene Fotos werden nicht erneut geprüft.</target>
+      </trans-unit>
+      <trans-unit id="sources.photos.label" datatype="html">
+        <source>Ignore photos automatically</source>
+        <target state="translated">Fotos automatisch ignorieren</target>
+      </trans-unit>
+      <trans-unit id="sources.preview.chooseFolder" datatype="html">
+        <source>Choose a folder to see which files would be indexed.</source>
+        <target state="translated">Wähle einen Ordner, um zu sehen, welche Dateien indiziert würden.</target>
+      </trans-unit>
+      <trans-unit id="sources.preview.empty" datatype="html">
+        <source>No preview yet.</source>
+        <target state="translated">Noch keine Vorschau.</target>
+      </trans-unit>
+      <trans-unit id="sources.preview.examplesIncluded" datatype="html">
+        <source>Examples of indexed files</source>
+        <target state="translated">Beispiele indizierter Dateien</target>
+      </trans-unit>
+      <trans-unit id="sources.preview.excluded" datatype="html">
+        <source>skipped</source>
+        <target state="translated">übersprungen</target>
+      </trans-unit>
+      <trans-unit id="sources.preview.failed" datatype="html">
+        <source>The preview could not be loaded.</source>
+        <target state="translated">Die Vorschau konnte nicht geladen werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.preview.hideExcluded" datatype="html">
+        <source>Hide skipped files</source>
+        <target state="translated">Übersprungene Dateien ausblenden</target>
+      </trans-unit>
+      <trans-unit id="sources.preview.included" datatype="html">
+        <source>indexed</source>
+        <target state="translated">indiziert</target>
+      </trans-unit>
+      <trans-unit id="sources.preview.invalidRules" datatype="html">
+        <source>Fix the invalid rules to see a preview.</source>
+        <target state="translated">Korrigiere die ungültigen Regeln, um eine Vorschau zu sehen.</target>
+      </trans-unit>
+      <trans-unit id="sources.preview.noIncludeMatched" datatype="html">
+        <source>no include rule</source>
+        <target state="translated">keine Einschluss-Regel</target>
+      </trans-unit>
+      <trans-unit id="sources.preview.notSupported" datatype="html">
+        <source>This source type cannot show a preview before the first sync.</source>
+        <target state="translated">Für diesen Quellentyp gibt es vor der ersten Synchronisation keine Vorschau.</target>
+      </trans-unit>
+      <trans-unit id="sources.preview.ofTotal" datatype="html">
+        <source>of <x id="INTERPOLATION" equiv-text="{{ p.total | number }}"/> files</source>
+        <target state="translated">von <x id="INTERPOLATION" equiv-text="{{ p.total | number }}"/> Dateien</target>
+      </trans-unit>
+      <trans-unit id="sources.preview.reauth" datatype="html">
+        <source>The account must be signed in again.</source>
+        <target state="translated">Das Konto muss neu angemeldet werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.preview.showExcluded" datatype="html">
+        <source>Show skipped files</source>
+        <target state="translated">Übersprungene Dateien anzeigen</target>
+      </trans-unit>
+      <trans-unit id="sources.preview.title" datatype="html">
+        <source>Preview</source>
+        <target state="translated">Vorschau</target>
+      </trans-unit>
+      <trans-unit id="sources.preview.truncated" datatype="html">
+        <source>Only the first <x id="INTERPOLATION" equiv-text="{{ p.limit | number }}"/> files were checked.</source>
+        <target state="translated">Nur die ersten <x id="INTERPOLATION" equiv-text="{{ p.limit | number }}"/> Dateien wurden geprüft.</target>
+      </trans-unit>
+      <trans-unit id="sources.rules.add" datatype="html">
+        <source>Add rule</source>
+        <target state="translated">Regel hinzufügen</target>
+      </trans-unit>
+      <trans-unit id="sources.rules.clear" datatype="html">
+        <source>Remove all</source>
+        <target state="translated">Alle entfernen</target>
+      </trans-unit>
+      <trans-unit id="sources.rules.comment" datatype="html">
+        <source>Comment</source>
+        <target state="translated">Kommentar</target>
+      </trans-unit>
+      <trans-unit id="sources.rules.countTitle" datatype="html">
+        <source>Files decided by this rule in the preview</source>
+        <target state="translated">Dateien, über die diese Regel in der Vorschau entschieden hat</target>
+      </trans-unit>
+      <trans-unit id="sources.rules.exclude" datatype="html">
+        <source>Exclude</source>
+        <target state="translated">Ausschließen</target>
+      </trans-unit>
+      <trans-unit id="sources.rules.expression" datatype="html">
+        <source>Expression</source>
+        <target state="translated">Ausdruck</target>
+      </trans-unit>
+      <trans-unit id="sources.rules.expressionPlaceholder" datatype="html">
+        <source>*.pdf</source>
+        <target state="translated">*.pdf</target>
+      </trans-unit>
+      <trans-unit id="sources.rules.help" datatype="html">
+        <source>Patterns like <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>*.pdf<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> or <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>Scans/<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> apply at any depth, patterns starting with <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>/<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> apply from the root of the source. Absolute paths of the source (e.g. <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>/mnt/docs/Photos/<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/>) are converted. <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>**<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> matches across folders, <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ alternativesExample }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> alternatives. Exclude rules always win.</source>
+        <target state="translated">Muster wie <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>*.pdf<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> oder <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>Scans/<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> gelten in jeder Tiefe, Muster mit führendem <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>/<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> ab der Wurzel der Quelle. Absolute Pfade der Quelle (z. B. <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>/mnt/docs/Fotos/<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/>) werden umgerechnet. <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>**<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> passt über Ordnergrenzen, <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ alternativesExample }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> steht für Alternativen. Ausschluss-Regeln gewinnen immer.</target>
+      </trans-unit>
+      <trans-unit id="sources.rules.include" datatype="html">
+        <source>Include</source>
+        <target state="translated">Einschließen</target>
+      </trans-unit>
+      <trans-unit id="sources.rules.loadDefaults" datatype="html">
+        <source>Load default rules</source>
+        <target state="translated">Standardregeln laden</target>
+      </trans-unit>
+      <trans-unit id="sources.rules.noExcludes" datatype="html">
+        <source>No exclude rules.</source>
+        <target state="translated">Keine Ausschluss-Regeln.</target>
+      </trans-unit>
+      <trans-unit id="sources.rules.noIncludes" datatype="html">
+        <source>No include rules: all files are candidates.</source>
+        <target state="translated">Keine Einschluss-Regeln: alle Dateien kommen in Frage.</target>
+      </trans-unit>
+      <trans-unit id="sources.rules.remove" datatype="html">
+        <source>Remove rule</source>
+        <target state="translated">Regel entfernen</target>
+      </trans-unit>
+      <trans-unit id="sources.rulesDialog.ignoredTab" datatype="html">
+        <source>Ignored files</source>
+        <target state="translated">Ignorierte Dateien</target>
+      </trans-unit>
+      <trans-unit id="sources.rulesDialog.invalid" datatype="html">
+        <source>Some rules are invalid.</source>
+        <target state="translated">Einige Regeln sind ungültig.</target>
+      </trans-unit>
+      <trans-unit id="sources.rulesDialog.loadFailed" datatype="html">
+        <source>The rules could not be loaded.</source>
+        <target state="translated">Die Regeln konnten nicht geladen werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.rulesDialog.rulesTab" datatype="html">
+        <source>Rules</source>
+        <target state="translated">Regeln</target>
+      </trans-unit>
+      <trans-unit id="sources.rulesDialog.save" datatype="html">
+        <source>Save rules</source>
+        <target state="translated">Regeln speichern</target>
+      </trans-unit>
+      <trans-unit id="sources.rulesDialog.saveFailed" datatype="html">
+        <source>The rules could not be saved.</source>
+        <target state="translated">Die Regeln konnten nicht gespeichert werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.rulesDialog.saved" datatype="html">
+        <source>Rules of &quot;<x id="name" equiv-text="drive.name"/>&quot; saved. A sync was started.</source>
+        <target state="translated">Regeln von „<x id="name" equiv-text="drive.name"/>“ gespeichert. Eine Synchronisation wurde gestartet.</target>
+      </trans-unit>
+      <trans-unit id="sources.rulesDialog.syncHint" datatype="html">
+        <source>Saving starts a sync so the change takes effect.</source>
+        <target state="translated">Speichern startet eine Synchronisation, damit die Änderung wirkt.</target>
+      </trans-unit>
+      <trans-unit id="sources.rulesDialog.title" datatype="html">
+        <source>Rules of <x id="INTERPOLATION" equiv-text="{{ drive()?.name }}"/></source>
+        <target state="translated">Regeln von <x id="INTERPOLATION" equiv-text="{{ drive()?.name }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.save" datatype="html">
+        <source>Save</source>
+        <target state="translated">Speichern</target>
+      </trans-unit>
+      <trans-unit id="sources.status.error" datatype="html">
+        <source>Error</source>
+        <target state="translated">Fehler</target>
+      </trans-unit>
+      <trans-unit id="sources.status.inactive" datatype="html">
+        <source>Inactive</source>
+        <target state="translated">Inaktiv</target>
+      </trans-unit>
+      <trans-unit id="sources.status.never" datatype="html">
+        <source>Not synced yet</source>
+        <target state="translated">Noch nicht synchronisiert</target>
+      </trans-unit>
+      <trans-unit id="sources.status.offline" datatype="html">
+        <source>Offline</source>
+        <target state="translated">Offline</target>
+      </trans-unit>
+      <trans-unit id="sources.status.ok" datatype="html">
+        <source>OK</source>
+        <target state="translated">OK</target>
+      </trans-unit>
+      <trans-unit id="sources.status.reauth" datatype="html">
+        <source>Sign-in required</source>
+        <target state="translated">Anmeldung nötig</target>
+      </trans-unit>
+      <trans-unit id="sources.test.button" datatype="html">
+        <source>Test</source>
+        <target state="translated">Testen</target>
+      </trans-unit>
+      <trans-unit id="sources.test.byExclude" datatype="html">
+        <source>Decided by exclude rule <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ ruleExpression() }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/>.</source>
+        <target state="translated">Entschieden durch die Ausschluss-Regel <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ ruleExpression() }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/>.</target>
+      </trans-unit>
+      <trans-unit id="sources.test.byInclude" datatype="html">
+        <source>Decided by include rule <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ ruleExpression() }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/>.</source>
+        <target state="translated">Entschieden durch die Einschluss-Regel <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ ruleExpression() }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/>.</target>
+      </trans-unit>
+      <trans-unit id="sources.test.excluded" datatype="html">
+        <source><x id="INTERPOLATION" equiv-text="{{ r.path }}"/> would be skipped.</source>
+        <target state="translated"><x id="INTERPOLATION" equiv-text="{{ r.path }}"/> würde übersprungen.</target>
+      </trans-unit>
+      <trans-unit id="sources.test.failed" datatype="html">
+        <source>The path could not be tested.</source>
+        <target state="translated">Der Pfad konnte nicht getestet werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.test.included" datatype="html">
+        <source><x id="INTERPOLATION" equiv-text="{{ r.path }}"/> would be indexed.</source>
+        <target state="translated"><x id="INTERPOLATION" equiv-text="{{ r.path }}"/> würde indiziert.</target>
+      </trans-unit>
+      <trans-unit id="sources.test.invalidRules" datatype="html">
+        <source>Fix the invalid rules first.</source>
+        <target state="translated">Korrigiere zuerst die ungültigen Regeln.</target>
+      </trans-unit>
+      <trans-unit id="sources.test.label" datatype="html">
+        <source>Test a path</source>
+        <target state="translated">Pfad testen</target>
+      </trans-unit>
+      <trans-unit id="sources.test.noInclude" datatype="html">
+        <source>No include rule matches.</source>
+        <target state="translated">Keine Einschluss-Regel passt.</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.approve" datatype="html">
+        <source>Upload now</source>
+        <target state="translated">Jetzt hochladen</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.approveFailed" datatype="html">
+        <source>The upload could not be started.</source>
+        <target state="translated">Der Upload konnte nicht gestartet werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.approved" datatype="html">
+        <source>The upload to the source has been started.</source>
+        <target state="translated">Der Upload in die Quelle wurde gestartet.</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.failed" datatype="html">
+        <source>not possible</source>
+        <target state="translated">nicht möglich</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.hintInbox" datatype="html">
+        <source>The file is written once into the source as soon as no inbox tag is left. The storage path decides the target; afterwards Paperless never changes the file.</source>
+        <target state="translated">Die Datei wird einmalig in die Quelle geschrieben, sobald kein Posteingangs-Tag mehr gesetzt ist. Das Ziel bestimmt der Speicherpfad; danach ändert Paperless die Datei nie mehr.</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.hintManual" datatype="html">
+        <source>The file is written once into the source after approval. The storage path decides the target; afterwards Paperless never changes the file.</source>
+        <target state="translated">Die Datei wird nach der Freigabe einmalig in die Quelle geschrieben. Das Ziel bestimmt der Speicherpfad; danach ändert Paperless die Datei nie mehr.</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.queued" datatype="html">
+        <source>queued</source>
+        <target state="translated">eingeplant</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.retry" datatype="html">
+        <source>Try again</source>
+        <target state="translated">Erneut versuchen</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.target" datatype="html">
+        <source>Target:</source>
+        <target state="translated">Ziel:</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.title" datatype="html">
+        <source>Upload to a source</source>
+        <target state="translated">Upload in eine Quelle</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.uploading" datatype="html">
+        <source>uploading</source>
+        <target state="translated">wird hochgeladen</target>
+      </trans-unit>
+      <trans-unit id="sources.upload.waiting" datatype="html">
+        <source>waiting for approval</source>
+        <target state="translated">wartet auf Freigabe</target>
+      </trans-unit>
+    </body>
+  </file>
+</xliff>
