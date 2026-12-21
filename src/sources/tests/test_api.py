@@ -16,6 +16,7 @@ from paperless_testing.factories import DocumentFactory
 from paperless_testing.factories import UserFactory
 from sources import services
 from sources.adapters import Capabilities
+from sources.adapters import KnownPaths
 from sources.adapters import SourceAdapter
 from sources.connect import AccountInfo
 from sources.connect import AuthStart
@@ -23,6 +24,7 @@ from sources.connect import AvailableDrive
 from sources.connect import FolderEntry
 from sources.exceptions import AuthExpired
 from sources.exceptions import SourceUnavailable
+from sources.exceptions import Throttled
 from sources.models import IgnoredItem
 from sources.models import PathRule
 from sources.models import PhotoCheckExemption
@@ -1404,6 +1406,39 @@ class TestPreview:
             format="json",
         )
         assert response.status_code == 503
+
+    def test_throttled_returns_code_and_retry_after(
+        self,
+        admin_client: APIClient,
+        account: SourceAccount,
+    ) -> None:
+        ApiDummyAdapter.fail = Throttled(41.2, "Graph says slow down")
+        response = admin_client.post(
+            f"{API}/drives/preview/",
+            {"account": account.pk, "external_id": "x", "rules": []},
+            format="json",
+        )
+        assert response.status_code == 503
+        body = response.json()
+        assert body["code"] == "throttled"
+        assert int(body["retry_after"]) == 42
+        assert "Graph" not in body["detail"]
+
+    def test_saved_drive_preview_reports_partial(
+        self,
+        admin_client: APIClient,
+        account: SourceAccount,
+    ) -> None:
+        drive = make_drive(account)
+        known = KnownPaths(paths=iter(["/Scans/a.pdf"]), complete=False)
+        with mock.patch.object(ApiDummyAdapter, "known_paths", return_value=known):
+            data = admin_client.post(
+                f"{API}/drives/{drive.pk}/rules/preview/",
+                {},
+                format="json",
+            ).json()
+        assert data["partial"] is True
+        assert data["total"] == 1
 
     def test_auth_expired_marks_account(
         self,

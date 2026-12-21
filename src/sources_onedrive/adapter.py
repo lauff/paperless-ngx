@@ -42,6 +42,7 @@ from sources.adapters import Capabilities
 from sources.adapters import ChangeBatch
 from sources.adapters import ChangeEvent
 from sources.adapters import ChangeType
+from sources.adapters import KnownPaths
 from sources.adapters import SourceAdapter
 from sources.adapters import SourceItem
 from sources.adapters import normalize_path
@@ -168,16 +169,23 @@ class OneDriveAdapter(SourceAdapter):
     @property
     def client(self) -> GraphClient:
         if self._client is None:
-            self._client = GraphClient(self.drive.account, sleep=self._sleep)
+            self._client = GraphClient(
+                self.drive.account,
+                sleep=self._sleep,
+                interactive=self.interactive,
+            )
         return self._client
+
+    def _store_file(self) -> Path:
+        key = "|".join(
+            (self.drive_id, self.root_path, str(getattr(self.drive, "pk", ""))),
+        )
+        return store_path(sources_conf.state_dir(), key)
 
     @property
     def store(self) -> TreeStore:
         if self._store is None:
-            key = "|".join(
-                (self.drive_id, self.root_path, str(getattr(self.drive, "pk", ""))),
-            )
-            self._store = TreeStore(store_path(sources_conf.state_dir(), key))
+            self._store = TreeStore(self._store_file())
         return self._store
 
     def close(self) -> None:
@@ -286,7 +294,7 @@ class OneDriveAdapter(SourceAdapter):
             if start_over:
                 store.clear(uuid.uuid4().hex)
             events = self._apply(body.get("value", []))
-            generation = store.commit()
+            generation = store.commit(complete=True if delta_link else None)
         except BaseException:
             store.rollback()
             raise
@@ -302,7 +310,14 @@ class OneDriveAdapter(SourceAdapter):
             },
             separators=(",", ":"),
         )
-        return ChangeBatch(events=events, cursor=cursor, reset=full, has_more=has_more)
+        return ChangeBatch(
+            events=events,
+            cursor=cursor,
+            reset=full,
+            has_more=has_more,
+            # a page of a full listing that an earlier run started
+            resumed=full and not start_over,
+        )
 
     def _apply(self, entries: list[dict[str, Any]]) -> list[ChangeEvent]:
         """Apply one delta page to the tree and derive file events."""
@@ -389,6 +404,35 @@ class OneDriveAdapter(SourceAdapter):
     # ------------------------------------------------------------------
     # preview
     # ------------------------------------------------------------------
+
+    def known_paths(self, limit: int | None = None) -> KnownPaths | None:
+        """File paths of the local tree mirror, without any Graph call.
+
+        ``None`` before the first sync of a saved drive stored anything.
+        """
+        if not getattr(self.drive, "pk", None):
+            return None
+        if not self._store_file().exists():
+            return None
+        store = self.store
+        if store.root() is None:
+            return None
+        return KnownPaths(
+            paths=self._store_paths(store, limit),
+            complete=store.complete,
+        )
+
+    def _store_paths(self, store: TreeStore, limit: int | None) -> Iterator[str]:
+        resolver = PathResolver(store)
+        count = 0
+        for node in store.files():
+            rel = self._relative(resolver.path(node.id))
+            if rel is None:
+                continue
+            yield rel
+            count += 1
+            if limit is not None and count >= limit:
+                return
 
     def list_paths(self, limit: int | None = None) -> Iterator[str]:
         """All file paths via a fresh delta listing; nothing is stored."""

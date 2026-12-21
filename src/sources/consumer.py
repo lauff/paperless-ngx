@@ -22,12 +22,16 @@ Upstream hooks (all marked ``FORK(sources)``):
 * ``ConsumerPlugin.run`` skips writing the original and calls
   :func:`attach_location`;
 * ``ConsumerPreflightPlugin.run`` calls ``sources.duplicates.stop_if_duplicate``
-  so identical content becomes another location of the existing document.
+  so identical content becomes another location of the existing document;
+* ``ConsumerPlugin.run`` calls :func:`refine_mime_type` after the content
+  based detection.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import logging
+import mimetypes
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
@@ -44,6 +48,20 @@ if TYPE_CHECKING:
     from documents.data_models import ConsumableDocument
     from documents.models import Document
     from sources.models import DocumentLocation
+
+
+logger = logging.getLogger("paperless.sources.consumer")
+
+#: Types libmagic reports when it cannot tell what a file is, e.g. Office
+#: files written by tools other than Office (their ZIP entries are in an
+#: order libmagic does not recognize).
+GENERIC_MIME_TYPES = frozenset(
+    {
+        "application/octet-stream",
+        "application/zip",
+        "application/x-zip-compressed",
+    },
+)
 
 
 class IndexOnlyError(SourceError):
@@ -98,6 +116,33 @@ class LocationSpec:
 
 def is_index_only(input_doc: ConsumableDocument) -> bool:
     return getattr(input_doc, "source_location", None) is not None
+
+
+def refine_mime_type(
+    input_doc: ConsumableDocument,
+    filename: str,
+    mime_type: str,
+) -> str:
+    """For indexed files with a generic detected type, trust the extension.
+
+    The sync only queues files with a supported extension, so a file named
+    ``*.xlsx`` that libmagic calls ``application/octet-stream`` is handed to
+    the parser for ``.xlsx`` (Tika) instead of failing as "unsupported".
+    A file that is not what its name says then fails in that parser.
+    Other consumption (consume folder, mail, API) is unchanged.
+    """
+    if mime_type not in GENERIC_MIME_TYPES or not is_index_only(input_doc):
+        return mime_type
+    guessed, encoding = mimetypes.guess_type(filename, strict=False)
+    if guessed is None or encoding is not None or guessed == mime_type:
+        return mime_type
+    logger.debug(
+        "Detected %s for %s, using %s from its extension",
+        mime_type,
+        filename,
+        guessed,
+    )
+    return guessed
 
 
 def borrow_roots() -> list[Path]:

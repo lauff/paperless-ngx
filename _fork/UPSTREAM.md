@@ -100,10 +100,10 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | File | Markers | Why |
 | --- | --- | --- |
 | `src/paperless/settings/__init__.py` | 8 | Import fork settings; `sources`, `sources_local`, `sources_onedrive` and `sources_windows_agent` in `INSTALLED_APPS`; sync entry in `CELERY_BEAT_SCHEDULE`; OpenAPI enum names in `SPECTACULAR_SETTINGS`; `SourceUnavailableMiddleware` (503 for share links) |
-| `src/paperless/urls.py` | 1 | Mount `/api/sources/` |
+| `src/paperless/urls.py` | 3 | Mount `/api/sources/`; Windows agent WebSocket route `/ws/sources/agent/` |
 | `pyproject.toml` | 4 | Fork test folders in `testpaths` |
 | `.github/workflows/ci-release.yml` | 1 | Skip releases in the fork |
-| `.github/workflows/ci-docs.yml` | 6 | Skip GitHub Pages setup (not configured in the fork); push runs only on `dev`/`main`; start only for documentation changes |
+| `.github/workflows/ci-docs.yml` | 7 | Skip GitHub Pages setup and deployment (not configured in the fork); push runs only on `dev`/`main`; start only for documentation changes |
 | `.github/workflows/ci-backend.yml` | 14 | Push runs only on `dev`/`main`; start only for backend changes; temporary uv cache on the self-hosted runner when its cache volume is not writable; test only the Docker image's Python version; tests on the self-hosted runner without containers and live tests (fallback `vars.CI_RUNNER`, worker cap `vars.CI_PYTEST_WORKERS`), with the system packages GitHub runners have preinstalled; job timeout of 45 minutes |
 | `.github/workflows/ci-docker.yml` | 5 | Skip upstream image builds (fork images: `fork-docker-image.yml`); start only when the workflow itself changes |
 | `.github/workflows/ci-frontend.yml` | 5 | Push runs only on `dev`/`main`; start only for frontend changes |
@@ -111,7 +111,7 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `.github/workflows/ci-static-analysis.yml` | 5 | Push runs only on `dev`/`main`; skip documentation-only changes |
 | `.github/workflows/codeql-analysis.yml` | 4 | Skip documentation-only changes |
 | `README.md` | 1 | Fork preface at the top |
-| `src/documents/consumer.py` | 10 | Index-only: do not store the original (begin/end block), create the `DocumentLocation`, duplicates become locations; safety net: never delete an input file inside a source folder |
+| `src/documents/consumer.py` | 13 | Index-only: do not store the original (begin/end block), create the `DocumentLocation`, duplicates become locations, a generic detected type of an indexed file falls back to its extension; safety net: never delete an input file inside a source folder |
 | `src/documents/data_models.py` | 2 | `ConsumableDocument.source_location` for index-only consumption |
 | `src/documents/tasks.py` | 10 | Validate index-only requests, skip barcode splitting and collation; reprocess reads the original via `local_original` |
 | `src/documents/views.py` | 13 | Metadata, email and download/preview read originals of indexed documents from their source (`local_original`, `open_original`, `original_size`, `Content-Length`); page/file operations on indexed documents are rejected (`reject_file_operations`) |

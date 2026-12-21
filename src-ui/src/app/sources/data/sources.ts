@@ -152,6 +152,8 @@ export interface RulePreview {
   included_samples: string[]
   excluded_samples: PreviewSample[]
   rule_counts: number[]
+  /** The first sync is still running; only the files found so far count. */
+  partial?: boolean
 }
 
 export interface RuleTestResult {

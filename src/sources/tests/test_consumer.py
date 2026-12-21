@@ -27,6 +27,7 @@ from sources.consumer import borrow_roots
 from sources.consumer import check_borrowed_copy
 from sources.consumer import index_only_plugins
 from sources.consumer import is_index_only
+from sources.consumer import refine_mime_type
 from sources.models import DocumentLocation
 from sources.testing.factories import SourceDriveFactory
 
@@ -506,6 +507,84 @@ class TestIndexOnlyConsumption:
         assert document.source_path.is_file()
         assert not DocumentLocation.objects.exists()
         assert not copy.exists()
+
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+class TestGenericMimeType:
+    """libmagic calls some Office files written by other tools
+    ``application/octet-stream``; for indexed files the extension decides."""
+
+    def doc(self, tmp_path: Path, drive, *, indexed: bool = True):
+        path = tmp_path / "f.bin"
+        path.write_bytes(b"\x00\x01binary")
+        return ConsumableDocument(
+            source=DocumentSource.ConsumeFolder,
+            original_file=path,
+            source_location=spec_for(drive, "/f.xlsx") if indexed else None,
+        )
+
+    @pytest.mark.parametrize(
+        "generic",
+        ["application/octet-stream", "application/zip", "application/x-zip-compressed"],
+    )
+    def test_generic_type_of_indexed_file_uses_extension(
+        self,
+        tmp_path: Path,
+        drive,
+        generic: str,
+    ) -> None:
+        doc = self.doc(tmp_path, drive)
+        assert refine_mime_type(doc, "Map 1.xlsx", generic) == XLSX
+        assert refine_mime_type(doc, "a.docx", generic).endswith(
+            "wordprocessingml.document",
+        )
+
+    def test_specific_type_is_kept(self, tmp_path: Path, drive) -> None:
+        doc = self.doc(tmp_path, drive)
+        assert refine_mime_type(doc, "fake.xlsx", "application/pdf") == (
+            "application/pdf"
+        )
+
+    def test_regular_consumption_is_unchanged(self, tmp_path: Path, drive) -> None:
+        doc = self.doc(tmp_path, drive, indexed=False)
+        assert refine_mime_type(doc, "a.xlsx", "application/octet-stream") == (
+            "application/octet-stream"
+        )
+
+    @pytest.mark.parametrize("name", ["noext", "a.unknownext", "a.tar.gz"])
+    def test_unknown_or_encoded_extension_is_kept(
+        self,
+        tmp_path: Path,
+        drive,
+        name: str,
+    ) -> None:
+        doc = self.doc(tmp_path, drive)
+        assert refine_mime_type(doc, name, "application/octet-stream") == (
+            "application/octet-stream"
+        )
+
+    def test_consumer_asks_parsers_for_the_extension_type(
+        self,
+        paperless_dirs: PaperlessDirs,
+        drive,
+        source_root: Path,
+        mocker,
+    ) -> None:
+        original = source_root / "mapping_file.xlsx"
+        original.write_bytes(b"\x00\x01\x02 not detectable")
+        lookup = mocker.patch(
+            "documents.consumer.get_parser_registry",
+        ).return_value.get_parser_for_file
+        lookup.return_value = None
+        with pytest.raises(ConsumerError, match="Unsupported mime type"):
+            consume(
+                borrow(original, paperless_dirs.scratch_dir),
+                spec_for(drive, "/mapping_file.xlsx"),
+            )
+        assert lookup.call_args.args[0] == XLSX
+        assert not DocumentLocation.global_objects.exists()
 
 
 def test_no_fork_code_writes_into_sources() -> None:

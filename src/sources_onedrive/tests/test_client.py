@@ -8,6 +8,7 @@ from datetime import datetime
 from datetime import timedelta
 from email.utils import format_datetime
 from typing import TYPE_CHECKING
+from unittest import mock
 
 import httpx
 import pytest
@@ -20,6 +21,8 @@ from sources_onedrive.client import GraphClient
 from sources_onedrive.client import GraphError
 from sources_onedrive.client import ResyncRequired
 from sources_onedrive.client import parse_retry_after
+from sources_onedrive.client import record_throttle
+from sources_onedrive.client import throttled_until
 
 if TYPE_CHECKING:
     from pytest_django.fixtures import Settings
@@ -92,6 +95,184 @@ class TestAuth:
             response.close()
         download = graph.requests[-1]
         assert "Authorization" not in download.headers
+
+
+def graph_calls(graph: GraphMock) -> list[httpx.Request]:
+    return [r for r in graph.requests if r.url.host == "graph.microsoft.com"]
+
+
+class FakeClock:
+    """Wall clock that only moves when a client sleeps."""
+
+    def __init__(self) -> None:
+        self.now = 1_000_000.0
+        self.sleeps: list[float] = []
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+class TestSharedThrottling:
+    """A 429 pauses every caller of the account, not only the one that got it
+    (several syncs and previews hit Graph in parallel before)."""
+
+    def make(
+        self,
+        graph: GraphMock,
+        account: MemoryAccount,
+        clock: FakeClock,
+        *,
+        interactive: bool = False,
+    ) -> GraphClient:
+        return GraphClient(
+            account,
+            transport=graph.transport(),
+            sleep=clock.sleep,
+            clock=clock,
+            interactive=interactive,
+        )
+
+    def test_other_callers_wait_for_the_pause(
+        self,
+        graph: GraphMock,
+        ms_account: MemoryAccount,
+        settings: Settings,
+    ) -> None:
+        settings.SOURCES_ONEDRIVE_MAX_RETRIES = 1
+        clock = FakeClock()
+        first = self.make(graph, ms_account, clock)
+        graph.inject(429, times=1, retry_after=30)
+        with pytest.raises(Throttled):
+            first.get_json("/me")
+        assert throttled_until(first._key) == pytest.approx(clock.now + 30)
+        sent = len(graph_calls(graph))
+        second = self.make(graph, ms_account, clock)
+        assert second.get_json("/me")["id"]
+        assert clock.sleeps == [pytest.approx(30)]
+        assert len(graph_calls(graph)) == sent + 1  # nothing sent during the pause
+
+    def test_own_retry_does_not_wait_twice(
+        self,
+        graph: GraphMock,
+        ms_account: MemoryAccount,
+    ) -> None:
+        clock = FakeClock()
+        client = self.make(graph, ms_account, clock)
+        graph.inject(429, times=1, retry_after=7)
+        client.get_json("/me")
+        assert clock.sleeps == [7.0]
+
+    def test_longer_pause_of_another_caller_is_honored(
+        self,
+        graph: GraphMock,
+        ms_account: MemoryAccount,
+    ) -> None:
+        clock = FakeClock()
+        client = self.make(graph, ms_account, clock)
+        graph.inject(429, times=1, retry_after=5)
+
+        def other_caller_throttled(request: httpx.Request, response: httpx.Response):
+            if response.status_code == 429:
+                record_throttle(client._key, 50, now=clock.now)
+            return response
+
+        graph.hooks.append(other_caller_throttled)
+        client.get_json("/me")
+        assert sum(clock.sleeps) == pytest.approx(50)
+
+    def test_interactive_caller_fails_fast_during_pause(
+        self,
+        graph: GraphMock,
+        ms_account: MemoryAccount,
+    ) -> None:
+        clock = FakeClock()
+        background = self.make(graph, ms_account, clock)
+        record_throttle(background._key, 40, now=clock.now)
+        preview = self.make(graph, ms_account, clock, interactive=True)
+        with pytest.raises(Throttled) as info:
+            preview.get_json("/me")
+        assert info.value.retry_after == pytest.approx(40)
+        assert clock.sleeps == []
+        assert graph_calls(graph) == []
+
+    def test_interactive_caller_does_not_retry_429(
+        self,
+        graph: GraphMock,
+        ms_account: MemoryAccount,
+    ) -> None:
+        clock = FakeClock()
+        preview = self.make(graph, ms_account, clock, interactive=True)
+        graph.inject(429, times=1, retry_after=10)
+        with pytest.raises(Throttled) as info:
+            preview.get_json("/me")
+        assert info.value.retry_after == 10
+        assert clock.sleeps == []
+        # and the pause applies to the background sync too
+        assert throttled_until(preview._key) == pytest.approx(clock.now + 10)
+
+    def test_pause_longer_than_max_wait_raises(
+        self,
+        graph: GraphMock,
+        ms_account: MemoryAccount,
+    ) -> None:
+        clock = FakeClock()
+        client = self.make(graph, ms_account, clock)
+        record_throttle(client._key, 600, now=clock.now)
+        with pytest.raises(Throttled) as info:
+            client.get_json("/me")
+        assert info.value.retry_after == pytest.approx(600)
+        assert graph_calls(graph) == []
+
+    def test_expired_pause_is_ignored(
+        self,
+        graph: GraphMock,
+        ms_account: MemoryAccount,
+    ) -> None:
+        clock = FakeClock()
+        client = self.make(graph, ms_account, clock)
+        record_throttle(client._key, 5, now=clock.now - 10)
+        client.get_json("/me")
+        assert clock.sleeps == []
+
+    def test_pause_is_per_account(
+        self,
+        graph: GraphMock,
+        ms_account: MemoryAccount,
+        ms_business_account: MemoryAccount,
+    ) -> None:
+        clock = FakeClock()
+        record_throttle(
+            self.make(graph, ms_account, clock)._key,
+            60,
+            now=clock.now,
+        )
+        other = self.make(graph, ms_business_account, clock, interactive=True)
+        assert other.get_json("/me")["id"]
+
+    def test_unreachable_cache_falls_back_to_own_retries(
+        self,
+        graph: GraphMock,
+        ms_account: MemoryAccount,
+    ) -> None:
+        clock = FakeClock()
+        client = self.make(graph, ms_account, clock)
+        graph.inject(429, times=1, retry_after=3)
+        with (
+            mock.patch(
+                "sources_onedrive.client.cache.get",
+                side_effect=ConnectionError("redis down"),
+            ),
+            mock.patch(
+                "sources_onedrive.client.cache.set",
+                side_effect=ConnectionError("redis down"),
+            ),
+        ):
+            assert client.get_json("/me")["id"]
+        assert clock.sleeps == [3.0]
 
 
 class TestRetries:

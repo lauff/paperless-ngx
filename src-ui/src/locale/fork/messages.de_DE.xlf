@@ -642,6 +642,10 @@
         <source>of <x id="INTERPOLATION" equiv-text="{{ p.total | number }}"/> files</source>
         <target state="translated">von <x id="INTERPOLATION" equiv-text="{{ p.total | number }}"/> Dateien</target>
       </trans-unit>
+      <trans-unit id="sources.preview.partial" datatype="html">
+        <source>The first sync is still running. The preview covers only the files found so far.</source>
+        <target state="translated">Die erste Synchronisation läuft noch. Die Vorschau umfasst nur die bisher gefundenen Dateien.</target>
+      </trans-unit>
       <trans-unit id="sources.preview.reauth" datatype="html">
         <source>The account must be signed in again.</source>
         <target state="translated">Das Konto muss neu angemeldet werden.</target>
@@ -649,6 +653,10 @@
       <trans-unit id="sources.preview.showExcluded" datatype="html">
         <source>Show skipped files</source>
         <target state="translated">Übersprungene Dateien anzeigen</target>
+      </trans-unit>
+      <trans-unit id="sources.preview.throttled" datatype="html">
+        <source>The source is throttling requests right now. The preview is retried automatically in <x id="seconds" equiv-text="seconds"/> seconds.</source>
+        <target state="translated">Die Quelle drosselt gerade die Anfragen. Die Vorschau wird in <x id="seconds" equiv-text="seconds"/> Sekunden automatisch erneut geladen.</target>
       </trans-unit>
       <trans-unit id="sources.preview.title" datatype="html">
         <source>Preview</source>

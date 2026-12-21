@@ -16,7 +16,9 @@ A file is only downloaded if
 2. the drive's include/exclude rules include it (see [PATH_RULES.md](PATH_RULES.md)), and
 3. an installed parser supports its file extension.
 
-Skipped files are counted per run (`ignored`, `filtered`, `unsupported` in the sync status), not stored. An indexed file that becomes excluded or ignored is removed from the index (`excluded`), never from the source. After a rule change the next run must be a full listing: `sources.sync.request_full_resync(drive)`.
+Skipped files are counted per run (`ignored`, `filtered`, `unsupported` in the sync status), not stored. An indexed file that becomes excluded or ignored is removed from the index (`excluded`), never from the source. After a rule change the next run must be a full listing: `sources.sync.request_full_resync(drive)`. A run in progress notices that at its next page, stops (status `restart`) and the task queues a new run.
+
+The runner stores the cursor after every page, also inside a full listing. When a full listing is interrupted (throttling, crash), the next run continues at the last stored page; the external IDs seen so far are kept in `<DATA_DIR>/sources/resets/drive-<id>.seen`, so the final "remove what was not listed" step stays correct. If that file is lost, the resumed listing removes nothing and the next full listing catches up.
 
 ## Events
 
@@ -50,7 +52,7 @@ Photos are meant to be kept out with path rules (e.g. exclude `Camera Roll/`). F
 
 A sync run never downloads files. Files that have to be consumed (new files, new versions, split-off copies) are stored as `PendingItem` rows, and the feeder (`src/sources/backlog.py`) downloads and dispatches them a few at a time. This keeps the initial indexing of a large collection (#35) robust:
 
-- **Limited concurrency.** At most `PAPERLESS_SOURCES_CONSUME_CONCURRENCY` (default 2) backlog files are consumed at once. The backlog never floods the Celery queue, the temporary directory or the source's rate limits, and documents from the consume folder, mail or the API are not stuck behind it. Each finished consumption feeds the next file; the sync schedule also feeds (e.g. after a restart).
+- **Limited concurrency.** At most `PAPERLESS_SOURCES_CONSUME_CONCURRENCY` backlog files are consumed at once. Unset, it follows `PAPERLESS_TASK_WORKERS`: one less than the number of Celery workers, at least 2 (so with upstream's default of 1 worker nothing changes; raise `PAPERLESS_TASK_WORKERS` to process more files in parallel). The backlog never floods the Celery queue, the temporary directory or the source's rate limits, and documents from the consume folder, mail or the API are not stuck behind it. Each finished consumption feeds the next file; the sync schedule also feeds (e.g. after a restart).
 - **Resumable.** Rows live in the database, so a restart continues where it stopped. Every page of a listing is committed, so an interrupted initial listing keeps what it queued. A file reported again with the same content keeps its row (no second consumption); a claimed file whose consumption never reports back is fed again after 2 hours.
 - **Changes first.** Files from incremental syncs (just saved by a user) are fed before the backlog of a full listing.
 - **Bounded retries.** A failed download or consumption is retried up to `PAPERLESS_SOURCES_MAX_ATTEMPTS` (default 3) times, then the file is marked failed with its last error. A new version of the file queues it again; `POST /api/sources/drives/{id}/retry-failed/` (or the admin action) queues all failed files of a drive again. A source that is offline, throttled or needs a new sign-in pauses its backlog without using up attempts.

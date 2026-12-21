@@ -80,8 +80,18 @@ def upload_default_path() -> str:
 
 
 def consume_concurrency() -> int:
-    """Backlog files consumed at the same time (at least 1)."""
-    return max(1, int(getattr(settings, "SOURCES_CONSUME_CONCURRENCY", 2) or 1))
+    """Backlog files consumed at the same time (at least 1).
+
+    Without ``PAPERLESS_SOURCES_CONSUME_CONCURRENCY`` it follows the Celery
+    worker count (``PAPERLESS_TASK_WORKERS``): one worker less, so syncs,
+    uploads and documents from other inputs are not stuck behind the
+    backlog, but at least 2, so the next file is already queued.
+    """
+    value = getattr(settings, "SOURCES_CONSUME_CONCURRENCY", None)
+    if value is None:
+        workers = int(getattr(settings, "CELERY_WORKER_CONCURRENCY", 1) or 1)
+        return max(2, workers - 1)
+    return max(1, int(value or 1))
 
 
 def max_attempts() -> int:
