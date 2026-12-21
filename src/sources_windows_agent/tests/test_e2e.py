@@ -219,6 +219,12 @@ def test_windows_pc_end_to_end(
     response = client.post(f"{API}shares/{reported['id']}/enable/", {}, format="json")
     assert response.status_code == 200, response.data
     drive = SourceDrive.objects.get(pk=response.data["id"])
+    # The connection reads the new share states from the database when it
+    # pushes them to the agent. Wait for that before writing again: the
+    # in-memory SQLite test database answers concurrent access to a table
+    # that another connection is writing with "table is locked" instead of
+    # waiting, which ends the agent's connection.
+    wait_for(lambda: agents[0].share_states.get("s-docs") == "enabled")
     # Windows-native rule: photos are not documents
     rules = client.get(f"/api/sources/drives/{drive.pk}/rules/").data
     rules = [{"kind": r["kind"], "expression": r["expression"]} for r in rules]
