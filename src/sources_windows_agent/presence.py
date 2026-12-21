@@ -12,26 +12,23 @@ UI.
 from __future__ import annotations
 
 import logging
+import math
 import time
 from typing import Any
 
-from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.core.cache import cache
 
 from sources_windows_agent import conf
+from sources_windows_agent.protocol import CLOSE_UNAUTHORIZED
 
 logger = logging.getLogger("paperless.sources.windows_agent")
 
-#: Close codes of the protocol.
-CLOSE_PROTOCOL_ERROR = 4400
-CLOSE_UNAUTHORIZED = 4401
-CLOSE_REPLACED = 4409
-CLOSE_UNSUPPORTED_VERSION = 4426
-CLOSE_TOO_MANY_CONNECTS = 4429
 
 #: Channel layer message type a consumer handles to close its connection.
 CLOSE_MESSAGE = "agent.close"
+#: Ask the consumer to send the current share states (``shares_state``).
+STATES_MESSAGE = "agent.states"
 
 
 def _key(device_pk: int) -> str:
@@ -39,7 +36,7 @@ def _key(device_pk: int) -> str:
 
 
 def _ttl() -> int:
-    return int(conf.offline_after().total_seconds())
+    return max(1, math.ceil(conf.offline_after().total_seconds()))
 
 
 def register(device_pk: int, channel_name: str, *, paused: bool = False) -> str | None:
@@ -104,12 +101,26 @@ def is_paused(device_pk: int) -> bool:
     return bool(entry and entry.get("paused"))
 
 
+def _send(layer: Any, channel_name: str, event: dict[str, Any]) -> None:
+    """Send ``event`` on the bridge's event loop.
+
+    Called from synchronous code (views, services). Sending on the bridge
+    loop, like every other request to an agent, keeps the channel layer on
+    one loop per process; the in-memory layer of the tests is not thread
+    safe across loops.
+    """
+    from sources_windows_agent import bridge
+
+    bridge.LOOP.run(layer.send(channel_name, event), timeout=10)
+
+
 def send_close(channel_name: str, code: int, *, revoked: bool = False) -> None:
     """Ask the consumer behind ``channel_name`` to close its WebSocket."""
     layer = get_channel_layer()
     if layer is None:  # pragma: no cover - channels always configured
         return
-    async_to_sync(layer.send)(
+    _send(
+        layer,
         channel_name,
         {"type": CLOSE_MESSAGE, "code": code, "revoked": revoked},
     )
@@ -125,3 +136,21 @@ def disconnect(device_pk: int, *, revoked: bool = False) -> None:
         send_close(channel, CLOSE_UNAUTHORIZED if revoked else 1000, revoked=revoked)
     except Exception:  # pragma: no cover - best effort, the token is gone anyway
         logger.exception("Could not close the connection of agent %s", device_pk)
+
+
+def push_states(device_pk: int) -> None:
+    """Send the device the current share states and hints, if it is online.
+
+    Called after an admin enabled or disabled a share, so the agent serves
+    (or stops serving) it without reconnecting.
+    """
+    channel = channel_for(device_pk)
+    if channel is None:
+        return
+    layer = get_channel_layer()
+    if layer is None:  # pragma: no cover - channels always configured
+        return
+    try:
+        _send(layer, channel, {"type": STATES_MESSAGE})
+    except Exception:  # pragma: no cover - best effort, sent again on reconnect
+        logger.exception("Could not send share states to agent %s", device_pk)

@@ -202,13 +202,11 @@ def pair(
 # --------------------------------------------------------------------------
 
 
-def authenticate_token(token: str) -> AgentDevice | None:
-    """The device a bearer token belongs to, or ``None``.
-
-    Accepts the previous token during a rotation until it expires.
-    """
+def authenticate(token: str) -> tuple[AgentDevice | None, bool]:
+    """The device a bearer token belongs to, and whether it was the
+    previous token of a rotation that is still in its grace period."""
     if not token or len(token) > 512:
-        return None
+        return None, False
     token_hash = tokens.hash_secret(token)
     device = (
         AgentDevice.objects.select_related("account")
@@ -216,7 +214,7 @@ def authenticate_token(token: str) -> AgentDevice | None:
         .first()
     )
     if device is not None and tokens.secrets_match(token, device.token_hash):
-        return device
+        return device, False
     device = (
         AgentDevice.objects.select_related("account")
         .filter(previous_token_hash=token_hash)
@@ -227,8 +225,16 @@ def authenticate_token(token: str) -> AgentDevice | None:
         and device.accepts_previous_token()
         and tokens.secrets_match(token, device.previous_token_hash)
     ):
-        return device
-    return None
+        return device, True
+    return None, False
+
+
+def authenticate_token(token: str) -> AgentDevice | None:
+    """The device a bearer token belongs to, or ``None``.
+
+    Accepts the previous token during a rotation until it expires.
+    """
+    return authenticate(token)[0]
 
 
 def rotation_due(device: AgentDevice) -> bool:
@@ -243,18 +249,22 @@ def begin_rotation(
     device: AgentDevice,
     *,
     grace: datetime.timedelta,
+    agent_has_previous: bool = False,
 ) -> tuple[str, datetime.datetime]:
-    """Store a new token hash; the current token stays valid for ``grace``.
+    """Store a new token hash; the agent's current token stays valid for ``grace``.
 
     The new hash is stored *before* the agent learns the token, so a
     disconnect between ``rotate_token`` and ``rotate_ack`` never locks the
-    agent out: it still has the old token until ``valid_until``.
+    agent out: it still has its old token until ``valid_until``. If the agent
+    connected with the previous token (it never received the last new one),
+    ``agent_has_previous`` keeps that token as the one still accepted.
     """
     token = tokens.new_device_token()
     valid_until = timezone.now() + grace
     with transaction.atomic():
         locked = AgentDevice.objects.select_for_update().get(pk=device.pk)
-        locked.previous_token_hash = locked.token_hash
+        if not agent_has_previous:
+            locked.previous_token_hash = locked.token_hash
         locked.previous_token_valid_until = valid_until
         locked.token_hash = tokens.hash_secret(token)
         locked.token_created = timezone.now()
@@ -394,6 +404,8 @@ def enable_share(
         share.state = AgentShare.State.ENABLED
         share.save(update_fields=["state", "drive"])
         source_services.queue_sync(drive)
+        device_pk = share.device_id
+        transaction.on_commit(lambda: _push_states(device_pk))
     return drive
 
 
@@ -405,6 +417,14 @@ def disable_share(share: AgentShare) -> None:
         share.save(update_fields=["state"])
         if share.drive_id:
             SourceDrive.objects.filter(pk=share.drive_id).update(active=False)
+        device_pk = share.device_id
+        transaction.on_commit(lambda: _push_states(device_pk))
+
+
+def _push_states(device_pk: int) -> None:
+    from sources_windows_agent import presence
+
+    presence.push_states(device_pk)
 
 
 def share_for_drive(drive: Any) -> AgentShare | None:
@@ -415,4 +435,126 @@ def share_for_drive(drive: Any) -> AgentShare | None:
         AgentShare.objects.select_related("device", "device__account")
         .filter(drive_id=drive.pk)
         .first()
+    )
+
+
+# --------------------------------------------------------------------------
+# Connection state (called by the consumer)
+# --------------------------------------------------------------------------
+
+
+def mark_connected(device: AgentDevice, hello: dict[str, Any]) -> list[AgentShare]:
+    """Store what ``hello`` reports and mark the device online."""
+    now = timezone.now()
+    shares = hello.get("shares")
+    reported = update_shares(device, shares if isinstance(shares, list) else [])
+    AgentDevice.objects.filter(pk=device.pk).update(
+        hostname=str(hello.get("hostname") or device.hostname)[:256],
+        os=str(hello.get("os") or "")[:256],
+        agent_version=str(hello.get("agent_version") or "")[:64],
+        protocol_version=1,
+        update_required=False,
+        online=True,
+        paused=False,
+        last_seen=now,
+        connected_since=now,
+    )
+    return reported
+
+
+def mark_update_required(device: AgentDevice, hello: dict[str, Any]) -> None:
+    AgentDevice.objects.filter(pk=device.pk).update(
+        agent_version=str(hello.get("agent_version") or "")[:64],
+        update_required=True,
+        online=False,
+        last_seen=timezone.now(),
+    )
+
+
+def mark_heartbeat(device_pk: int, body: dict[str, Any]) -> None:
+    stats = {
+        key: body[key]
+        for key in ("queued_changes", "hashing_pending")
+        if isinstance(body.get(key), int)
+    }
+    AgentDevice.objects.filter(pk=device_pk).update(
+        online=True,
+        paused=body.get("paused") is True,
+        last_seen=timezone.now(),
+        stats=stats,
+    )
+
+
+def mark_disconnected(device_pk: int) -> None:
+    AgentDevice.objects.filter(pk=device_pk).update(
+        online=False,
+        paused=False,
+        last_seen=timezone.now(),
+    )
+
+
+def share_states(device: AgentDevice) -> list[dict[str, Any]]:
+    """``welcome``/``shares_state`` entries: state and drive per share."""
+    result = []
+    for share in device.shares.filter(present=True).select_related("drive"):
+        entry: dict[str, Any] = {"share_id": share.share_id, "state": share.state}
+        if share.state == AgentShare.State.ENABLED and share.drive_id:
+            entry["drive_id"] = share.drive_id
+        result.append(entry)
+    return result
+
+
+def share_hints(device: AgentDevice) -> dict[str, dict[str, list[str]]]:
+    """Exclude rules per enabled share, so the agent can skip hashing."""
+    from sources.models import PathRule
+
+    hints: dict[str, dict[str, list[str]]] = {}
+    for share in device.shares.filter(
+        state=AgentShare.State.ENABLED,
+        drive__isnull=False,
+    ).select_related("drive"):
+        excludes = list(
+            share.drive.path_rules.filter(kind=PathRule.Kind.EXCLUDE).values_list(
+                "expression",
+                flat=True,
+            ),
+        )
+        if excludes:
+            hints[share.share_id] = {"exclude": excludes}
+    return hints
+
+
+@dataclass(frozen=True)
+class ShareAccess:
+    enabled: bool
+    uploads_allowed: bool
+
+
+def share_access(device_pk: int, share_id: str) -> ShareAccess:
+    """Whether the server may send requests for ``share_id`` of a device."""
+    share = (
+        AgentShare.objects.filter(device_id=device_pk, share_id=share_id)
+        .select_related("drive")
+        .first()
+    )
+    enabled = bool(
+        share
+        and share.present
+        and share.state == AgentShare.State.ENABLED
+        and share.drive is not None
+        and share.drive.active,
+    )
+    return ShareAccess(
+        enabled=enabled,
+        uploads_allowed=enabled and share.uploads_allowed,
+    )
+
+
+def enabled_drives(device: AgentDevice) -> list[SourceDrive]:
+    return list(
+        SourceDrive.objects.filter(
+            agent_share__device=device,
+            agent_share__state=AgentShare.State.ENABLED,
+            active=True,
+        ),
     )

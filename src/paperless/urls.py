@@ -72,6 +72,9 @@ from paperless_mail.views import MailAccountViewSet
 from paperless_mail.views import MailRuleViewSet
 from paperless_mail.views import OauthCallbackView
 from paperless_mail.views import ProcessedMailViewSet
+from sources_windows_agent.routing import (
+    websocket_urlpatterns as agent_websocket_urlpatterns,  # FORK(sources)
+)
 
 admin.site.login = secure_admin_login(admin.site.login)
 
@@ -446,6 +449,7 @@ urlpatterns = [
 
 websocket_urlpatterns = [
     path("ws/status/", StatusConsumer.as_asgi()),
+    *agent_websocket_urlpatterns,  # FORK(sources): Windows agent endpoint
 ]
 
 # Text in each page's <h1> (and above login form).

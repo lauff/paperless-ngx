@@ -6,8 +6,17 @@ import pytest
 from django.core.cache import cache
 
 from sources_windows_agent import services
+from sources_windows_agent.testing import harness
+from sources_windows_agent.tests.agent_fixtures import agent_settings  # noqa: F401
+from sources_windows_agent.tests.agent_fixtures import connect  # noqa: F401
+from sources_windows_agent.tests.agent_fixtures import enabled  # noqa: F401
+from sources_windows_agent.tests.agent_fixtures import pairing  # noqa: F401
+from sources_windows_agent.tests.agent_fixtures import share_root  # noqa: F401
+from sources_windows_agent.tests.agent_fixtures import sim_share  # noqa: F401
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from django.contrib.auth.models import User
 
     from sources_windows_agent.models import AgentDevice
@@ -16,6 +25,14 @@ if TYPE_CHECKING:
 @pytest.fixture(autouse=True)
 def _clear_cache() -> None:
     cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def _close_consumer_connections() -> Iterator[None]:
+    """Tests that open the endpoint without the ``connect`` fixture (failed
+    logins …) also leave a connection in asgiref's shared thread."""
+    yield
+    harness.close_db_connections()
 
 
 @pytest.fixture

@@ -100,7 +100,7 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | File | Markers | Why |
 | --- | --- | --- |
 | `src/paperless/settings/__init__.py` | 8 | Import fork settings; `sources`, `sources_local`, `sources_onedrive` and `sources_windows_agent` in `INSTALLED_APPS`; sync entry in `CELERY_BEAT_SCHEDULE`; OpenAPI enum names in `SPECTACULAR_SETTINGS`; `SourceUnavailableMiddleware` (503 for share links) |
-| `src/paperless/urls.py` | 1 | Mount `/api/sources/` |
+| `src/paperless/urls.py` | 3 | Mount `/api/sources/`; Windows agent WebSocket route `/ws/sources/agent/` |
 | `pyproject.toml` | 4 | Fork test folders in `testpaths` |
 | `.github/workflows/ci-release.yml` | 1 | Skip releases in the fork |
 | `.github/workflows/ci-docs.yml` | 7 | Skip GitHub Pages setup and deployment (not configured in the fork); push runs only on `dev`/`main`; start only for documentation changes |

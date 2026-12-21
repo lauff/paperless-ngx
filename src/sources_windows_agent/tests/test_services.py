@@ -15,6 +15,7 @@ from sources.models import SourceAccount
 from sources.models import SourceDrive
 from sources.registry import registry
 from sources_windows_agent import presence
+from sources_windows_agent import protocol
 from sources_windows_agent import services
 from sources_windows_agent import tokens
 from sources_windows_agent.adapter import WindowsAgentAdapter
@@ -254,7 +255,7 @@ class TestAuthentication:
             services.revoke(device)
         send_close.assert_called_once_with(
             "chan-1",
-            presence.CLOSE_UNAUTHORIZED,
+            protocol.CLOSE_UNAUTHORIZED,
             revoked=True,
         )
         assert not presence.is_online(device.pk)
