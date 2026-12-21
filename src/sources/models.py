@@ -10,6 +10,7 @@
 * :class:`PathRule` / :class:`IgnoredItem` - which files of a drive are
   indexed.
 * :class:`OutboxItem` - an upload waiting to be written once into a source.
+* :class:`PendingItem` - files waiting to be downloaded and consumed.
 
 All tables live in this app, so upstream migrations stay conflict-free. No
 model here ever touches the files it describes.
@@ -443,3 +444,79 @@ class OutboxItem(SoftDeleteModel):
 
     def __str__(self) -> str:
         return f"Outbox item of document {self.document_id} ({self.status})"
+
+
+class PendingItem(models.Model):
+    """A file waiting to be indexed (#35): the persisted backlog.
+
+    The sync run only records what has to be consumed; downloading and
+    consuming happen later, a few files at a time (:mod:`sources.backlog`).
+    Rows survive restarts, so an interrupted initial indexing resumes
+    without repeating finished work. Keyed by drive + external ID, so a file
+    reported twice is queued once.
+    """
+
+    class Kind(models.TextChoices):
+        NEW = "new", _("New file")
+        MODIFIED = "modified", _("New version")
+        SPLIT = "split", _("Split off a copy")
+
+    class Status(models.TextChoices):
+        PENDING = "pending", _("Pending")
+        PROCESSING = "processing", _("Processing")
+        FAILED = "failed", _("Failed")
+        DONE = "done", _("Done")
+
+    drive = models.ForeignKey(
+        SourceDrive,
+        on_delete=models.CASCADE,
+        related_name="pending_items",
+        verbose_name=_("drive"),
+    )
+    key = models.CharField(_("key"), max_length=1100)
+    path = models.TextField(_("path"))
+    # LocationSpec.as_dict() of the file as last reported by the sync.
+    spec = models.JSONField(_("file"), default=dict)
+    kind = models.CharField(
+        _("kind"),
+        max_length=16,
+        choices=Kind.choices,
+        default=Kind.NEW,
+    )
+    # The existing document for MODIFIED (new version) and SPLIT (metadata).
+    document_id = models.PositiveIntegerField(_("document"), null=True, blank=True)
+    priority = models.SmallIntegerField(_("priority"), default=0)
+    status = models.CharField(
+        _("status"),
+        max_length=16,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    attempts = models.PositiveSmallIntegerField(_("attempts"), default=0)
+    last_error = models.TextField(_("last error"), blank=True)
+    # Changes on every (re)queue and claim; a consumption only completes
+    # the row it was dispatched for.
+    token = models.CharField(_("token"), max_length=32, blank=True)
+    created = models.DateTimeField(_("created"), auto_now_add=True)
+    claimed_at = models.DateTimeField(_("claimed"), null=True, blank=True)
+    finished_at = models.DateTimeField(_("finished"), null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("pending file")
+        verbose_name_plural = _("pending files")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["drive", "key"],
+                name="sources_pending_unique_key",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["status", "-priority", "id"],
+                name="sources_pending_next",
+            ),
+            models.Index(fields=["token"], name="sources_pending_token"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.drive.short_name}:{self.path} ({self.status})"

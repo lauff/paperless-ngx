@@ -111,8 +111,9 @@ class TestPhotoHeuristicSync:
 
         counts = sync(drive)
 
-        assert counts["queued"] == 2
-        assert counts["heuristic"] == 1
+        # The photo is queued like any new file; the backlog feeder checks
+        # the downloaded copy and puts it on the ignore list (#35).
+        assert counts["queued"] == 3
         # Only images are checked, the PDF never.
         assert photo_verdict.call_count == 2
         item = IgnoredItem.objects.get()
@@ -241,6 +242,15 @@ class TestHandlerUnits:
             dispatch=lambda doc, overrides: dispatched.append(doc),
         )
 
+    @staticmethod
+    def feed(handler: IndexingHandler, external_id: str = "id-1") -> None:
+        """What the backlog feeder does with the queued file (#35)."""
+        from sources.models import PendingItem
+
+        handler.consume_pending(
+            PendingItem.objects.get(drive=handler.drive, key=external_id),
+        )
+
     def event(self, path: str, external_id: str = "id-1") -> ChangeEvent:
         return ChangeEvent(
             ChangeType.CREATED,
@@ -257,8 +267,9 @@ class TestHandlerUnits:
             "sources.indexer.check_image",
             side_effect=RuntimeError("boom"),
         )
+        assert handler.handle(self.event("/Docs/IMG_0001.jpg")) == "queued"
         with pytest.raises(RuntimeError):
-            handler.handle(self.event("/Docs/IMG_0001.jpg"))
+            self.feed(handler)
         assert borrowed_files(paperless_dirs) == []
         assert not IgnoredItem.objects.exists()
 
@@ -278,8 +289,12 @@ class TestHandlerUnits:
                 words=0,
             ),
         )
-        assert handler.handle(self.event("/Docs/IMG_0001.jpg")) == "heuristic"
+        assert handler.handle(self.event("/Docs/IMG_0001.jpg")) == "queued"
+        self.feed(handler)
         assert dispatched == []
+        from sources.models import PendingItem
+
+        assert not PendingItem.objects.exists()
         assert borrowed_files(paperless_dirs) == []
         assert "id-1" in handler.ignored
         # Same file again in this run: filtered before download.
@@ -297,6 +312,8 @@ class TestHandlerUnits:
         )
         borrow = mocker.spy(handler, "borrow")
         assert handler.handle(self.event("/Docs/scan.png")) == "queued"
+        assert borrow.call_count == 0  # the sync run downloads nothing
+        self.feed(handler)
         assert borrow.call_count == 1  # downloaded once, not twice
         assert len(dispatched) == 1
         assert dispatched[0].original_file.exists()

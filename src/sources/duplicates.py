@@ -143,6 +143,10 @@ def store_location(
         location.last_seen = datetime.datetime.now(tz=datetime.UTC)
         location.deleted_at = None
         location.save()
+    if spec.pending:
+        from sources import backlog
+
+        backlog.complete(spec.pending)
     return location
 
 

@@ -525,6 +525,18 @@ class SourceDriveViewSet(viewsets.ModelViewSet):
         task_id = services.queue_sync(drive)
         return Response({"task_id": task_id}, status=status.HTTP_202_ACCEPTED)
 
+    @extend_schema(request=None, responses={200: OpenApiTypes.OBJECT})
+    @action(detail=True, methods=["post"], url_path="retry-failed")
+    def retry_failed(self, request: Request, pk: str | None = None) -> Response:
+        """Queue the drive's failed files again (#35)."""
+        from sources import backlog
+
+        drive = self.get_object()
+        count = backlog.retry_failed(drive)
+        if count:
+            services.queue_feed()
+        return Response({"queued": count})
+
     @extend_schema(
         methods=["get"],
         responses=PathRuleSerializer(many=True),

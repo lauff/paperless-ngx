@@ -12,6 +12,7 @@ from typing import Any
 from django.db import transaction
 from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from sources import services
@@ -46,6 +47,22 @@ class SyncStateSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class BacklogSerializer(serializers.Serializer):
+    """Files of a drive waiting to be indexed (#35)."""
+
+    pending = serializers.IntegerField()
+    processing = serializers.IntegerField()
+    failed = serializers.IntegerField()
+    done_last_hour = serializers.IntegerField()
+    eta_seconds = serializers.IntegerField(allow_null=True)
+
+
+def drive_backlog(drive: SourceDrive) -> dict[str, Any]:
+    from sources import backlog
+
+    return backlog.progress(drive).as_dict()
+
+
 def drive_health(drive: SourceDrive) -> str:
     """One word for the UI: inactive, reauth_required, error, never, ok."""
     if not drive.active:
@@ -73,9 +90,14 @@ class DriveStatusSerializer(serializers.Serializer):
     adapter_type = serializers.CharField(source="account.adapter_type")
     health = serializers.SerializerMethodField()
     sync_state = SyncStateSerializer(read_only=True, allow_null=True, default=None)
+    backlog = serializers.SerializerMethodField()
 
     def get_health(self, drive: SourceDrive) -> str:
         return drive_health(drive)
+
+    @extend_schema_field(BacklogSerializer)
+    def get_backlog(self, drive: SourceDrive) -> dict[str, Any]:
+        return drive_backlog(drive)
 
 
 class SourcesStatusSerializer(serializers.Serializer):
@@ -486,6 +508,7 @@ class SourceDriveSerializer(serializers.ModelSerializer):
         allow_null=True,
     )
     sync_task_id = serializers.SerializerMethodField()
+    backlog = serializers.SerializerMethodField()
 
     #: Fields that identify the source; changing them would orphan locations.
     IDENTITY_FIELDS = ("account", "external_id", "root_path")
@@ -515,11 +538,16 @@ class SourceDriveSerializer(serializers.ModelSerializer):
             "document_count",
             "rules",
             "sync_task_id",
+            "backlog",
         )
         read_only_fields = ("created",)
 
     def get_health(self, drive: SourceDrive) -> str:
         return drive_health(drive)
+
+    @extend_schema_field(BacklogSerializer)
+    def get_backlog(self, drive: SourceDrive) -> dict[str, Any]:
+        return drive_backlog(drive)
 
     def get_rule_count(self, drive: SourceDrive) -> int:
         return drive.path_rules.count()

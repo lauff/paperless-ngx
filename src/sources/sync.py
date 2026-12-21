@@ -148,7 +148,17 @@ class SyncRunner:
             account.save(update_fields=["status", "status_message"])
         result.duration = time.monotonic() - started
         logger.info("Sync finished: %s", result.summary())
+        self._feed()
         return result
+
+    def _feed(self) -> None:
+        """Start consuming what this run queued (as many as slots are free)."""
+        from sources import backlog
+
+        try:
+            backlog.feed()
+        except Exception:
+            logger.exception("Feeding the backlog after syncing %s failed", self.drive)
 
     def _process(
         self,
@@ -165,6 +175,7 @@ class SyncRunner:
             if batch.reset and not reset_run:
                 reset_run = True
                 result.reset = True
+                handler.full_listing = True
                 seen = set()
             with transaction.atomic():
                 for event in batch.events:
