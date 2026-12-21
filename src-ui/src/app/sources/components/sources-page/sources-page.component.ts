@@ -23,6 +23,9 @@ import {
   SourceAccount,
   SourceAdapterType,
   SourceDrive,
+  duplicateNameMessage,
+  nameErrorMessage,
+  nameKey,
 } from '../../data/sources'
 import { WINDOWS_AGENT_ADAPTER } from '../../data/windows-agent'
 import { SourcesService } from '../../services/sources.service'
@@ -71,6 +74,11 @@ export class SourcesPageComponent implements OnInit {
   readonly adapters = signal<SourceAdapterType[]>([])
   readonly syncing = signal<Set<number>>(new Set())
   readonly retrying = signal<Set<number>>(new Set())
+  /** Drive whose name is being edited, its draft and error. */
+  readonly renaming = signal<number | null>(null)
+  readonly renameValue = signal('')
+  readonly renameError = signal<string | null>(null)
+  readonly renameSaving = signal(false)
 
   /** Some drive still has files waiting or being consumed. */
   readonly backlogRunning = computed(() =>
@@ -286,6 +294,67 @@ export class SourcesPageComponent implements OnInit {
         this.retrying.set(toggled(this.retrying(), drive.id, false))
         this.toastService.showError(
           $localize`:@@sources.page.retryFailedError:The failed files could not be queued again.`,
+          e
+        )
+      },
+    })
+  }
+
+  startRename(drive: SourceDrive) {
+    this.renameValue.set(drive.name)
+    this.renameError.set(null)
+    this.renaming.set(drive.id)
+  }
+
+  cancelRename() {
+    this.renaming.set(null)
+    this.renameError.set(null)
+  }
+
+  /** Another source already uses this name (case and outer spaces ignored). */
+  nameTaken(name: string, exceptId: number): boolean {
+    const key = nameKey(name)
+    return this.drives().some(
+      (d) => d.id !== exceptId && nameKey(d.name) === key
+    )
+  }
+
+  saveRename(drive: SourceDrive) {
+    if (this.renameSaving()) return
+    const name = this.renameValue().trim()
+    if (!name) {
+      this.renameError.set(
+        $localize`:@@sources.page.nameRequired:Please enter a name.`
+      )
+      return
+    }
+    if (name === drive.name) {
+      this.cancelRename()
+      return
+    }
+    if (this.nameTaken(name, drive.id)) {
+      this.renameError.set(duplicateNameMessage())
+      return
+    }
+    this.renameSaving.set(true)
+    this.sourcesService.updateDrive(drive.id, { name }).subscribe({
+      next: (saved) => {
+        this.renameSaving.set(false)
+        this.renaming.set(null)
+        this.drives.set(
+          this.drives().map((d) =>
+            d.id === drive.id ? { ...d, name: saved?.name ?? name } : d
+          )
+        )
+      },
+      error: (e) => {
+        this.renameSaving.set(false)
+        if (e?.status === 400 && e?.error?.name) {
+          this.renameError.set(nameErrorMessage(e.error.name))
+          return
+        }
+        this.toastService.showError(
+          $localize`:@@sources.page.updateFailed:Saving failed.`,
           e
         )
       },

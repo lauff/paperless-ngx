@@ -152,6 +152,21 @@ class EnableShareSerializer(serializers.Serializer):
     #: Initial path rules of a new drive; omit to copy the defaults.
     rules = RuleSpecSerializer(many=True, required=False, allow_null=True)
 
+    def validate_name(self, value: str) -> str:
+        from sources import naming
+
+        name = naming.clean_name(value)
+        if not name:
+            raise serializers.ValidationError(_("This field may not be blank."))
+        share = self.context.get("share")
+        drive_id = getattr(share, "drive_id", None)
+        if naming.name_taken(name, exclude_pk=drive_id):
+            raise serializers.ValidationError(
+                _("A source with this name already exists."),
+                code="unique",
+            )
+        return name
+
     def validate_short_name(self, value: str) -> str:
         from sources.models import SourceDrive
 

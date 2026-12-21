@@ -19,6 +19,7 @@ import {
   SourceAccount,
   SourceAdapterType,
   SourceDrive,
+  nameErrorMessage,
 } from '../../data/sources'
 import { SourcesService } from '../../services/sources.service'
 import { PathTestComponent } from '../path-test/path-test.component'
@@ -278,8 +279,9 @@ export class AddSourceDialogComponent implements OnInit {
     }
     const messages: string[] = []
     if (typeof body.detail === 'string') messages.push(body.detail)
+    if (body.name) messages.push(nameErrorMessage(body.name))
     for (const key of Object.keys(body)) {
-      if (key === 'detail' || key === 'code') continue
+      if (key === 'detail' || key === 'code' || key === 'name') continue
       const value = body[key]
       messages.push(Array.isArray(value) ? value.join(' ') : String(value))
     }

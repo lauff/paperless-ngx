@@ -217,5 +217,10 @@
   "sources.page.retryFailedError": "Die fehlgeschlagenen Dateien konnten nicht erneut eingereiht werden.",
   "sources.filter.title": "Quelle",
   "sources.filter.placeholder": "Quellen filtern",
-  "sources.filter.notIndexed": "Nicht indiziert"
+  "sources.filter.notIndexed": "Nicht indiziert",
+  "sources.page.renameDrive": "Umbenennen",
+  "sources.page.driveName": "Bezeichnung",
+  "sources.page.renameHint": "Der Kurzname <code>{INTERPOLATION}</code> in Workflow- und Speicherpfaden bleibt gleich.",
+  "sources.page.nameRequired": "Bitte eine Bezeichnung eingeben.",
+  "sources.page.nameTaken": "Eine Quelle mit dieser Bezeichnung gibt es bereits."
 }

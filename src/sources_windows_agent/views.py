@@ -201,7 +201,10 @@ class AgentShareViewSet(
     def enable(self, request: Request, pk: str | None = None) -> Response:
         """Index the folder: creates its source (drive) and starts a sync."""
         share = self.get_object()
-        serializer = EnableShareSerializer(data=request.data)
+        serializer = EnableShareSerializer(
+            data=request.data,
+            context={"share": share},
+        )
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         if share.device.is_revoked:

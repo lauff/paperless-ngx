@@ -236,3 +236,20 @@ export interface Paginated<T> {
 
 /** Per-rule validation errors as returned by the API (one entry per rule). */
 export type RuleErrors = Array<{ expression?: string[]; kind?: string[] }>
+
+/** The form source names are compared in: trimmed, case-insensitive (#146). */
+export function nameKey(name: string): string {
+  return (name ?? '').trim().toLocaleLowerCase()
+}
+
+export function duplicateNameMessage(): string {
+  return $localize`:@@sources.page.nameTaken:A source with this name already exists.`
+}
+
+/** The message for the server's errors on the ``name`` field. */
+export function nameErrorMessage(errors: string | string[]): string {
+  const messages = ([] as string[]).concat(errors)
+  return messages.some((m) => /already exists/i.test(m))
+    ? duplicateNameMessage()
+    : messages.join(' ')
+}

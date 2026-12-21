@@ -510,6 +510,10 @@
         <source>Syncing is switched off (<x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>PAPERLESS_SOURCES_ENABLED<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/>). Sources can be set up, but are not synced.</source>
         <target state="translated">Die Synchronisation ist ausgeschaltet (<x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>PAPERLESS_SOURCES_ENABLED<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/>). Quellen können eingerichtet, aber nicht synchronisiert werden.</target>
       </trans-unit>
+      <trans-unit id="sources.page.driveName" datatype="html">
+        <source>Name</source>
+        <target state="translated">Bezeichnung</target>
+      </trans-unit>
       <trans-unit id="sources.page.info" datatype="html">
         <source>Folders and drives whose documents are indexed in place. Paperless never moves, renames or deletes files there.</source>
         <target state="translated">Ordner und Laufwerke, deren Dokumente an Ort und Stelle indiziert werden. Paperless verschiebt, benennt oder löscht dort keine Dateien.</target>
@@ -521,6 +525,14 @@
       <trans-unit id="sources.page.loadFailed" datatype="html">
         <source>Sources could not be loaded.</source>
         <target state="translated">Die Quellen konnten nicht geladen werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.page.nameRequired" datatype="html">
+        <source>Please enter a name.</source>
+        <target state="translated">Bitte eine Bezeichnung eingeben.</target>
+      </trans-unit>
+      <trans-unit id="sources.page.nameTaken" datatype="html">
+        <source>A source with this name already exists.</source>
+        <target state="translated">Eine Quelle mit dieser Bezeichnung gibt es bereits.</target>
       </trans-unit>
       <trans-unit id="sources.page.noAccounts" datatype="html">
         <source>No accounts yet. Connect an account, or add a local folder as a source.</source>
@@ -545,6 +557,14 @@
       <trans-unit id="sources.page.remove" datatype="html">
         <source>Remove</source>
         <target state="translated">Entfernen</target>
+      </trans-unit>
+      <trans-unit id="sources.page.renameDrive" datatype="html">
+        <source>Rename</source>
+        <target state="translated">Umbenennen</target>
+      </trans-unit>
+      <trans-unit id="sources.page.renameHint" datatype="html">
+        <source>The short name <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ drive.short_name }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> used in workflow and storage paths stays the same.</source>
+        <target state="translated">Der Kurzname <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ drive.short_name }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> in Workflow- und Speicherpfaden bleibt gleich.</target>
       </trans-unit>
       <trans-unit id="sources.page.retryFailedError" datatype="html">
         <source>The failed files could not be queued again.</source>
