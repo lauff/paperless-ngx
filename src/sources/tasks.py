@@ -39,6 +39,9 @@ def sync_drive(self, drive_id: int) -> str:
         raise self.retry(exc=exc, countdown=countdown) from exc
     except SourceError as exc:  # recorded in SyncState by the runner
         return f"drive {drive_id}: error {type(exc).__name__}: {exc}"
+    if result.status == "restart":
+        # a full resync was requested while this run was in progress
+        sync_drive.delay(drive_id)
     return result.summary()
 
 

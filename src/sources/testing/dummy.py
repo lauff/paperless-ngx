@@ -197,7 +197,13 @@ class DummyAdapter(SourceAdapter):
         next_offset = offset + len(page)
         has_more = next_offset < len(files)
         cursor = f"full:{next_offset}:{pos}" if has_more else str(pos)
-        return ChangeBatch(events=events, cursor=cursor, reset=True, has_more=has_more)
+        return ChangeBatch(
+            events=events,
+            cursor=cursor,
+            reset=True,
+            has_more=has_more,
+            resumed=offset > 0,
+        )
 
     def _get(self, item: SourceItem) -> _File:
         self._check()

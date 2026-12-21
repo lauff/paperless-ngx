@@ -409,6 +409,10 @@ class PreviewSerializer(serializers.Serializer):
     included_samples = serializers.ListField(child=serializers.CharField())
     excluded_samples = PreviewSampleSerializer(many=True)
     rule_counts = serializers.ListField(child=serializers.IntegerField())
+    partial = serializers.BooleanField(
+        help_text="The first sync is still running; the preview covers only "
+        "the files found so far.",
+    )
 
 
 class RuleTestRequestSerializer(serializers.Serializer):

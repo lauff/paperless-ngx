@@ -106,6 +106,26 @@ class TestChanges:
         assert len(events) == 7
         assert cursor.startswith("j:")
 
+    def test_continued_listing_is_marked_resumed(
+        self,
+        adapter: WindowsAgentAdapter,
+        share_root: Path,
+    ) -> None:
+        """The core stores list cursors between runs; continuing one must
+        not look like a new listing (it would forget the earlier pages)."""
+        for i in range(7):
+            (share_root / f"{i}.pdf").write_bytes(b"x")
+        with mock.patch.object(adapter_module, "PAGE_SIZE", 3):
+            first = adapter.changes(None)
+            assert not first.resumed
+            second = adapter.changes(first.cursor)
+            assert second.reset
+            assert second.resumed
+            last = adapter.changes(second.cursor)
+            assert last.reset
+            assert last.resumed
+            assert not last.has_more
+
     def test_changes_are_paged(
         self,
         adapter: WindowsAgentAdapter,

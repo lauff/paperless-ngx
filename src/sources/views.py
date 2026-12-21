@@ -13,6 +13,7 @@ or an account only removes paperless' own records.
 from __future__ import annotations
 
 import logging
+import math
 import secrets
 import time
 from typing import TYPE_CHECKING
@@ -54,6 +55,7 @@ from sources.exceptions import AuthExpired
 from sources.exceptions import ConnectNotSupported
 from sources.exceptions import PreviewNotSupported
 from sources.exceptions import SourceError
+from sources.exceptions import Throttled
 from sources.exceptions import UnknownAdapter
 from sources.locations import preferred_location
 from sources.models import DocumentLocation
@@ -148,6 +150,17 @@ def source_error_response(exc: SourceError) -> APIException:
             {
                 "detail": _("This source type has no sign-in."),
                 "code": "connect_not_supported",
+            },
+        )
+    if isinstance(exc, Throttled):
+        retry_after = max(1, math.ceil(exc.retry_after or 60))
+        return ServiceUnavailable(
+            detail={
+                "detail": _(
+                    "The source is throttling requests. Please try again later.",
+                ),
+                "code": "throttled",
+                "retry_after": retry_after,
             },
         )
     if isinstance(exc, UnknownAdapter):

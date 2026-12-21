@@ -16,6 +16,9 @@
         <span class="badge text-bg-secondary ms-3 me-1 preview-excluded">{{ p.excluded | number }}</span><ng-container i18n="@@sources.preview.excluded">skipped</ng-container>
         <span class="text-muted ms-3"><ng-container i18n="@@sources.preview.ofTotal">of {{ p.total | number }} files</ng-container></span>
       </p>
+      @if (p.partial) {
+        <p class="text-info mb-2 preview-partial" i18n="@@sources.preview.partial">The first sync is still running. The preview covers only the files found so far.</p>
+      }
       @if (p.truncated) {
         <p class="text-warning mb-2 preview-truncated" i18n="@@sources.preview.truncated">Only the first {{ p.limit | number }} files were checked.</p>
       }

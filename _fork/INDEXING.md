@@ -16,7 +16,9 @@ A file is only downloaded if
 2. the drive's include/exclude rules include it (see [PATH_RULES.md](PATH_RULES.md)), and
 3. an installed parser supports its file extension.
 
-Skipped files are counted per run (`ignored`, `filtered`, `unsupported` in the sync status), not stored. An indexed file that becomes excluded or ignored is removed from the index (`excluded`), never from the source. After a rule change the next run must be a full listing: `sources.sync.request_full_resync(drive)`.
+Skipped files are counted per run (`ignored`, `filtered`, `unsupported` in the sync status), not stored. An indexed file that becomes excluded or ignored is removed from the index (`excluded`), never from the source. After a rule change the next run must be a full listing: `sources.sync.request_full_resync(drive)`. A run in progress notices that at its next page, stops (status `restart`) and the task queues a new run.
+
+The runner stores the cursor after every page, also inside a full listing. When a full listing is interrupted (throttling, crash), the next run continues at the last stored page; the external IDs seen so far are kept in `<DATA_DIR>/sources/resets/drive-<id>.seen`, so the final "remove what was not listed" step stays correct. If that file is lost, the resumed listing removes nothing and the next full listing catches up.
 
 ## Events
 

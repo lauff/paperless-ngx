@@ -8,6 +8,12 @@
   ``PAPERLESS_SOURCES_ONEDRIVE_MAX_RETRY_WAIT`` seconds, it raises
   :class:`~sources.exceptions.Throttled` so the Celery task retries later
   instead of blocking a worker.
+* Shares throttling across all callers of one account: a 429/503 with a
+  wait is recorded in the Django cache (Redis in production, so it reaches
+  the web server and every Celery worker). Until it has passed, no caller
+  sends Graph requests for that account; background callers wait (up to
+  ``MAX_RETRY_WAIT``), interactive callers (``interactive=True``, e.g. the
+  rule preview) get :class:`~sources.exceptions.Throttled` at once.
 * Limits parallel Graph calls per account and process
   (``PAPERLESS_SOURCES_ONEDRIVE_MAX_CONCURRENCY``).
 * Maps Graph errors to the shared adapter errors (``ItemNotFound``,
@@ -30,6 +36,7 @@ from typing import TYPE_CHECKING
 from typing import Any
 
 import httpx
+from django.core.cache import cache
 
 from sources.exceptions import AuthExpired
 from sources.exceptions import ItemNotFound
@@ -75,6 +82,33 @@ def _semaphore(key: Any) -> threading.BoundedSemaphore:
             sem = threading.BoundedSemaphore(conf.max_concurrency())
             _semaphores[key] = sem
         return sem
+
+
+THROTTLE_KEY = "sources-onedrive-throttle-{}"
+
+
+def throttled_until(key: Any) -> float:
+    """Unix time until which Graph asked to pause the account (0 = not)."""
+    try:
+        value = cache.get(THROTTLE_KEY.format(key))
+    except Exception:  # cache unreachable: fall back to per-caller retries
+        return 0.0
+    try:
+        return float(value or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def record_throttle(key: Any, wait: float, *, now: float | None = None) -> float:
+    """Pause all callers of the account for ``wait`` seconds. Returns the
+    (possibly later) time until which the account is paused."""
+    now = time.time() if now is None else now
+    until = max(now + max(0.0, wait), throttled_until(key))
+    try:
+        cache.set(THROTTLE_KEY.format(key), until, timeout=int(wait) + 5)
+    except Exception:  # cache unreachable
+        logger.debug("Could not record throttling in the cache", exc_info=True)
+    return until
 
 
 def parse_retry_after(value: str | None) -> float | None:
@@ -123,8 +157,12 @@ class GraphClient:
         *,
         transport: httpx.BaseTransport | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        interactive: bool = False,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         self.account = account
+        self.interactive = interactive
+        self.clock = clock
         self.tokens = TokenManager(account, transport=transport)
         self.sleep = sleep
         self._http = httpx.Client(
@@ -152,6 +190,31 @@ class GraphClient:
             return path_or_url
         return conf.GRAPH_URL + path_or_url
 
+    def _wait_for_gate(self, method: str, url: httpx.URL, waited_until: float) -> float:
+        """Honor a pause recorded by any caller of this account.
+
+        Returns the time this caller has now waited until. Raises
+        :class:`Throttled` for interactive callers and for pauses longer
+        than ``MAX_RETRY_WAIT``.
+        """
+        until = throttled_until(self._key)
+        if until <= waited_until:
+            return waited_until
+        remaining = until - self.clock()
+        if remaining <= 0:
+            return waited_until
+        if self.interactive or remaining > conf.max_retry_wait():
+            msg = "Microsoft Graph asked to pause requests of this account"
+            raise Throttled(remaining, msg)
+        logger.info(
+            "Graph %s %s paused for %.1fs (account throttled)",
+            method,
+            _where(url),
+            remaining,
+        )
+        self.sleep(remaining)
+        return until
+
     def _backoff(self, attempt: int) -> float:
         return min(BACKOFF_MAX, BACKOFF_BASE * (2 ** (attempt - 1)))
 
@@ -177,8 +240,11 @@ class GraphClient:
         refreshed = False
         token: str | None = None
         attempt = 0
+        waited_until = 0.0
         while True:
             attempt += 1
+            if authenticated:
+                waited_until = self._wait_for_gate(method, url, waited_until)
             send_headers = dict(headers or {})
             if authenticated:
                 token = self.tokens.access_token() if token is None else token
@@ -222,7 +288,17 @@ class GraphClient:
                 wait = (
                     retry_after if retry_after is not None else self._backoff(attempt)
                 )
-                if attempt >= attempts or wait > conf.max_retry_wait():
+                if authenticated and (status == 429 or retry_after is not None):
+                    # every caller of this account pauses, not only this one
+                    now = self.clock()
+                    record_throttle(self._key, wait, now=now)
+                    # the sleep below covers this caller's own pause only
+                    waited_until = max(waited_until, now + wait)
+                if (
+                    attempt >= attempts
+                    or wait > conf.max_retry_wait()
+                    or (self.interactive and status == 429)
+                ):
                     code, _ = error_of(response)
                     logger.warning(
                         "Graph %s %s throttled/unavailable (%s %s), giving up",

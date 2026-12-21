@@ -1,17 +1,38 @@
 """Dry runs of path rules: preview a drive's files and test single paths.
 
 Used by the REST API (#53) while a source is added or its rules are edited.
-Nothing here writes to a source or to the database: the file listing comes
-from :meth:`SourceAdapter.list_paths`, which keeps no state.
+Nothing here writes to a source or to the database.
+
+Where the file listing comes from:
+
+* A saved drive whose adapter already mirrors it
+  (:meth:`SourceAdapter.known_paths`) is previewed from that mirror, without
+  asking the source. While the first sync is still running the preview
+  covers the files found so far (``partial``).
+* Otherwise :meth:`SourceAdapter.list_paths` lists the source. Only one such
+  listing per drive runs at a time (file lock); previews that arrive
+  meanwhile wait for it and reuse its result when the listing was slow, so
+  editing rules of a large source does not start one listing per keystroke.
+* The adapter is marked ``interactive``: when the source throttles, the
+  preview fails at once with ``Throttled`` instead of blocking the request.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
+import logging
+import time
 from dataclasses import dataclass
 from dataclasses import field
 from typing import TYPE_CHECKING
 
+from filelock import FileLock
+from filelock import Timeout
+
+from sources import conf
 from sources.adapters import normalize_path
+from sources.exceptions import Throttled
 from sources.pathrules import InvalidRule
 from sources.pathrules import Rule
 from sources.pathrules import RuleSet
@@ -19,6 +40,8 @@ from sources.pathrules import normalize
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+    from collections.abc import Iterator
+    from pathlib import Path
 
     from sources.models import SourceDrive
     from sources.services import RuleSpec
@@ -27,6 +50,15 @@ if TYPE_CHECKING:
 PREVIEW_MAX_FILES = 50_000
 #: Number of sample paths returned per group.
 PREVIEW_SAMPLES = 25
+#: A listing that took at least this long (seconds) is reused by the next
+#: previews of the same drive ...
+LISTING_CACHE_MIN_SECONDS = 5.0
+#: ... for this long (seconds).
+LISTING_CACHE_TTL = 600
+#: How long a preview waits for another preview listing the same drive.
+LISTING_LOCK_WAIT = 240.0
+
+logger = logging.getLogger("paperless.sources.preview")
 
 
 class RuleErrors(ValueError):
@@ -107,6 +139,8 @@ class Preview:
     rule_counts: list[int] = field(default_factory=list)
     #: Files that matched no include rule.
     not_included: int = 0
+    #: The first sync is still running; only the files found so far count.
+    partial: bool = False
 
 
 def preview(
@@ -123,8 +157,31 @@ def preview(
     """
     compiled = compile_rules(drive, specs)
     adapter = drive.get_adapter()
+    adapter.interactive = True
+    try:
+        return _evaluate(drive, adapter, compiled, limit=limit, samples=samples)
+    finally:
+        close = getattr(adapter, "close", None)
+        if callable(close):
+            close()
+
+
+def _evaluate(
+    drive: SourceDrive,
+    adapter,
+    compiled: CompiledRules,
+    *,
+    limit: int,
+    samples: int,
+) -> Preview:
     result = Preview(limit=limit, rule_counts=[0] * len(compiled.rules))
-    for path in adapter.list_paths(limit=limit + 1):
+    known = adapter.known_paths(limit=limit + 1)
+    if known is not None:
+        paths: Iterable[str] = known.paths
+        result.partial = not known.complete
+    else:
+        paths = _listing(drive, adapter, limit + 1)
+    for path in paths:
         if result.total >= limit:
             result.truncated = True
             break
@@ -144,6 +201,68 @@ def preview(
             if len(result.excluded_samples) < samples:
                 result.excluded_samples.append({"path": path, "rule": index})
     return result
+
+
+def _listing_key(drive: SourceDrive, limit: int) -> str:
+    parts = (
+        drive.adapter_type,
+        str(drive.account.pk or ""),
+        drive.external_id,
+        drive.root_path or "/",
+        str(limit),
+    )
+    return hashlib.sha256("\x00".join(parts).encode()).hexdigest()[:32]
+
+
+def _listing(drive: SourceDrive, adapter, limit: int) -> Iterator[str]:
+    """``adapter.list_paths(limit=limit)``, one listing per drive at a time."""
+    folder = conf.state_dir() / "preview"
+    folder.mkdir(parents=True, exist_ok=True)
+    key = _listing_key(drive, limit)
+    cached = folder / f"{key}.json"
+    try:
+        with FileLock(str(folder / f"{key}.lock"), timeout=LISTING_LOCK_WAIT):
+            paths = _read_cached(cached)
+            if paths is None:
+                started = time.monotonic()
+                paths = list(adapter.list_paths(limit=limit))
+                if time.monotonic() - started >= LISTING_CACHE_MIN_SECONDS:
+                    _write_cached(cached, paths)
+    except Timeout as exc:
+        msg = "Another preview is still listing this source"
+        raise Throttled(30.0, msg) from exc
+    _prune(folder)
+    return iter(paths)
+
+
+def _read_cached(path: Path) -> list[str] | None:
+    try:
+        if time.time() - path.stat().st_mtime > LISTING_CACHE_TTL:
+            return None
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, list) else None
+
+
+def _write_cached(path: Path, paths: list[str]) -> None:
+    tmp = path.with_suffix(".tmp")
+    try:
+        tmp.write_text(json.dumps(paths), encoding="utf-8")
+        tmp.replace(path)
+    except OSError:  # pragma: no cover - only a cache
+        logger.debug("Could not cache the preview listing", exc_info=True)
+
+
+def _prune(folder: Path) -> None:
+    """Remove expired listings (they can hold many paths)."""
+    now = time.time()
+    for path in folder.glob("*.json"):
+        try:
+            if now - path.stat().st_mtime > LISTING_CACHE_TTL:
+                path.unlink()
+        except OSError:  # pragma: no cover - removed concurrently
+            pass
 
 
 @dataclass

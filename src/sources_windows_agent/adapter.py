@@ -203,18 +203,21 @@ class WindowsAgentAdapter(SourceAdapter):
             for raw in body.get("items") or []
         ]
         next_token = body.get("page_token")
+        # a page token continues a listing an earlier run may have started
+        resumed = page_token is not None
         if next_token:
             return ChangeBatch(
                 events=events,
                 cursor=LIST_CURSOR + str(next_token),
                 reset=True,
                 has_more=True,
+                resumed=resumed,
             )
         cursor = body.get("cursor")
         if not cursor:
             msg = "The last list page has no cursor"
             raise bridge.AgentError(protocol.INVALID_REQUEST, msg)
-        return ChangeBatch(events=events, cursor=cursor, reset=True)
+        return ChangeBatch(events=events, cursor=cursor, reset=True, resumed=resumed)
 
     # ------------------------------------------------------------------
     # content

@@ -130,6 +130,21 @@ class ChangeBatch:
     cursor: str | None
     reset: bool = False
     has_more: bool = False
+    #: Only with ``reset``: this page continues a full listing that an
+    #: earlier run started and stored the cursor of (e.g. after throttling).
+    #: The core then keeps the files it saw in that run instead of starting
+    #: over. ``False`` (the default) starts a new full listing.
+    resumed: bool = False
+
+
+@dataclass
+class KnownPaths:
+    """Result of :meth:`SourceAdapter.known_paths`."""
+
+    paths: Iterator[str]
+    #: ``False`` while the first full listing is still running: ``paths``
+    #: then holds only the files found so far.
+    complete: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -262,6 +277,21 @@ class SourceAdapter(abc.ABC):
         return None
 
     # --- preview ------------------------------------------------------------
+
+    #: Set by callers that serve an HTTP request (rule preview): the adapter
+    #: must not sleep long on throttling but raise
+    #: :class:`~sources.exceptions.Throttled` instead.
+    interactive: bool = False
+
+    def known_paths(self, limit: int | None = None) -> KnownPaths | None:
+        """File paths the adapter already knows from earlier syncs, without
+        asking the source; ``None`` if it keeps no such state.
+
+        The rule preview of a saved drive prefers this over
+        :meth:`list_paths`, so editing rules does not list a large source
+        again and again. Optional; the default returns ``None``.
+        """
+        return None
 
     def list_paths(self, limit: int | None = None) -> Iterator[str]:
         """Yield the source paths of all files, at most ``limit``.

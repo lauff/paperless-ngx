@@ -40,6 +40,7 @@ def make_adapter(
     drive: FakeGraphDrive | None = None,
     root_path: str = "/",
     web_url: str | None = None,
+    pk: int | None = None,
 ) -> OneDriveAdapter:
     drive = drive or fake.drive
     return OneDriveAdapter(
@@ -48,6 +49,7 @@ def make_adapter(
             external_id=drive.id,
             root_path=root_path,
             web_url=drive.web_url if web_url is None else web_url,
+            pk=pk,
         ),
         sleep=lambda s: None,
     )
@@ -261,6 +263,37 @@ class TestDelta:
         assert pages > 5
         assert len(paths) == 25
         assert json.loads(cursor)["f"] is False
+
+    def test_continued_full_listing_is_marked_resumed(
+        self,
+        adapter: OneDriveAdapter,
+        drive: FakeGraphDrive,
+    ) -> None:
+        for i in range(10):
+            drive.create(f"/file {i}.pdf", b"x")
+        drive.page_size = 4
+        first = adapter.changes(None)
+        assert first.reset
+        assert not first.resumed
+        second = adapter.changes(first.cursor)
+        assert second.reset
+        assert second.resumed
+        assert not adapter.changes(second.cursor).has_more
+
+    def test_expired_link_during_full_listing_starts_over(
+        self,
+        adapter: OneDriveAdapter,
+        drive: FakeGraphDrive,
+        graph_httpx: GraphMock,
+    ) -> None:
+        for i in range(10):
+            drive.create(f"/file {i}.pdf", b"x")
+        drive.page_size = 4
+        first = adapter.changes(None)
+        graph_httpx.inject(410, times=1, code="resyncRequired")
+        again = adapter.changes(first.cursor)
+        assert again.reset
+        assert not again.resumed  # the core must forget what it saw before
 
     def test_410_resync_lists_same_ids(
         self,
@@ -674,6 +707,78 @@ class TestPreview:
         adapter = make_adapter(graph_account, root_path="/Docs")
         assert sorted(adapter.list_paths()) == ["/Sub/b.pdf", "/a.pdf"]
         assert not adapter.store.path.exists() or adapter.store.count() == 0
+        adapter.close()
+
+
+class TestKnownPaths:
+    """Rule preview of a saved drive from the local tree, without Graph."""
+
+    def test_unsaved_drive_has_none(
+        self,
+        adapter: OneDriveAdapter,
+        drive: FakeGraphDrive,
+    ) -> None:
+        drive.create("/a.pdf", b"a")
+        drain(adapter, None)
+        assert adapter.known_paths() is None
+
+    def test_none_before_first_sync(
+        self,
+        graph_httpx: GraphMock,
+        graph_account: FakeAccount,
+    ) -> None:
+        adapter = make_adapter(graph_account, pk=7)
+        assert adapter.known_paths() is None
+        assert not adapter._store_file().exists()
+        adapter.close()
+
+    def test_partial_during_first_listing_then_complete(
+        self,
+        graph_httpx: GraphMock,
+        graph_account: FakeAccount,
+    ) -> None:
+        drive = graph_account.drive
+        for i in range(10):
+            drive.create(f"/Docs/file {i}.pdf", b"x")
+        drive.create("/Other/c.pdf", b"c")
+        drive.page_size = 4
+        adapter = make_adapter(graph_account, root_path="/Docs", pk=7)
+        batch = adapter.changes(None)
+        assert batch.has_more
+        sent = len(graph_httpx.requests)
+        known = adapter.known_paths()
+        assert known is not None
+        assert known.complete is False
+        partial = list(known.paths)
+        assert 0 < len(partial) < 10
+        assert all(p.startswith("/file ") for p in partial)
+        drain(adapter, batch.cursor)
+        known = adapter.known_paths()
+        assert known.complete is True
+        assert len(list(known.paths)) == 10
+        assert len(list(adapter.known_paths(limit=3).paths)) == 3
+        assert len(graph_httpx.requests) > sent  # only drain asked Graph
+        sent = len(graph_httpx.requests)
+        list(adapter.known_paths().paths)
+        assert len(graph_httpx.requests) == sent
+        adapter.close()
+
+    def test_complete_flag_survives_incremental_pages_and_resets_on_clear(
+        self,
+        graph_httpx: GraphMock,
+        graph_account: FakeAccount,
+    ) -> None:
+        drive = graph_account.drive
+        drive.create("/a.pdf", b"a")
+        adapter = make_adapter(graph_account, pk=8)
+        _, cursor, _ = drain(adapter, None)
+        drive.create("/b.pdf", b"b")
+        drain(adapter, cursor)
+        assert adapter.store.complete
+        adapter.store.begin()
+        adapter.store.clear("new-epoch")
+        adapter.store.commit()
+        assert not adapter.store.complete
         adapter.close()
 
 

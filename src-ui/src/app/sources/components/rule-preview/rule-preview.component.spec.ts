@@ -7,6 +7,7 @@ import { RulePreview } from '../../data/sources'
 import { SourcesService } from '../../services/sources.service'
 import {
   PREVIEW_DEBOUNCE_MS,
+  PREVIEW_MAX_RETRY_S,
   RulePreviewComponent,
   remapPreview,
 } from './rule-preview.component'
@@ -124,6 +125,62 @@ describe('RulePreviewComponent', () => {
     expect(
       fixture.debugElement.query(By.css('.preview-truncated'))
     ).not.toBeNull()
+  })
+
+  it('shows that the first sync is still running', () => {
+    previewSpy.mockReturnValue(of({ ...result, partial: true }))
+    render({ id: 4 }, null)
+    jest.advanceTimersByTime(PREVIEW_DEBOUNCE_MS)
+    fixture.detectChanges()
+    expect(
+      fixture.debugElement.query(By.css('.preview-partial')).nativeElement
+        .textContent
+    ).toContain('first sync is still running')
+  })
+
+  it('retries automatically after the source throttled', () => {
+    previewSpy.mockReturnValueOnce(
+      throwError(() => ({ error: { code: 'throttled', retry_after: '42' } }))
+    )
+    render({ id: 4 }, null)
+    jest.advanceTimersByTime(PREVIEW_DEBOUNCE_MS)
+    fixture.detectChanges()
+    expect(component.error()).toContain('42 seconds')
+    expect(previewSpy).toHaveBeenCalledTimes(1)
+    jest.advanceTimersByTime(42000 + PREVIEW_DEBOUNCE_MS)
+    fixture.detectChanges()
+    expect(previewSpy).toHaveBeenCalledTimes(2)
+    expect(component.error()).toBeNull()
+    expect(component.preview()).toEqual(result)
+  })
+
+  it('caps the retry delay and drops it when the rules change', () => {
+    previewSpy.mockReturnValueOnce(
+      throwError(() => ({ error: { code: 'throttled', retry_after: '9999' } }))
+    )
+    render({ id: 4 }, null)
+    jest.advanceTimersByTime(PREVIEW_DEBOUNCE_MS)
+    expect(component.error()).toContain(`${PREVIEW_MAX_RETRY_S} seconds`)
+    fixture.componentRef.setInput('rules', [
+      { kind: 'include', expression: '*.pdf' },
+    ])
+    fixture.detectChanges()
+    jest.advanceTimersByTime(PREVIEW_DEBOUNCE_MS)
+    expect(previewSpy).toHaveBeenCalledTimes(2)
+    jest.advanceTimersByTime(PREVIEW_MAX_RETRY_S * 1000 + PREVIEW_DEBOUNCE_MS)
+    expect(previewSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops a pending retry when destroyed', () => {
+    previewSpy.mockReturnValueOnce(
+      throwError(() => ({ error: { code: 'throttled' } }))
+    )
+    render({ id: 4 }, null)
+    jest.advanceTimersByTime(PREVIEW_DEBOUNCE_MS)
+    expect(component.error()).toContain('60 seconds')
+    fixture.destroy()
+    jest.advanceTimersByTime(120000)
+    expect(previewSpy).toHaveBeenCalledTimes(1)
   })
 
   it('maps rule errors to editor indexes', () => {

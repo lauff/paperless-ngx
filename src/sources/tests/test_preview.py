@@ -6,7 +6,11 @@ from unittest import mock
 
 import pytest
 
+from sources import conf
+from sources import preview as preview_module
 from sources import services
+from sources.adapters import KnownPaths
+from sources.exceptions import Throttled
 from sources.preview import RuleErrors
 from sources.preview import compile_rules
 from sources.preview import preview
@@ -29,7 +33,8 @@ class PreviewAdapter(DummyAdapter):
 
 
 @pytest.fixture(autouse=True)
-def _adapter():
+def _adapter(settings, tmp_path):
+    settings.DATA_DIR = tmp_path / "data"
     PreviewAdapter.backend_obj = DummyBackend()
     registry.register(PreviewAdapter)
     yield
@@ -114,6 +119,139 @@ class TestPreview:
         result = preview(drive, [])
         assert result.included == 2
         assert result.rule_counts == []
+
+
+class TestListingSource:
+    """Where the file list of a preview comes from (large, throttled sources)."""
+
+    def test_adapter_is_interactive_and_closed(self, drive) -> None:
+        seen = []
+        original = PreviewAdapter.list_paths
+
+        def spy(self, limit=None):
+            seen.append(self.interactive)
+            return original(self, limit)
+
+        with (
+            mock.patch.object(PreviewAdapter, "list_paths", spy),
+            mock.patch.object(PreviewAdapter, "close", create=True) as close,
+        ):
+            preview(drive)
+        assert seen == [True]
+        close.assert_called_once()
+
+    def test_known_paths_win_over_listing(self, drive) -> None:
+        files("/remote.pdf")
+        known = KnownPaths(paths=iter(["/a.pdf", "/Old/b.pdf"]), complete=True)
+        with (
+            mock.patch.object(PreviewAdapter, "known_paths", return_value=known),
+            mock.patch.object(PreviewAdapter, "list_paths") as list_paths,
+        ):
+            result = preview(drive)
+        list_paths.assert_not_called()
+        assert (result.total, result.included) == (2, 1)
+        assert result.partial is False
+
+    def test_incomplete_known_paths_mark_partial(self, drive) -> None:
+        known = KnownPaths(paths=iter(["/a.pdf"]), complete=False)
+        with mock.patch.object(PreviewAdapter, "known_paths", return_value=known):
+            result = preview(drive)
+        assert result.partial is True
+        assert result.total == 1
+
+    def test_known_paths_get_the_limit(self, drive) -> None:
+        with mock.patch.object(
+            PreviewAdapter,
+            "known_paths",
+            return_value=KnownPaths(paths=iter(["/a.pdf", "/b.pdf", "/c.pdf"])),
+        ) as known_paths:
+            result = preview(drive, limit=2)
+        known_paths.assert_called_once_with(limit=3)
+        assert result.truncated is True
+
+    def test_slow_listing_is_reused_by_next_preview(
+        self,
+        drive,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(preview_module, "LISTING_CACHE_MIN_SECONDS", 0.0)
+        files("/a.pdf", "/b.pdf")
+        assert preview(drive).total == 2
+        files("/c.pdf")
+        with mock.patch.object(PreviewAdapter, "list_paths") as list_paths:
+            result = preview(drive, [{"kind": "include", "expression": "a.pdf"}])
+        list_paths.assert_not_called()
+        assert (result.total, result.included) == (2, 1)
+
+    def test_fast_listing_is_not_cached(self, drive) -> None:
+        files("/a.pdf")
+        assert preview(drive).total == 1
+        files("/b.pdf")
+        assert preview(drive).total == 2
+
+    def test_expired_listing_is_listed_again_and_pruned(
+        self,
+        drive,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(preview_module, "LISTING_CACHE_MIN_SECONDS", 0.0)
+        files("/a.pdf")
+        preview(drive)
+        assert list((conf.state_dir() / "preview").glob("*.json"))
+        monkeypatch.setattr(preview_module, "LISTING_CACHE_TTL", -1)
+        files("/b.pdf")
+        monkeypatch.setattr(preview_module, "LISTING_CACHE_MIN_SECONDS", 1e9)
+        assert preview(drive).total == 2
+        assert not list((conf.state_dir() / "preview").glob("*.json"))
+
+    def test_concurrent_listing_of_same_drive_fails_with_throttled(
+        self,
+        drive,
+    ) -> None:
+        """Another preview of the same drive holds the listing lock too long."""
+        with (
+            mock.patch.object(preview_module, "FileLock", return_value=_AlwaysBusy()),
+            mock.patch.object(PreviewAdapter, "list_paths") as list_paths,
+            pytest.raises(Throttled),
+        ):
+            preview(drive)
+        list_paths.assert_not_called()
+
+    def test_listing_lock_is_per_drive_and_limit(self, drive) -> None:
+        other = services.create_drive(
+            drive.account,
+            external_id="y",
+            name="Y",
+            short_name="y",
+            rules=[],
+        )
+        keys = {
+            preview_module._listing_key(drive, 10),
+            preview_module._listing_key(drive, 11),
+            preview_module._listing_key(other, 10),
+        }
+        assert len(keys) == 3
+
+    def test_throttled_source_fails_the_preview(self, drive) -> None:
+        with (
+            mock.patch.object(
+                PreviewAdapter,
+                "list_paths",
+                side_effect=Throttled(30.0),
+            ),
+            pytest.raises(Throttled),
+        ):
+            preview(drive)
+
+
+class _AlwaysBusy:
+    def __enter__(self):
+        from filelock import Timeout
+
+        raise Timeout("busy")
+
+    def __exit__(self, *exc) -> None:  # pragma: no cover - never entered
+        return None
 
 
 class TestPathTest:

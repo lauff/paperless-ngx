@@ -166,20 +166,97 @@ class TestRunner:
         assert SyncRunner(drive).run().status == "ok"
         assert paths(RecordingHandler.events) == ["/c.pdf"]
 
-    def test_aborted_reset_run_keeps_old_cursor(self) -> None:
+    def test_aborted_reset_run_resumes_with_files_seen_before(self) -> None:
+        """A full listing interrupted after some pages (e.g. throttling)
+        continues where it stopped and still removes only unseen files."""
+        drive, backend = make_drive(page_size=1)
+        backend.create("/a.pdf", b"a")
+        backend.create("/b.pdf", b"b")
+        backend.create("/c.pdf", b"c")
+        RecordingHandler.fail_on = "/b.pdf"
+        with pytest.raises(RuntimeError):
+            SyncRunner(drive).run()
+        cursor = SyncState.objects.get(drive=drive).cursor
+        assert cursor
+        assert cursor.startswith("full:")  # page with /a.pdf is stored
+        assert RecordingHandler.resets == []
+        assert paths(RecordingHandler.events) == ["/a.pdf"]
+        RecordingHandler.fail_on = None
+        RecordingHandler.events = []
+        SyncDummyAdapter.calls = []
+        result = SyncRunner(drive).run()
+        assert result.status == "ok"
+        assert result.reset
+        assert SyncDummyAdapter.calls[0] == cursor
+        assert sorted(paths(RecordingHandler.events)) == ["/b.pdf", "/c.pdf"]
+        assert len(RecordingHandler.resets) == 1
+        assert len(RecordingHandler.resets[0]) == 3  # /a.pdf from the first run
+        assert not (sync_module.SeenLog(drive).path.exists())
+
+    def test_resumed_listing_without_seen_file_removes_nothing(self) -> None:
         drive, backend = make_drive(page_size=1)
         backend.create("/a.pdf", b"a")
         backend.create("/b.pdf", b"b")
         RecordingHandler.fail_on = "/b.pdf"
         with pytest.raises(RuntimeError):
             SyncRunner(drive).run()
-        assert SyncState.objects.get(drive=drive).cursor is None
-        assert RecordingHandler.resets == []
+        sync_module.SeenLog(drive).clear()
         RecordingHandler.fail_on = None
-        RecordingHandler.events = []
         result = SyncRunner(drive).run()
-        assert result.reset
-        assert sorted(paths(RecordingHandler.events)) == ["/a.pdf", "/b.pdf"]
+        assert result.status == "ok"
+        assert RecordingHandler.resets == []  # unknown what was seen: keep all
+        state = SyncState.objects.get(drive=drive)
+        assert state.cursor
+        assert not state.cursor.startswith("full:")
+
+    def test_new_full_listing_forgets_files_of_an_older_one(self) -> None:
+        drive, backend = make_drive(page_size=1)
+        backend.create("/a.pdf", b"a")
+        backend.create("/b.pdf", b"b")
+        RecordingHandler.fail_on = "/b.pdf"
+        with pytest.raises(RuntimeError):
+            SyncRunner(drive).run()
+        sync_module.SeenLog(drive).add(["stale-id"])
+        sync_module.request_full_resync(drive)
+        RecordingHandler.fail_on = None
+        SyncRunner(drive).run()
+        assert "stale-id" not in RecordingHandler.resets[0]
+        assert len(RecordingHandler.resets[0]) == 2
+
+    def test_resync_requested_during_run_restarts(self) -> None:
+        drive, backend = make_drive(page_size=1)
+        backend.create("/a.pdf", b"a")
+        backend.create("/b.pdf", b"b")
+
+        class ResyncingHandler(RecordingHandler):
+            def handle(self, event):
+                if event.item.path == "/a.pdf":
+                    # e.g. the rules were saved while the sync runs
+                    sync_module.request_full_resync(self.drive)
+                return super().handle(event)
+
+        with mock.patch.object(sync_module, "HANDLER_CLASS", ResyncingHandler):
+            result = SyncRunner(drive).run()
+        assert result.status == "restart"
+        state = SyncState.objects.get(drive=drive)
+        assert state.cursor is None  # the request is not overwritten
+        assert state.last_success is None
+        result = SyncRunner(drive).run()
+        assert result.status == "ok"
+        assert len(RecordingHandler.resets) == 1
+
+    def test_task_queues_a_new_run_after_restart(self) -> None:
+        drive, _ = make_drive()
+        with (
+            mock.patch.object(
+                SyncRunner,
+                "run",
+                return_value=sync_module.SyncResult(drive.pk, "restart"),
+            ),
+            mock.patch.object(tasks.sync_drive, "delay") as delay,
+        ):
+            tasks.sync_drive.apply(args=(drive.pk,))
+        delay.assert_called_once_with(drive.pk)
 
     def test_failure_in_page_rolls_back_page_transaction(self) -> None:
         drive, backend = make_drive(page_size=10)

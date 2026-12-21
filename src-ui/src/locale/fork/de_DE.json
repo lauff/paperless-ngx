@@ -57,6 +57,8 @@
   "sources.preview.excluded": "übersprungen",
   "sources.preview.ofTotal": "von {INTERPOLATION} Dateien",
   "sources.preview.truncated": "Nur die ersten {INTERPOLATION} Dateien wurden geprüft.",
+  "sources.preview.partial": "Die erste Synchronisation läuft noch. Die Vorschau umfasst nur die bisher gefundenen Dateien.",
+  "sources.preview.throttled": "Die Quelle drosselt gerade die Anfragen. Die Vorschau wird in {seconds} Sekunden automatisch erneut geladen.",
   "sources.preview.examplesIncluded": "Beispiele indizierter Dateien",
   "sources.preview.hideExcluded": "Übersprungene Dateien ausblenden",
   "sources.preview.showExcluded": "Übersprungene Dateien anzeigen",
