@@ -37,6 +37,7 @@ from sources.locations import present_locations
 from sources.models import DocumentLocation
 from sources.models import IgnoredItem
 from sources.models import PathRule
+from sources.models import PhotoCheckExemption
 from sources.models import SourceAccount
 from sources.models import SourceDrive
 from sources.models import SyncState
@@ -102,6 +103,7 @@ def manifest_querysets() -> dict[str, QuerySet[Any]]:
         "source_sync_states": SyncState.objects.order_by("pk"),
         "source_path_rules": PathRule.objects.order_by("pk"),
         "source_ignored_items": IgnoredItem.objects.order_by("pk"),
+        "source_photo_exemptions": PhotoCheckExemption.objects.order_by("pk"),
         "document_locations": DocumentLocation.global_objects.order_by("pk"),
         # Windows agent: PCs (without their tokens) and their shared folders,
         # so a PC paired again after the import gets its sources back.
@@ -124,6 +126,7 @@ EXPORTED_MODELS: Final[frozenset[str]] = frozenset(
         "sources.syncstate",
         "sources.pathrule",
         "sources.ignoreditem",
+        "sources.photocheckexemption",
         "sources.documentlocation",
         "sources_windows_agent.agentdevice",
         "sources_windows_agent.agentshare",

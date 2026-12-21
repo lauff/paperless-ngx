@@ -26,6 +26,7 @@ from sources.export import EXTERNAL_ORIGINAL
 from sources.models import DocumentLocation
 from sources.models import IgnoredItem
 from sources.models import PathRule
+from sources.models import PhotoCheckExemption
 from sources.models import SourceAccount
 from sources.models import SourceDrive
 from sources.models import SyncState
@@ -414,6 +415,7 @@ class TestExport:
         SyncStateFactory(drive=collection.drive, cursor="delta-cursor", items_total=7)
         PathRuleFactory(drive=collection.drive, expression="/Photos/**", kind="exclude")
         IgnoredItemFactory(drive=collection.drive, external_id="x", path="/a.jpg")
+        PhotoCheckExemption.objects.create(drive=collection.drive, external_id="p1")
 
         export(export_dir, "--no-thumbnail")
 
@@ -440,6 +442,8 @@ class TestExport:
         assert records_of(export_dir, "sources.ignoreditem")[0]["fields"]["path"] == (
             "/a.jpg"
         )
+        exemptions = records_of(export_dir, "sources.photocheckexemption")
+        assert exemptions[0]["fields"]["external_id"] == "p1"
         # the database is never changed by an export
         collection.account.refresh_from_db()
         assert collection.account.credentials == {"refresh_token": "very-secret"}
@@ -729,6 +733,7 @@ class TestRoundTrip:
         SyncStateFactory(drive=collection.drive, cursor="c", items_total=2)
         PathRuleFactory(drive=collection.drive, expression="*.pdf")
         IgnoredItemFactory(drive=collection.drive, external_id="i1", path="/x.jpg")
+        PhotoCheckExemption.objects.create(drive=collection.drive, external_id="p1")
         expected_locations = {
             row["id"]: without_timestamps(row)
             for row in DocumentLocation.global_objects.values()
@@ -774,6 +779,11 @@ class TestRoundTrip:
         assert SyncState.objects.get().cursor is None
         assert PathRule.objects.get().expression == "*.pdf"
         assert IgnoredItem.objects.get().path == "/x.jpg"
+        exemption = PhotoCheckExemption.objects.get()
+        assert (exemption.drive_id, exemption.external_id) == (
+            collection.drive.pk,
+            "p1",
+        )
 
         # the upstream document is restored as before
         paper = Document.objects.get(pk=upstream.pk)
