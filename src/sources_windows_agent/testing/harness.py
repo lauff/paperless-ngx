@@ -14,10 +14,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from typing import Any
 
-from asgiref.sync import sync_to_async
+from asgiref.sync import SyncToAsync
 from channels.routing import URLRouter
 from channels.testing import WebsocketCommunicator
 from django.db import connections
+from django.db.backends.base.base import BaseDatabaseWrapper
 
 from sources_windows_agent import bridge
 from sources_windows_agent.conf import SUBPROTOCOL
@@ -44,12 +45,25 @@ def run(coro: Coroutine[Any, Any, Any], timeout: float = 30) -> Any:
 def close_db_connections() -> None:
     """Close the connections the consumer opened in asgiref's shared thread.
 
-    ``database_sync_to_async`` runs on one process-wide executor thread when it
-    is not called from inside ``async_to_sync``. A connection left open there
+    Outside ``async_to_sync``, ``database_sync_to_async`` runs on asgiref's
+    process-wide single-thread executor. A connection left open there
     outlives the test, and the next async test without database access fails
-    in Channels' ``close_old_connections``.
+    in Channels' ``close_old_connections``. The executor is addressed
+    directly: a ``sync_to_async`` call from the test may pick another thread.
     """
-    run(sync_to_async(connections.close_all, thread_sensitive=True)())
+    SyncToAsync.single_thread_executor.submit(_close_thread_connections).result(
+        timeout=10,
+    )
+
+
+def _close_thread_connections() -> None:
+    for conn in connections.all(initialized_only=True):
+        conn.close()
+        if conn.connection is not None:
+            # SQLite ignores close() for in-memory databases (the test
+            # database). The test thread keeps the shared in-memory database
+            # alive, so closing this thread's handle loses no data.
+            BaseDatabaseWrapper.close(conn)
 
 
 def communicator(

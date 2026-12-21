@@ -69,6 +69,26 @@ class TestRequests:
             bridge.download(pairing.device.pk, _download_body("/a.pdf"))
         assert time.monotonic() - started < 1
 
+    def test_failed_download_is_collected_cleanly(
+        self,
+        pairing: services.PairResult,
+    ) -> None:
+        """The half-built stream of an offline device is closed by
+        ``IOBase.__del__``; that must not raise."""
+        import gc
+        import sys
+
+        hook_calls: list[object] = []
+        old_hook = sys.unraisablehook
+        sys.unraisablehook = hook_calls.append
+        try:
+            with pytest.raises(SourceUnavailable):
+                bridge.AgentDownload(pairing.device.pk, _download_body("/a.pdf"))
+            gc.collect()
+        finally:
+            sys.unraisablehook = old_hook
+        assert hook_calls == []
+
     def test_share_not_enabled_is_refused_by_the_server(
         self,
         connect,

@@ -295,14 +295,15 @@ class AgentDownload(io.RawIOBase):
 
     def __init__(self, device_pk: int, body: dict[str, Any]) -> None:
         super().__init__()
+        # set before anything that can raise: IOBase.__del__ calls close()
+        self._buffer = bytearray()
+        self._done = False
         self._device_pk = device_pk
         self._channel = _device_channel(device_pk)
         self._body = body
         self._message = protocol.envelope(protocol.DOWNLOAD, body)
         self.request_id: str = self._message["id"]
         self._reply: _Reply | None = None
-        self._buffer = bytearray()
-        self._done = False
         self._failed: SourceError | None = None
         self._next_seq = 0
         self._received = 0
