@@ -15,6 +15,7 @@ the two commands (marked `# FORK(sources)`).
 | Drives, path rules, ignored files, photo check exemptions    | Yes                                                                                                              |
 | Document locations (drive, external ID, path, hashes, state) | Yes, also those of trashed documents                                                                             |
 | Sync state                                                   | Yes, **without cursor**                                                                                          |
+| Windows agent PCs and their shared folders                   | Yes, PCs **without device tokens**; pairing codes are not exported                                               |
 
 A document record of an indexed document carries `"__external_original__":
 false` instead of `__exported_file_name__`. With
@@ -41,6 +42,9 @@ and stores it under the usual name; the record then has
 - Accounts that had credentials are imported with the status "sign-in
   required"; the importer lists them at the end. Sign in again in the
   sources settings, then syncing resumes. Local folders need no sign-in.
+- Windows PCs are imported without their device tokens and show as
+  "pairing revoked". Pair each PC again (same agent installation): it gets
+  its folders, sources and documents back.
 - Without a cursor the first sync after an import is a full listing. It
   reconciles the restored locations with the current state of each source
   (new, changed and deleted files) without downloading files whose content

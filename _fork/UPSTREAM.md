@@ -46,7 +46,7 @@ The tag push starts `.github/workflows/fork-docker-image.yml`, which pushes `ghc
 
 3. **Resolve conflicts.** Conflicts can only occur in the files listed under [touch points](#upstream-touch-points). Keep upstream's version and re-apply the fork's marked line(s). Typical cases:
    - `INSTALLED_APPS` / imports in `src/paperless/settings/__init__.py`: keep both.
-   - `testpaths` in `pyproject.toml`: keep upstream's list, re-add the three `src/sources*/tests/` lines.
+   - `testpaths` in `pyproject.toml`: keep upstream's list, re-add the `src/sources*/tests/` lines.
    - `uv.lock`: take upstream's (`git checkout --theirs uv.lock`), then `uv lock` if `pyproject.toml` differs.
    - Workflows: keep upstream's file and re-add the `github.repository_owner == 'paperless-ngx'` guard.
 
@@ -90,7 +90,7 @@ Bug fixes that cannot wait for the next release may be cherry-picked from upstre
 
 ## Upstream touch points
 
-Fork-owned paths (not upstream changes): `_fork/`, `src/sources/`, `src/sources_local/`, `src/sources_onedrive/`, `src/paperless/settings/sources.py`, `src-ui/src/app/sources/`, `src-ui/src/locale/fork/`, `.github/workflows/fork-*`, the s6 services `docker/rootfs/etc/s6-overlay/s6-rc.d/svc-sources-*` (plus their `user/contents.d/svc-sources-*` entries), `CLAUDE.md`.
+Fork-owned paths (not upstream changes): `_fork/`, `src/sources/`, `src/sources_local/`, `src/sources_onedrive/`, `src/sources_windows_agent/`, `src/paperless/settings/sources.py`, `src-ui/src/app/sources/`, `src-ui/src/locale/fork/`, `.github/workflows/fork-*`, the s6 services `docker/rootfs/etc/s6-overlay/s6-rc.d/svc-sources-*` (plus their `user/contents.d/svc-sources-*` entries), `CLAUDE.md`.
 
 Every other difference to upstream is listed here with its number of `FORK(sources)` markers. `_fork/tools/fork_changes.py check` keeps this table honest. Rows are kept unpadded (`prettier-ignore`), so parallel PRs that add rows do not conflict on every line.
 
@@ -99,9 +99,9 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 
 | File | Markers | Why |
 | --- | --- | --- |
-| `src/paperless/settings/__init__.py` | 7 | Import fork settings; `sources`, `sources_local` and `sources_onedrive` in `INSTALLED_APPS`; sync entry in `CELERY_BEAT_SCHEDULE`; OpenAPI enum names in `SPECTACULAR_SETTINGS`; `SourceUnavailableMiddleware` (503 for share links) |
+| `src/paperless/settings/__init__.py` | 8 | Import fork settings; `sources`, `sources_local`, `sources_onedrive` and `sources_windows_agent` in `INSTALLED_APPS`; sync entry in `CELERY_BEAT_SCHEDULE`; OpenAPI enum names in `SPECTACULAR_SETTINGS`; `SourceUnavailableMiddleware` (503 for share links) |
 | `src/paperless/urls.py` | 1 | Mount `/api/sources/` |
-| `pyproject.toml` | 3 | Fork test folders in `testpaths` |
+| `pyproject.toml` | 4 | Fork test folders in `testpaths` |
 | `.github/workflows/ci-release.yml` | 1 | Skip releases in the fork |
 | `.github/workflows/ci-docs.yml` | 6 | Skip GitHub Pages setup (not configured in the fork); push runs only on `dev`/`main`; start only for documentation changes |
 | `.github/workflows/ci-backend.yml` | 14 | Push runs only on `dev`/`main`; start only for backend changes; temporary uv cache on the self-hosted runner when its cache volume is not writable; test only the Docker image's Python version; tests on the self-hosted runner without containers and live tests (fallback `vars.CI_RUNNER`, worker cap `vars.CI_PYTEST_WORKERS`), with the system packages GitHub runners have preinstalled; job timeout of 45 minutes |

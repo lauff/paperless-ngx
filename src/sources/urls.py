@@ -43,5 +43,6 @@ urlpatterns = [
         name="document-upload",
     ),
     path("onedrive/", include("sources_onedrive.urls")),
+    path("agent/", include("sources_windows_agent.urls")),
     *router.urls,
 ]

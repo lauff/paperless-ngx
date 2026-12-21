@@ -149,6 +149,7 @@ INSTALLED_APPS = [
     "sources.apps.SourcesConfig",  # FORK(sources): index-only sources core
     "sources_local.apps.SourcesLocalConfig",  # FORK(sources): local folder adapter
     "sources_onedrive.apps.SourcesOneDriveConfig",  # FORK(sources): OneDrive/SharePoint adapter
+    "sources_windows_agent.apps.SourcesWindowsAgentConfig",  # FORK(sources): Windows agent adapter
     "django.contrib.admin",
     "rest_framework",
     "rest_framework.authtoken",
