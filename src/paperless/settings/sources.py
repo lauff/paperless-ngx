@@ -22,6 +22,10 @@ __all__ = [
     "SOURCES_ENABLED",
     "SOURCES_ENUM_NAME_OVERRIDES",
     "SOURCES_IGNORE_DELETED",
+    "SOURCES_LOCAL_DEBOUNCE",
+    "SOURCES_LOCAL_POLLING",
+    "SOURCES_LOCAL_POLLING_INTERVAL",
+    "SOURCES_LOCAL_WATCH",
     "SOURCES_ONEDRIVE_CLIENT_ID",
     "SOURCES_ONEDRIVE_CLIENT_SECRET",
     "SOURCES_ONEDRIVE_MAX_CONCURRENCY",
@@ -31,6 +35,8 @@ __all__ = [
     "SOURCES_ONEDRIVE_TIMEOUT",
     "SOURCES_ONEDRIVE_UPLOAD",
     "SOURCES_ONEDRIVE_WEBHOOK_URL",
+    "SOURCES_PHOTO_MIN_WORDS",
+    "SOURCES_PHOTO_OCR_TIMEOUT",
     "SOURCES_SECRET_KEY",
     "SOURCES_SYNC_CRON",
     "SOURCES_TMP_DIR",
@@ -69,6 +75,17 @@ SOURCES_IGNORE_DELETED: bool = get_bool_from_env(
 # How often all active drives are synced (crontab, or "disable").
 SOURCES_SYNC_CRON: str = os.getenv("PAPERLESS_SOURCES_SYNC_CRON", "*/5 * * * *")
 
+# Photo heuristic (#36, enabled per drive): a new image that looks like a
+# photo (camera EXIF etc.) is still indexed when a quick OCR pass finds at
+# least this many words, e.g. a phone shot of a receipt.
+SOURCES_PHOTO_MIN_WORDS: int = get_int_from_env("PAPERLESS_SOURCES_PHOTO_MIN_WORDS", 15)
+# Seconds the OCR pass of the photo heuristic may take; on timeout the image
+# is indexed.
+SOURCES_PHOTO_OCR_TIMEOUT: int = get_int_from_env(
+    "PAPERLESS_SOURCES_PHOTO_OCR_TIMEOUT",
+    60,
+)
+
 # --- Upload path back to the sources (outbox), see _fork/UPLOADS.md ---
 
 # Write new uploads (app, scanner, mail, API) once into a source. Off: uploads
@@ -93,6 +110,30 @@ SOURCES_UPLOAD_DEFAULT_PATH: str = os.getenv(
 # How often the outbox is checked for approved uploads (crontab, or "disable").
 # Approval is also picked up right away when a document is saved.
 SOURCES_UPLOAD_CRON: str = os.getenv("PAPERLESS_SOURCES_UPLOAD_CRON", "*/5 * * * *")
+
+
+# --- Local folder adapter, see _fork/ADAPTER.md ("Immediate changes") ---
+
+# Watch local folders for changes and sync them right away (process
+# ``sources_local_watch``). The periodic sync above stays the fallback.
+SOURCES_LOCAL_WATCH: bool = get_bool_from_env("PAPERLESS_SOURCES_LOCAL_WATCH", "true")
+
+# Force polling instead of file system events (inotify) for all local folders.
+# Network file systems (SMB/CIFS, NFS, sshfs ...) are polled automatically.
+SOURCES_LOCAL_POLLING: bool = get_bool_from_env(
+    "PAPERLESS_SOURCES_LOCAL_POLLING",
+    "false",
+)
+
+# Seconds between two polls of a polled folder.
+SOURCES_LOCAL_POLLING_INTERVAL: int = get_int_from_env(
+    "PAPERLESS_SOURCES_LOCAL_POLLING_INTERVAL",
+    30,
+)
+
+# Seconds without changes (and with unchanged file sizes) before a sync is
+# queued, so half-written files are not indexed.
+SOURCES_LOCAL_DEBOUNCE: int = get_int_from_env("PAPERLESS_SOURCES_LOCAL_DEBOUNCE", 3)
 
 
 # --- OneDrive / SharePoint adapter (Microsoft Graph), see _fork/GRAPH.md ---

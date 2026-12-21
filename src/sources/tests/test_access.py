@@ -12,7 +12,9 @@ import pytest
 
 from paperless_testing.factories import DocumentFactory
 from sources import access
+from sources.access import OriginalMissing
 from sources.access import OriginalUnavailable
+from sources.access import SourceTemporarilyUnavailable
 from sources.access import cleanup_tmp_dir
 from sources.access import complete_file_response
 from sources.access import is_external
@@ -24,7 +26,13 @@ from sources.access import release_leases
 from sources.access import releases_leases
 from sources.access import resolve_original
 from sources.access import stream_size
+from sources.access import unavailable
 from sources.checks import tmp_dir_check
+from sources.exceptions import AuthExpired
+from sources.exceptions import ItemNotFound
+from sources.exceptions import SourceUnavailable
+from sources.exceptions import Throttled
+from sources.exceptions import UnknownAdapter
 from sources.models import DocumentLocation
 from sources.registry import registry
 from sources.testing.dummy import DummyAdapter
@@ -643,3 +651,122 @@ class TestStreamSize:
             stream.size = 99  # type: ignore[attr-defined]
             complete_file_response(response, stream)
             assert response["Content-Length"] == "4"
+
+
+# --------------------------------------------------------------------------
+# Missing vs. temporarily unavailable (#44)
+# --------------------------------------------------------------------------
+
+
+def _failing(exc: Exception):
+    def fail(self, item):
+        raise exc
+
+    return fail
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("tmp_root", "adapter_registered")
+class TestUnavailableKinds:
+    def test_deleted_file_is_missing(self) -> None:
+        doc, _, backend = make_external()
+        backend.delete("/Folder/doc.pdf")
+        with pytest.raises(OriginalMissing) as excinfo:
+            open_original(doc)
+        assert isinstance(excinfo.value, FileNotFoundError)
+        assert not isinstance(excinfo.value, SourceTemporarilyUnavailable)
+
+    def test_no_present_location_is_missing(self) -> None:
+        doc, loc, _ = make_external()
+        loc.status = DocumentLocation.Status.DELETED
+        loc.save()
+        with pytest.raises(OriginalMissing):
+            open_original(doc)
+
+    def test_unreachable_is_temporary(self) -> None:
+        doc, _, backend = make_external()
+        backend.available = False
+        with pytest.raises(SourceTemporarilyUnavailable) as excinfo:
+            open_original(doc)
+        exc = excinfo.value
+        assert not isinstance(exc, FileNotFoundError)
+        assert exc.status_code == 503
+        assert exc.wait == access.DEFAULT_RETRY_AFTER_SECONDS
+        assert "unavailable" in str(exc.detail)
+        assert "Folder" not in str(exc.detail), "no adapter details in responses"
+
+    def test_one_unreachable_one_deleted_is_temporary(self) -> None:
+        """The file may still exist in the unreachable source."""
+        doc, _, gone = make_external(priority=10)
+        _, _, down = make_external(priority=20, document=doc)
+        gone.delete("/Folder/doc.pdf")
+        down.available = False
+        with pytest.raises(SourceTemporarilyUnavailable):
+            open_original(doc)
+
+    def test_throttled_uses_largest_retry_after(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        doc, _, _ = make_external(priority=10)
+        make_external(priority=20, document=doc)
+        hints = iter([Throttled(12.2), Throttled(3)])
+        monkeypatch.setattr(
+            BackendDummyAdapter,
+            "open_stream",
+            lambda self, item: (_ for _ in ()).throw(next(hints)),
+        )
+        with pytest.raises(SourceTemporarilyUnavailable) as excinfo:
+            open_original(doc)
+        assert excinfo.value.wait == 13
+
+    def test_auth_expired_marks_account(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from sources.models import SourceAccount
+
+        doc, loc, _ = make_external()
+        monkeypatch.setattr(
+            BackendDummyAdapter,
+            "open_stream",
+            _failing(AuthExpired("token expired")),
+        )
+        with pytest.raises(SourceTemporarilyUnavailable):
+            open_original(doc)
+        account = SourceAccount.objects.get(pk=loc.drive.account_id)
+        assert account.status == SourceAccount.Status.REAUTH_REQUIRED
+        assert account.status_message == "token expired"
+
+    def test_original_file_raises_the_same_kinds(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        doc, _, backend = make_external()
+        backend.available = False
+        with pytest.raises(SourceTemporarilyUnavailable):
+            with original_file(doc):
+                pass  # pragma: no cover
+        backend.available = True
+        backend.delete("/Folder/doc.pdf")
+        with pytest.raises(OriginalMissing):
+            with original_file(doc):
+                pass  # pragma: no cover
+
+    def test_missing_ok_covers_both_kinds(self) -> None:
+        doc, _, backend = make_external()
+        backend.available = False
+        assert local_original(doc, missing_ok=True) == doc.source_path
+
+    def test_unavailable_factory(self) -> None:
+        doc, _, _ = make_external()
+        assert isinstance(unavailable(doc, []), OriginalMissing)
+        assert isinstance(
+            unavailable(doc, [("a", ItemNotFound("x")), ("b", FileNotFoundError())]),
+            OriginalMissing,
+        )
+        for exc in (SourceUnavailable("x"), PermissionError(), UnknownAdapter("x")):
+            assert isinstance(
+                unavailable(doc, [("a", exc)]),
+                SourceTemporarilyUnavailable,
+            )

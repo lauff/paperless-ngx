@@ -506,6 +506,7 @@ class SourceDriveSerializer(serializers.ModelSerializer):
             "active",
             "priority",
             "case_sensitive",
+            "photo_heuristic",
             "created",
             "health",
             "sync_state",

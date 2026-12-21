@@ -32,6 +32,11 @@
         <span class="badge text-bg-secondary ms-1 ignored-count">{{ ignoredCount() }}</span>
       </button>
       <ng-template ngbNavContent>
+        <div class="form-check form-switch mb-1">
+          <input id="photoHeuristic" type="checkbox" role="switch" class="form-check-input photo-heuristic" [ngModel]="!!drive()?.photo_heuristic" (ngModelChange)="setPhotoHeuristic($event)" [disabled]="savingPhotoHeuristic()">
+          <label class="form-check-label" for="photoHeuristic" i18n="@@sources.photos.label">Ignore photos automatically</label>
+        </div>
+        <p class="small text-muted" i18n="@@sources.photos.help">New images with camera data and hardly any text are ignored. Phone shots of documents with text are still indexed. Files that are already indexed stay. Re-included photos are not checked again.</p>
         <p class="small text-muted" i18n="@@sources.ignored.help">Single files that are not indexed although the rules include them. Re-including a file indexes it with the next sync.</p>
         @if (loadingIgnored()) {
           <output class="spinner-border spinner-border-sm" aria-hidden="true"></output>
@@ -43,8 +48,10 @@
               <span class="badge text-bg-light mx-2">
                 @if (item.reason === 'manual') {
                   <ng-container i18n="@@sources.ignored.manual">manual</ng-container>
-                } @else {
+                } @else if (item.reason === 'heuristic') {
                   <ng-container i18n="@@sources.ignored.heuristic">automatic</ng-container>
+                } @else {
+                  <ng-container i18n="@@sources.ignored.deleted">deleted</ng-container>
                 }
               </span>
               <span class="small text-muted me-2 d-none d-md-inline">{{ item.created | customDate }}</span>

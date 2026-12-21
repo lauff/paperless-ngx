@@ -20,19 +20,31 @@ Skipped files are counted per run (`ignored`, `filtered`, `unsupported` in the s
 
 ## Events
 
-| Situation                                               | Result                                                                                                                          | Counter                 |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| New file, size + hash (SHA-256 or source hash) known    | Attached to that document without download; a trashed document is restored                                                      | `attached`              |
-| New file, unknown content                               | Copied and queued for index-only consumption; the consumer attaches it to an identical document by SHA-256 or creates a new one | `queued`                |
-| Known file, same content, new path or name              | Location updated, no reprocessing                                                                                               | `moved` / `unchanged`   |
-| Known file, new content matching another document       | Location moves to that document                                                                                                 | `attached`              |
-| Known file, new content, document has other files       | Splits off: new document that starts with the old document's metadata                                                           | `split`                 |
-| Known file, new content, it is the document's only file | New version of the document (upstream versioning), metadata kept                                                                | `modified`              |
-| File deleted (or missing from a full listing)           | Location marked deleted; the document goes to the trash when its last file is gone and paperless holds no original of its own   | `deleted`               |
-| File reappears                                          | Location and document restored                                                                                                  | `restored` / `attached` |
-| Document was moved to the trash by a user               | Left in the trash                                                                                                               | `trashed`               |
+| Situation                                                       | Result                                                                                                                          | Counter                 |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| New file, size + hash (SHA-256 or source hash) known            | Attached to that document without download; a trashed document is restored                                                      | `attached`              |
+| New file, unknown content                                       | Copied and queued for index-only consumption; the consumer attaches it to an identical document by SHA-256 or creates a new one | `queued`                |
+| New image, drive has the photo heuristic on, looks like a photo | Not consumed; put on the ignore list (reason "heuristic"), see below                                                            | `heuristic`             |
+| Known file, same content, new path or name                      | Location updated, no reprocessing                                                                                               | `moved` / `unchanged`   |
+| Known file, new content matching another document               | Location moves to that document                                                                                                 | `attached`              |
+| Known file, new content, document has other files               | Splits off: new document that starts with the old document's metadata                                                           | `split`                 |
+| Known file, new content, it is the document's only file         | New version of the document (upstream versioning), metadata kept                                                                | `modified`              |
+| File deleted (or missing from a full listing)                   | Location marked deleted; the document goes to the trash when its last file is gone and paperless holds no original of its own   | `deleted`               |
+| File reappears                                                  | Location and document restored                                                                                                  | `restored` / `attached` |
+| Document was moved to the trash by a user                       | Left in the trash                                                                                                               | `trashed`               |
 
 Content is compared by the strongest fingerprint both sides have: SHA-256, then the source hash (Graph `quickXorHash`, also computed for local files), then cTag, then size and modification time.
+
+## Photo heuristic (optional)
+
+Photos are meant to be kept out with path rules (e.g. exclude `Camera Roll/`). For photos that still sit in document folders, a drive can switch on the photo heuristic (`photo_heuristic`, off by default; in the UI under "Ignored files" of the source). Code: `src/sources/photos.py`.
+
+- It checks only **new** images (`.jpg`, `.png`, `.tif`, `.heic`, …) after the duplicate match, on the borrowed copy, never on the file in the source. Files that are already indexed stay, also when the heuristic is switched on later; a copy of an indexed file is attached as usual.
+- Image signals give a score: camera make/model, exposure data, GPS and a typical camera aspect ratio (4:3, 3:2, 16:9 with at least 2 megapixels) count for a photo; scanner or scan-app names, scan resolutions (150 dpi and more), grayscale/bilevel images and paper aspect ratios (A series, Letter, Legal) count against it.
+- Only a photo suspect (score 2 or more, in practice: camera EXIF) gets a quick Tesseract pass on a grayscale copy of at most 2000 px. With at least `PAPERLESS_SOURCES_PHOTO_MIN_WORDS` words (default 15) it stays a document, so phone shots of receipts and letters are indexed. The pass uses `PAPERLESS_OCR_LANGUAGE` and stops after `PAPERLESS_SOURCES_PHOTO_OCR_TIMEOUT` seconds (default 60).
+- When in doubt the file is indexed: unreadable images, missing Tesseract, OCR errors and timeouts never lead to an ignored file.
+- A photo is put on the drive's ignore list with reason "heuristic" and is not downloaded again. Re-including it (`DELETE /api/sources/ignored/<id>/`, "Re-include" in the UI) records a `PhotoCheckExemption`, so the next sync indexes it and the heuristic never ignores it again.
+- Switching the heuristic off does not re-include files it ignored; they stay in the ignore list until re-included.
 
 ## Deleting and renaming in paperless
 
@@ -55,10 +67,29 @@ location, falling back to the next one:
 | Metadata                                                                                  | Original fetched once and cached like upstream; `original_size` is the size reported by the last sync, nothing is fetched for it.                                                                                             |
 | Reprocess, thumbnail regeneration, zone OCR, bulk download, email, workflow email/webhook | A _lease_ (`local_original`): a private copy below `PAPERLESS_SOURCES_TMP_DIR/leases`, shared by all calls for the same document in the same task or request and removed when it ends (or after 6 hours, e.g. after a crash). |
 
-If no location can be read, `OriginalUnavailable` is raised. It is a
-`FileNotFoundError`, so upstream code answers exactly as for a missing stored
-original (e.g. 404 on downloads). A document that has a stored original is
-always read from `MEDIA_ROOT`, even if a source contains a copy.
+A document that has a stored original is always read from `MEDIA_ROOT`,
+even if a source contains a copy.
+
+### When the source can't be reached
+
+If no location can be read, a subclass of `OriginalUnavailable` is raised.
+Which one depends on why the locations failed:
+
+| Case                                                                                       | Exception                      | API answer                                                               |
+| ------------------------------------------------------------------------------------------ | ------------------------------ | ------------------------------------------------------------------------ |
+| Every location is gone (`ItemNotFound`, missing file)                                      | `OriginalMissing`              | 404, as upstream for a missing original (it is a `FileNotFoundError`)    |
+| At least one location is only temporarily unreadable (offline, throttled, expired sign-in) | `SourceTemporarilyUnavailable` | 503 `{"detail": "..."}` with code `source_unavailable` and `Retry-After` |
+
+`Retry-After` is the largest delay a throttled adapter asked for, otherwise
+60 seconds. The detail text is generic; the adapter's message is only logged.
+An expired sign-in (`AuthExpired`) also marks the account as
+`reauth_required`, so the sources page asks for a new sign-in.
+
+DRF views (download, preview, metadata, bulk download) turn the 503 into a
+normal API error. Share links are plain Django views; there
+`sources.middleware.SourceUnavailableMiddleware` answers with a plain-text 503
+and `Retry-After`. Everything stored by paperless (document details, content,
+notes, thumbnails, archive PDFs) stays available while the source is offline.
 
 ## Page and file operations
 
