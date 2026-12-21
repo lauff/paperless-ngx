@@ -73,6 +73,7 @@ def connect(pairing: services.PairResult) -> Iterator:
     yield _connect
     for agent in agents:
         harness.run(agent.stop())
+    harness.close_db_connections()
 
 
 @pytest.fixture

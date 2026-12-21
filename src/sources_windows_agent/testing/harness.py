@@ -14,8 +14,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from typing import Any
 
+from asgiref.sync import sync_to_async
 from channels.routing import URLRouter
 from channels.testing import WebsocketCommunicator
+from django.db import connections
 
 from sources_windows_agent import bridge
 from sources_windows_agent.conf import SUBPROTOCOL
@@ -37,6 +39,17 @@ def application() -> Any:
 def run(coro: Coroutine[Any, Any, Any], timeout: float = 30) -> Any:
     """Run ``coro`` on the bridge loop and wait for its result."""
     return bridge.LOOP.run(coro, timeout=timeout)
+
+
+def close_db_connections() -> None:
+    """Close the connections the consumer opened in asgiref's shared thread.
+
+    ``database_sync_to_async`` runs on one process-wide executor thread when it
+    is not called from inside ``async_to_sync``. A connection left open there
+    outlives the test, and the next async test without database access fails
+    in Channels' ``close_old_connections``.
+    """
+    run(sync_to_async(connections.close_all, thread_sensitive=True)())
 
 
 def communicator(
