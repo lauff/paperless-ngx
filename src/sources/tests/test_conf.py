@@ -48,3 +48,22 @@ class TestConf:
         assert conf.cache_max_bytes() == 0
         settings.SOURCES_CACHE_TTL_SECONDS = 42
         assert conf.cache_ttl_seconds() == 42
+
+    def test_consume_concurrency_follows_task_workers(
+        self,
+        settings: Settings,
+    ) -> None:
+        settings.SOURCES_CONSUME_CONCURRENCY = None
+        settings.CELERY_WORKER_CONCURRENCY = 1
+        assert conf.consume_concurrency() == 2
+        settings.CELERY_WORKER_CONCURRENCY = 3
+        assert conf.consume_concurrency() == 2
+        settings.CELERY_WORKER_CONCURRENCY = 6
+        assert conf.consume_concurrency() == 5
+
+    def test_consume_concurrency_explicit(self, settings: Settings) -> None:
+        settings.CELERY_WORKER_CONCURRENCY = 8
+        settings.SOURCES_CONSUME_CONCURRENCY = 3
+        assert conf.consume_concurrency() == 3
+        settings.SOURCES_CONSUME_CONCURRENCY = 0
+        assert conf.consume_concurrency() == 1
