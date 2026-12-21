@@ -118,6 +118,7 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src/documents/bulk_download.py` | 4 | Bulk download reads originals via `local_original` |
 | `src/documents/management/commands/document_thumbnails.py` | 5 | Thumbnail regeneration reads originals via `local_original`, releases them per document |
 | `src/documents/workflows/actions.py` | 5 | Email and webhook actions attach the original of indexed documents |
+| `src/paperless_testing/migrations.py` | 2 | Test infrastructure: migration tests recreate the `ApplicationConfiguration` singleton after their flush, so later tests on the same worker find it (#145) |
 | `src/documents/zone_ocr.py` | 2 | Zone OCR falls back to the original of indexed documents |
 | `src/documents/sanity_checker.py` | 4 | Check the source locations of indexed documents instead of a stored original; location/trash consistency |
 | `src/documents/signals/handlers.py` | 5 | Do not move a (non-existent) original to `EMPTY_TRASH_DIR` for indexed documents; never move or delete a file inside a source folder (safety net) |

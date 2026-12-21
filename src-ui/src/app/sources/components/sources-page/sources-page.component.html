@@ -33,12 +33,12 @@
     @for (account of listedAccounts(); track account.id) {
       <li class="list-group-item d-flex align-items-center flex-wrap gap-2">
         <div class="me-auto">
-          <div class="fw-semibold">{{ account.name }}</div>
-          <div class="small text-muted">
-            {{ account.adapter_name || account.adapter_type }}
-            @if (account.username) {
-              · {{ account.username }}
+          <div class="fw-semibold account-label">{{ accountLabel(account) }}</div>
+          <div class="small text-muted account-details">
+            @if (accountSecondaryName(account); as secondary) {
+              {{ secondary }} ·
             }
+            {{ account.adapter_name || account.adapter_type }}
           </div>
         </div>
         @switch (account.status) {
@@ -109,7 +109,7 @@
               </span>
             </div>
             <div class="small text-muted">
-              {{ drive.account_name }} · <code>{{ drive.root_path }}</code>
+              <span class="drive-account">{{ driveAccountLabel(drive) }}</span> · <code>{{ drive.root_path }}</code>
               @if (drive.web_url) {
                 · <a [href]="drive.web_url" target="_blank" rel="noopener noreferrer" i18n="@@sources.page.openSource">Open</a>
               }

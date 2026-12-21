@@ -19,6 +19,7 @@ import {
   SourceAccount,
   SourceAdapterType,
   SourceDrive,
+  accountLabel,
   nameErrorMessage,
 } from '../../data/sources'
 import { SourcesService } from '../../services/sources.service'
@@ -44,6 +45,7 @@ const NEW_ACCOUNT_PREFIX = 'new:'
   ],
 })
 export class AddSourceDialogComponent implements OnInit {
+  readonly accountLabel = accountLabel
   private readonly sourcesService = inject(SourcesService)
   readonly activeModal = inject(NgbActiveModal)
 

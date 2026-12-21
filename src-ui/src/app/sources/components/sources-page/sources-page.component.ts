@@ -23,6 +23,8 @@ import {
   SourceAccount,
   SourceAdapterType,
   SourceDrive,
+  accountLabel,
+  accountSecondaryName,
   duplicateNameMessage,
   nameErrorMessage,
   nameKey,
@@ -298,6 +300,15 @@ export class SourcesPageComponent implements OnInit {
         )
       },
     })
+  }
+
+  readonly accountLabel = accountLabel
+  readonly accountSecondaryName = accountSecondaryName
+
+  /** The drive's account, labelled like in the accounts card. */
+  driveAccountLabel(drive: SourceDrive): string {
+    const account = this.accounts().find((a) => a.id === drive.account)
+    return account ? accountLabel(account) : (drive.account_name ?? '')
   }
 
   startRename(drive: SourceDrive) {

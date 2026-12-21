@@ -75,6 +75,22 @@ describe('AddSourceDialogComponent', () => {
     ])
   })
 
+  it('labels accounts by their sign-in name', () => {
+    component.accounts.set([
+      { ...oneDriveAccount, username: 'm@example.test' },
+      { ...oneDriveAccount, id: 6, username: 'other@example.test' },
+    ])
+    jest.spyOn(service, 'availableDrives').mockReturnValue(of([]))
+    fixture.detectChanges()
+    const options = Array.from(
+      fixture.nativeElement.querySelectorAll(
+        'option'
+      ) as NodeListOf<HTMLOptionElement>
+    ).map((o) => o.textContent.trim())
+    expect(options).toContain('m@example.test (OneDrive)')
+    expect(options).toContain('other@example.test (OneDrive)')
+  })
+
   it('preselects the only usable account', () => {
     component.accounts.set([
       { ...oneDriveAccount },
