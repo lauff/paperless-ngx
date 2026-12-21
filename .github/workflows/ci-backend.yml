@@ -101,6 +101,7 @@ jobs:
     name: "Python ${{ matrix.python-version }}"
     # FORK(sources): self-hosted runner for same-repo runs, see _fork/UPSTREAM.md
     runs-on: ${{ (vars.CI_RUNNER != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","paperless-ngx"]') || 'ubuntu-26.04' }}
+    timeout-minutes: 45 # FORK(sources): a hung self-hosted run must not block a runner for 6 hours
     permissions:
       contents: read
     strategy:
