@@ -19,6 +19,10 @@ class EventHandler:
     """Base class. Handlers must be idempotent: a page of events may be
     processed again after an aborted run."""
 
+    #: Set by the sync runner while it handles a full listing (initial
+    #: indexing, rule changes) rather than incremental changes.
+    full_listing: bool = False
+
     def __init__(self, drive: SourceDrive) -> None:
         self.drive = drive
 

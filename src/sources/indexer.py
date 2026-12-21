@@ -23,11 +23,16 @@ Per event:
    that starts with a copy of the old metadata; if it was the only location,
    the new content becomes a new version of the document (metadata kept).
 5. **New file:** attached to an existing document when size + source hash
-   match (no download); otherwise downloaded to a temporary copy and queued
-   for index-only consumption, which attaches it to an identical document
-   by SHA-256 or creates a new one. If the drive has the photo heuristic
-   enabled (#36), a new image that looks like a photo is not queued but
-   recorded as ignored (reason ``heuristic``), see :mod:`sources.photos`.
+   match (no download); otherwise queued for index-only consumption, which
+   attaches it to an identical document by SHA-256 or creates a new one.
+   If the drive has the photo heuristic enabled (#36), a new image that
+   looks like a photo is not consumed but recorded as ignored (reason
+   ``heuristic``), see :mod:`sources.photos`.
+
+Files to consume are not downloaded during the sync run: they go to the
+backlog (:mod:`sources.backlog`), which downloads them into a temporary copy
+and dispatches the consumption a few at a time (#35). The photo check runs
+there, on the downloaded copy.
 
 Handling is idempotent: a page may be processed again after an aborted run,
 and a file queued twice ends up as one location.
@@ -50,6 +55,7 @@ from documents.data_models import ConsumableDocument
 from documents.data_models import DocumentMetadataOverrides
 from documents.data_models import DocumentSource
 from documents.parsers import get_supported_file_extensions
+from sources import backlog
 from sources import conf
 from sources.access import BORROWED_DIR
 from sources.adapters import ChangeType
@@ -59,6 +65,7 @@ from sources.duplicates import store_location
 from sources.handlers import EventHandler
 from sources.models import DocumentLocation
 from sources.models import IgnoredItem
+from sources.models import PendingItem
 from sources.models import PhotoCheckExemption
 from sources.pathrules import RuleSet
 from sources.photos import check_image
@@ -75,6 +82,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("paperless.sources.indexer")
 
+PendingKind = PendingItem.Kind
+
 
 def dispatch_consume(
     input_doc: ConsumableDocument,
@@ -84,6 +93,21 @@ def dispatch_consume(
     from documents.tasks import consume_file
 
     transaction.on_commit(lambda: consume_file.delay(input_doc, overrides))
+
+
+def spec_item(spec: LocationSpec) -> SourceItem:
+    """The file described by a location spec, for adapter calls."""
+    from sources.adapters import SourceItem
+
+    return SourceItem(
+        external_id=spec.external_id,
+        path=spec.path,
+        size=spec.size,
+        etag=spec.etag or None,
+        ctag=spec.ctag or None,
+        source_hash=spec.source_hash or None,
+        modified=spec.modified,
+    )
 
 
 def workflow_path(drive: SourceDrive, path: str) -> PurePosixPath:
@@ -131,9 +155,11 @@ class IndexingHandler(EventHandler):
         item = event.item
         location = self._location(item)
         if event.type == ChangeType.DELETED:
+            backlog.discard(self.drive, item.external_id, item.path)
             return self._remove(location) if location else "skipped"
         reason = self.filter_reason(item)
         if reason:
+            backlog.discard(self.drive, item.external_id, item.path)
             if location is not None and self._remove(location) == "deleted":
                 return "excluded"
             return reason
@@ -150,6 +176,7 @@ class IndexingHandler(EventHandler):
             .exclude(external_id="")
             .exclude(external_id__in=seen_external_ids)
         )
+        backlog.discard_unseen(self.drive, seen_external_ids)
         return sum(1 for location in list(gone) if self._remove(location) == "deleted")
 
     # --- filter (#33) ----------------------------------------------------
@@ -286,14 +313,18 @@ class IndexingHandler(EventHandler):
         )
         if others or old.deleted_at is not None or old.filename:
             # Split off: a new document with a copy of the old metadata.
-            self._queue(
-                item,
+            self._enqueue(
                 self._spec(item, location.pk),
-                overrides=DocumentMetadataOverrides.from_document(old),
+                kind=PendingKind.SPLIT,
+                document_id=old.pk,
             )
             return "split"
         # The only file of the document changed: new version, metadata kept.
-        self._queue(item, self._spec(item, location.pk), root_document_id=old.pk)
+        self._enqueue(
+            self._spec(item, location.pk),
+            kind=PendingKind.MODIFIED,
+            document_id=old.pk,
+        )
         return "modified"
 
     def _new(self, item: SourceItem) -> str:
@@ -301,14 +332,7 @@ class IndexingHandler(EventHandler):
         if match is not None:
             store_location(match, self._spec(item), sha256=item.sha256 or "")
             return "attached"
-        copy = self.borrow(item)
-        try:
-            if self._looks_like_photo(item, copy):
-                return "heuristic"
-            self._queue(item, self._spec(item), copy=copy)
-        except BaseException:
-            copy.unlink(missing_ok=True)
-            raise
+        self._enqueue(self._spec(item))
         return "queued"
 
     # --- photo heuristic (#36) --------------------------------------------
@@ -358,6 +382,58 @@ class IndexingHandler(EventHandler):
             stamp = item.modified.timestamp()
             os.utime(target, (stamp, stamp))
         return target
+
+    def _enqueue(
+        self,
+        spec: LocationSpec,
+        *,
+        kind: str = "new",
+        document_id: int | None = None,
+    ) -> None:
+        """Put the file into the backlog; recent changes go first."""
+        backlog.enqueue(
+            self.drive,
+            spec,
+            kind=kind,
+            document_id=document_id,
+            priority=(
+                backlog.PRIORITY_BACKLOG
+                if self.full_listing
+                else backlog.PRIORITY_CHANGE
+            ),
+        )
+
+    def consume_pending(self, pending: PendingItem) -> None:
+        """Download a backlog file and dispatch its consumption (feeder)."""
+        from documents.models import Document
+
+        spec = backlog.spec_from_json(pending.spec, token=pending.token)
+        item = spec_item(spec)
+        document = None
+        if pending.document_id is not None:
+            document = Document.global_objects.filter(pk=pending.document_id).first()
+        if pending.kind == PendingKind.SPLIT and document is not None:
+            self._queue(
+                item,
+                spec,
+                overrides=DocumentMetadataOverrides.from_document(document),
+            )
+        elif pending.kind == PendingKind.MODIFIED and document is not None:
+            self._queue(item, spec, root_document_id=document.pk)
+        else:
+            copy = self.borrow(item)
+            try:
+                if self._looks_like_photo(item, copy):
+                    # Ignored from now on; nothing left to consume.
+                    PendingItem.objects.filter(
+                        pk=pending.pk,
+                        token=pending.token,
+                    ).delete()
+                    return
+                self._queue(item, spec, copy=copy)
+            except BaseException:
+                copy.unlink(missing_ok=True)
+                raise
 
     def _queue(
         self,

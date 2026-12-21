@@ -30,7 +30,7 @@
     }
   </div>
   <ul class="list-group list-group-flush accounts">
-    @for (account of accounts(); track account.id) {
+    @for (account of listedAccounts(); track account.id) {
       <li class="list-group-item d-flex align-items-center flex-wrap gap-2">
         <div class="me-auto">
           <div class="fw-semibold">{{ account.name }}</div>
@@ -67,6 +67,10 @@
   </ul>
 </div>
 
+@if (hasWindowsAgent()) {
+  <pngx-sources-windows-agents (changed)="reload()"></pngx-sources-windows-agents>
+}
+
 <!-- sources -->
 <div class="card">
   <div class="card-header">
@@ -84,6 +88,7 @@
                   @case ('ok') { <ng-container i18n="@@sources.status.ok">OK</ng-container> }
                   @case ('error') { <ng-container i18n="@@sources.status.error">Error</ng-container> }
                   @case ('reauth_required') { <ng-container i18n="@@sources.status.reauth">Sign-in required</ng-container> }
+                  @case ('offline') { <ng-container i18n="@@sources.status.offline">Offline</ng-container> }
                   @case ('inactive') { <ng-container i18n="@@sources.status.inactive">Inactive</ng-container> }
                   @default { <ng-container i18n="@@sources.status.never">Not synced yet</ng-container> }
                 }
@@ -104,6 +109,21 @@
                 <span class="text-muted"> ({{ countsSummary(drive) }})</span>
               }
             </div>
+            @if (hasBacklog(drive.backlog)) {
+              <div class="small mt-1 d-flex align-items-center flex-wrap gap-2 drive-backlog">
+                @if (backlogActive(drive.backlog)) {
+                  <span class="spinner-border spinner-border-sm text-primary" role="status"></span>
+                  <span class="backlog-progress" i18n="@@sources.backlog.progress">Indexing: {{ drive.backlog.pending }} waiting, {{ drive.backlog.processing }} in progress</span>
+                  <span class="text-muted backlog-eta">· {{ etaText(drive.backlog.eta_seconds) }}</span>
+                }
+                @if (drive.backlog.failed) {
+                  <span class="text-danger backlog-failed" i18n="@@sources.backlog.failed">{{ drive.backlog.failed }} failed</span>
+                  <button type="button" class="btn btn-sm btn-outline-danger py-0 retry-failed" (click)="retryFailed(drive)" [disabled]="retrying().has(drive.id)">
+                    <pngx-bs-icon name="arrow-repeat" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.backlog.retry">Retry failed</ng-container>
+                  </button>
+                }
+              </div>
+            }
             @if (drive.sync_state?.last_error) {
               <div class="small text-danger mt-1 drive-error">{{ drive.sync_state.last_error }}</div>
             }

@@ -5,6 +5,7 @@ from sources.models import DocumentLocation
 from sources.models import IgnoredItem
 from sources.models import OutboxItem
 from sources.models import PathRule
+from sources.models import PendingItem
 from sources.models import PhotoCheckExemption
 from sources.models import SourceAccount
 from sources.models import SourceDrive
@@ -96,3 +97,23 @@ class OutboxItemAdmin(admin.ModelAdmin):
 
     def has_change_permission(self, request, obj=None) -> bool:
         return False
+
+
+@admin.register(PendingItem)
+class PendingItemAdmin(admin.ModelAdmin):
+    list_display = ("drive", "path", "kind", "status", "priority", "attempts")
+    list_filter = ("status", "kind", "drive")
+    search_fields = ("path", "key", "last_error")
+    readonly_fields = ("spec", "token", "created", "claimed_at", "finished_at")
+    actions = ("retry",)
+
+    @admin.action(description=_("Queue again"))
+    def retry(self, request, queryset) -> None:
+        from sources import backlog
+
+        queryset.exclude(status=PendingItem.Status.PROCESSING).update(
+            status=PendingItem.Status.PENDING,
+            attempts=0,
+            token=backlog.new_token(),
+            finished_at=None,
+        )

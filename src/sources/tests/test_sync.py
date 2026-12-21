@@ -345,9 +345,13 @@ class TestTasks:
         inactive, _ = make_drive()
         inactive.active = False
         inactive.save()
-        with mock.patch.object(tasks.sync_drive, "delay") as delay:
+        with (
+            mock.patch.object(tasks.sync_drive, "delay") as delay,
+            mock.patch.object(tasks.feed_backlog, "delay") as feed,
+        ):
             assert tasks.sync_all_drives() == 2
         assert sorted(c.args[0] for c in delay.call_args_list) == sorted([a.pk, b.pk])
+        feed.assert_called_once_with()
 
 
 class TestBeatSchedule:

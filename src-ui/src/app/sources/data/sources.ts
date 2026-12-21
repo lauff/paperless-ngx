@@ -3,7 +3,7 @@
 export type RuleKind = 'include' | 'exclude'
 
 export type DriveHealth =
-  'ok' | 'error' | 'never' | 'inactive' | 'reauth_required'
+  'ok' | 'error' | 'never' | 'inactive' | 'reauth_required' | 'offline'
 
 export type AccountKind = 'personal' | 'business' | 'other'
 
@@ -47,6 +47,16 @@ export interface SyncState {
   warnings: string[]
 }
 
+/** Files of a drive waiting to be consumed (initial indexing, #35). */
+export interface BacklogProgress {
+  pending: number
+  processing: number
+  failed: number
+  done_last_hour: number
+  /** Estimate from the last hour's rate; null = no estimate yet */
+  eta_seconds: number | null
+}
+
 export interface RuleSpec {
   kind: RuleKind
   expression: string
@@ -82,6 +92,7 @@ export interface SourceDrive {
   document_count?: number
   rules?: RuleSpec[] | null
   sync_task_id?: string | null
+  backlog?: BacklogProgress
 }
 
 export interface DriveStatus {
@@ -95,6 +106,7 @@ export interface DriveStatus {
   adapter_type: string
   health: DriveHealth
   sync_state: SyncState | null
+  backlog?: BacklogProgress
 }
 
 export interface SourcesStatus {

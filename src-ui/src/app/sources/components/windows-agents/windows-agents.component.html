@@ -1,0 +1,114 @@
+<div class="card mb-4 windows-agents">
+  <div class="card-header d-flex align-items-center">
+    <h5 class="mb-0 me-auto" i18n="@@sources.agent.title">Windows PCs</h5>
+    <button type="button" class="btn btn-sm btn-outline-primary pair-pc" (click)="pair()">
+      <pngx-bs-icon name="plus-circle" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.agent.pair.title">Add Windows PC</ng-container>
+    </button>
+  </div>
+  <ul class="list-group list-group-flush devices">
+    @for (device of devices(); track device.id) {
+      <li class="list-group-item device" [class.opacity-75]="device.status === 'revoked'">
+        <div class="d-flex align-items-start flex-wrap gap-2">
+          <pngx-bs-icon name="microsoft" class="mt-1 text-muted"></pngx-bs-icon>
+          <div class="me-auto">
+            @if (editing() === device.id) {
+              <div class="input-group input-group-sm rename-form">
+                <input type="text" class="form-control rename-input" [(ngModel)]="editName" (keydown.enter)="saveRename(device)" (keydown.escape)="cancelRename()" maxlength="256" aria-label="Name" i18n-aria-label="@@sources.agent.name">
+                <button type="button" class="btn btn-primary save-rename" (click)="saveRename(device)" [disabled]="isBusy('device-' + device.id)" i18n="@@sources.save">Save</button>
+                <button type="button" class="btn btn-outline-secondary cancel-rename" (click)="cancelRename()" i18n="@@sources.cancel">Cancel</button>
+              </div>
+            } @else {
+              <div class="fw-semibold">
+                {{ device.name }}
+                <span class="badge ms-1 device-status {{ statusClass(device.status) }}">
+                  @switch (device.status) {
+                    @case ('online') { <ng-container i18n="@@sources.agent.status.online">Online</ng-container> }
+                    @case ('paused') { <ng-container i18n="@@sources.agent.status.paused">Paused</ng-container> }
+                    @case ('update_required') { <ng-container i18n="@@sources.agent.status.updateRequired">Update required</ng-container> }
+                    @case ('revoked') { <ng-container i18n="@@sources.agent.status.revoked">Pairing revoked</ng-container> }
+                    @default { <ng-container i18n="@@sources.agent.status.offline">Offline</ng-container> }
+                  }
+                </span>
+              </div>
+            }
+            <div class="small text-muted device-details">
+              @if (device.hostname) {
+                {{ device.hostname }} ·
+              }
+              @if (device.agent_version) {
+                <ng-container i18n="@@sources.agent.version">Agent {{ device.agent_version }}</ng-container>
+              }
+              @if (device.status === 'online' || device.status === 'paused') {
+                @if (device.connected_since) {
+                  · <ng-container i18n="@@sources.agent.connectedSince">connected since {{ device.connected_since | customDate:'medium' }}</ng-container>
+                }
+              } @else if (device.last_seen) {
+                · <ng-container i18n="@@sources.agent.lastSeen">last seen {{ device.last_seen | customDate:'medium' }}</ng-container>
+              } @else {
+                · <ng-container i18n="@@sources.agent.neverConnected">not connected yet</ng-container>
+              }
+            </div>
+            @if (device.update_required) {
+              <div class="small text-warning mt-1 device-update" i18n="@@sources.agent.updateHint">This agent version is not supported by the server. Please update the agent on the PC.</div>
+            }
+          </div>
+          <div class="btn-toolbar gap-2">
+            @if (editing() !== device.id) {
+              <button type="button" class="btn btn-sm btn-outline-secondary rename" (click)="startRename(device)" title="Rename" i18n-title="@@sources.agent.rename">
+                <pngx-bs-icon name="pencil"></pngx-bs-icon>
+              </button>
+            }
+            @if (!device.revoked) {
+              <button type="button" class="btn btn-sm btn-outline-warning revoke" (click)="revoke(device)" i18n="@@sources.agent.revoke">Revoke</button>
+            }
+            <button type="button" class="btn btn-sm btn-outline-danger remove-device" (click)="remove(device)" title="Remove PC" i18n-title="@@sources.agent.removeTitle">
+              <pngx-bs-icon name="trash"></pngx-bs-icon>
+            </button>
+          </div>
+        </div>
+
+        <!-- shared folders -->
+        <ul class="list-unstyled ms-4 mt-2 mb-0 shares">
+          @for (share of device.shares; track share.id) {
+            <li class="d-flex align-items-center flex-wrap gap-2 py-1 border-top share" [class.opacity-75]="!share.present">
+              <pngx-bs-icon name="folder" class="text-muted"></pngx-bs-icon>
+              <div class="me-auto">
+                <span class="fw-semibold">{{ share.name }}</span>
+                @if (share.native_root) {
+                  <code class="ms-1 small">{{ share.native_root }}</code>
+                }
+                @switch (share.state) {
+                  @case ('enabled') { <span class="badge text-bg-success ms-1 share-state" i18n="@@sources.agent.share.enabled">Indexed</span> }
+                  @case ('disabled') { <span class="badge text-bg-secondary ms-1 share-state" i18n="@@sources.agent.share.disabled">Not indexed</span> }
+                  @default { <span class="badge text-bg-primary ms-1 share-state" i18n="@@sources.agent.share.pending">New</span> }
+                }
+                @if (share.uploads_allowed) {
+                  <span class="badge text-bg-light border ms-1 share-uploads" title="Set on the PC; Paperless rules decide which uploads go here." i18n-title="@@sources.agent.share.uploadsHint">
+                    <pngx-bs-icon name="file-earmark-arrow-up" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.agent.share.uploads">Uploads allowed</ng-container>
+                  </span>
+                }
+                @if (!share.present) {
+                  <span class="badge text-bg-warning ms-1 share-missing" i18n="@@sources.agent.share.missing">No longer shared by the PC</span>
+                }
+                @if (share.drive_name && share.drive_name !== share.name) {
+                  <span class="small text-muted ms-1 share-drive" i18n="@@sources.agent.share.source">(source "{{ share.drive_name }}")</span>
+                }
+              </div>
+              @if (share.state === 'enabled') {
+                <button type="button" class="btn btn-sm btn-outline-secondary disable-share" (click)="disable(share)" [disabled]="isBusy('share-' + share.id)" i18n="@@sources.agent.share.disable">Stop indexing</button>
+              } @else if (canEnable(device, share)) {
+                <button type="button" class="btn btn-sm btn-outline-primary enable-share" (click)="enable(share)" [disabled]="isBusy('share-' + share.id)" i18n="@@sources.agent.share.enable">Index</button>
+              }
+            </li>
+          } @empty {
+            <li class="small text-muted py-1 no-shares" i18n="@@sources.agent.noShares">No shared folders yet. Add folders in the agent on the PC.</li>
+          }
+        </ul>
+      </li>
+    } @empty {
+      @if (!loading()) {
+        <li class="list-group-item text-muted no-devices" i18n="@@sources.agent.noDevices">No PC paired yet.</li>
+      }
+    }
+  </ul>
+</div>

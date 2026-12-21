@@ -136,6 +136,14 @@ export class SourcesService {
     )
   }
 
+  /** Queues the drive's failed backlog files again. */
+  retryFailed(id: number): Observable<{ queued: number }> {
+    return this.http.post<{ queued: number }>(
+      this.url(`drives/${id}/retry-failed/`),
+      {}
+    )
+  }
+
   defaultRules(): Observable<RuleSpec[]> {
     return this.http.get<RuleSpec[]>(this.url('drives/default-rules/'))
   }

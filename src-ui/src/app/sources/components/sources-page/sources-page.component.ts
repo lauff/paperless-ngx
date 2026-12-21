@@ -1,8 +1,16 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core'
+import {
+  Component,
+  DestroyRef,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core'
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop'
 import { FormsModule } from '@angular/forms'
 import { ActivatedRoute, Router } from '@angular/router'
 import { NgbDropdownModule, NgbModal } from '@ng-bootstrap/ng-bootstrap'
-import { forkJoin } from 'rxjs'
+import { forkJoin, interval } from 'rxjs'
 import { BootstrapIconComponent } from 'src/app/components/common/bootstrap-icon/bootstrap-icon.component'
 import { ConfirmDialogComponent } from 'src/app/components/common/confirm-dialog/confirm-dialog.component'
 import { PageHeaderComponent } from 'src/app/components/common/page-header/page-header.component'
@@ -10,14 +18,20 @@ import { CustomDatePipe } from 'src/app/pipes/custom-date.pipe'
 import { ToastService } from 'src/app/services/toast.service'
 import {
   AccountKind,
+  BacklogProgress,
   DriveHealth,
   SourceAccount,
   SourceAdapterType,
   SourceDrive,
 } from '../../data/sources'
+import { WINDOWS_AGENT_ADAPTER } from '../../data/windows-agent'
 import { SourcesService } from '../../services/sources.service'
 import { AddSourceDialogComponent } from '../add-source-dialog/add-source-dialog.component'
 import { DriveRulesDialogComponent } from '../drive-rules-dialog/drive-rules-dialog.component'
+import { WindowsAgentsComponent } from '../windows-agents/windows-agents.component'
+
+/** How often the page refreshes while a drive's backlog is being worked off. */
+export const BACKLOG_REFRESH_MS = 30000
 
 /** Navigates the browser; replaced in tests. */
 export const browserNavigation = {
@@ -39,6 +53,7 @@ export const browserNavigation = {
     BootstrapIconComponent,
     PageHeaderComponent,
     CustomDatePipe,
+    WindowsAgentsComponent,
   ],
 })
 export class SourcesPageComponent implements OnInit {
@@ -47,6 +62,7 @@ export class SourcesPageComponent implements OnInit {
   private readonly toastService = inject(ToastService)
   private readonly route = inject(ActivatedRoute)
   private readonly router = inject(Router)
+  private readonly destroyRef = inject(DestroyRef)
 
   readonly loading = signal(true)
   readonly enabled = signal(true)
@@ -54,6 +70,21 @@ export class SourcesPageComponent implements OnInit {
   readonly drives = signal<SourceDrive[]>([])
   readonly adapters = signal<SourceAdapterType[]>([])
   readonly syncing = signal<Set<number>>(new Set())
+  readonly retrying = signal<Set<number>>(new Set())
+
+  /** Some drive still has files waiting or being consumed. */
+  readonly backlogRunning = computed(() =>
+    this.drives().some((d) => this.backlogActive(d.backlog))
+  )
+
+  /** Windows PCs are listed in their own card, not as accounts. */
+  readonly listedAccounts = computed(() =>
+    this.accounts().filter((a) => a.adapter_type !== WINDOWS_AGENT_ADAPTER)
+  )
+
+  readonly hasWindowsAgent = computed(() =>
+    this.adapters().some((a) => a.type_key === WINDOWS_AGENT_ADAPTER)
+  )
 
   readonly signInAdapters = computed(() =>
     this.adapters().filter((a) => a.capabilities.interactive_auth)
@@ -62,6 +93,20 @@ export class SourcesPageComponent implements OnInit {
   ngOnInit() {
     this.handleReturnFromSignIn()
     this.reload()
+    // poll only while an initial indexing is running
+    interval(BACKLOG_REFRESH_MS)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (!this.loading() && this.backlogRunning()) this.refreshDrives()
+      })
+  }
+
+  /** Reloads only the drives, quietly (backlog progress). */
+  refreshDrives() {
+    this.sourcesService.listDrives().subscribe({
+      next: (drives) => this.drives.set(drives),
+      error: () => {},
+    })
   }
 
   reload() {
@@ -180,8 +225,11 @@ export class SourcesPageComponent implements OnInit {
       scrollable: true,
     })
     const dialog: AddSourceDialogComponent = modal.componentInstance
-    dialog.accounts.set(this.accounts())
-    dialog.adapters.set(this.adapters())
+    // Windows PCs are added by pairing, not in this dialog
+    dialog.accounts.set(this.listedAccounts())
+    dialog.adapters.set(
+      this.adapters().filter((a) => a.type_key !== WINDOWS_AGENT_ADAPTER)
+    )
     dialog.succeeded.subscribe((drive) => {
       this.toastService.showInfo(
         $localize`:@@sources.page.added:Source "${drive.name}:name:" added.`
@@ -221,13 +269,27 @@ export class SourcesPageComponent implements OnInit {
   }
 
   private setSyncing(id: number, value: boolean) {
-    const next = new Set(this.syncing())
-    if (value) {
-      next.add(id)
-    } else {
-      next.delete(id)
-    }
-    this.syncing.set(next)
+    this.syncing.set(toggled(this.syncing(), id, value))
+  }
+
+  retryFailed(drive: SourceDrive) {
+    this.retrying.set(toggled(this.retrying(), drive.id, true))
+    this.sourcesService.retryFailed(drive.id).subscribe({
+      next: ({ queued }) => {
+        this.retrying.set(toggled(this.retrying(), drive.id, false))
+        this.toastService.showInfo(
+          $localize`:@@sources.page.retryQueued:${queued}:count: failed files of "${drive.name}:name:" queued again.`
+        )
+        this.refreshDrives()
+      },
+      error: (e) => {
+        this.retrying.set(toggled(this.retrying(), drive.id, false))
+        this.toastService.showError(
+          $localize`:@@sources.page.retryFailedError:The failed files could not be queued again.`,
+          e
+        )
+      },
+    })
   }
 
   toggleActive(drive: SourceDrive) {
@@ -279,10 +341,41 @@ export class SourcesPageComponent implements OnInit {
       case 'error':
         return 'text-bg-danger'
       case 'reauth_required':
+      case 'offline':
         return 'text-bg-warning'
       default:
         return 'text-bg-secondary'
     }
+  }
+
+  /** Files waiting or being consumed. */
+  backlogActive(backlog: BacklogProgress | undefined): boolean {
+    return !!backlog && backlog.pending + backlog.processing > 0
+  }
+
+  /** Anything to show: work left or failed files. */
+  hasBacklog(backlog: BacklogProgress | undefined): boolean {
+    return this.backlogActive(backlog) || (backlog?.failed ?? 0) > 0
+  }
+
+  /** "about 3 h" style estimate of the time left. */
+  etaText(seconds: number | null | undefined): string {
+    if (seconds === null || seconds === undefined) {
+      return $localize`:@@sources.backlog.etaUnknown:estimating time left`
+    }
+    if (seconds < 60) {
+      return $localize`:@@sources.backlog.etaUnderMinute:less than a minute left`
+    }
+    if (seconds < 3600) {
+      const minutes = Math.round(seconds / 60)
+      return $localize`:@@sources.backlog.etaMinutes:about ${minutes}:count: min left`
+    }
+    if (seconds < 48 * 3600) {
+      const hours = Math.round(seconds / 3600)
+      return $localize`:@@sources.backlog.etaHours:about ${hours}:count: h left`
+    }
+    const days = Math.round(seconds / 86400)
+    return $localize`:@@sources.backlog.etaDays:about ${days}:count: days left`
   }
 
   countsSummary(drive: SourceDrive): string {
@@ -292,4 +385,14 @@ export class SourcesPageComponent implements OnInit {
       .map(([key, value]) => `${key}: ${value}`)
       .join(', ')
   }
+}
+
+function toggled(set: Set<number>, id: number, value: boolean): Set<number> {
+  const next = new Set(set)
+  if (value) {
+    next.add(id)
+  } else {
+    next.delete(id)
+  }
+  return next
 }

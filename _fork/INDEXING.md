@@ -20,18 +20,18 @@ Skipped files are counted per run (`ignored`, `filtered`, `unsupported` in the s
 
 ## Events
 
-| Situation                                                       | Result                                                                                                                          | Counter                 |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| New file, size + hash (SHA-256 or source hash) known            | Attached to that document without download; a trashed document is restored                                                      | `attached`              |
-| New file, unknown content                                       | Copied and queued for index-only consumption; the consumer attaches it to an identical document by SHA-256 or creates a new one | `queued`                |
-| New image, drive has the photo heuristic on, looks like a photo | Not consumed; put on the ignore list (reason "heuristic"), see below                                                            | `heuristic`             |
-| Known file, same content, new path or name                      | Location updated, no reprocessing                                                                                               | `moved` / `unchanged`   |
-| Known file, new content matching another document               | Location moves to that document                                                                                                 | `attached`              |
-| Known file, new content, document has other files               | Splits off: new document that starts with the old document's metadata                                                           | `split`                 |
-| Known file, new content, it is the document's only file         | New version of the document (upstream versioning), metadata kept                                                                | `modified`              |
-| File deleted (or missing from a full listing)                   | Location marked deleted; the document goes to the trash when its last file is gone and paperless holds no original of its own   | `deleted`               |
-| File reappears                                                  | Location and document restored                                                                                                  | `restored` / `attached` |
-| Document was moved to the trash by a user                       | Left in the trash                                                                                                               | `trashed`               |
+| Situation                                                       | Result                                                                                                                        | Counter                 |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| New file, size + hash (SHA-256 or source hash) known            | Attached to that document without download; a trashed document is restored                                                    | `attached`              |
+| New file, unknown content                                       | Queued (see [Backlog](#backlog)); the consumer attaches it to an identical document by SHA-256 or creates a new one           | `queued`                |
+| New image, drive has the photo heuristic on, looks like a photo | Queued; when the backlog downloads it, it is not consumed but put on the ignore list (reason "heuristic"), see below          | `queued`                |
+| Known file, same content, new path or name                      | Location updated, no reprocessing                                                                                             | `moved` / `unchanged`   |
+| Known file, new content matching another document               | Location moves to that document                                                                                               | `attached`              |
+| Known file, new content, document has other files               | Splits off: new document that starts with the old document's metadata                                                         | `split`                 |
+| Known file, new content, it is the document's only file         | New version of the document (upstream versioning), metadata kept                                                              | `modified`              |
+| File deleted (or missing from a full listing)                   | Location marked deleted; the document goes to the trash when its last file is gone and paperless holds no original of its own | `deleted`               |
+| File reappears                                                  | Location and document restored                                                                                                | `restored` / `attached` |
+| Document was moved to the trash by a user                       | Left in the trash                                                                                                             | `trashed`               |
 
 Content is compared by the strongest fingerprint both sides have: SHA-256, then the source hash (Graph `quickXorHash`, also computed for local files), then cTag, then size and modification time.
 
@@ -39,12 +39,25 @@ Content is compared by the strongest fingerprint both sides have: SHA-256, then 
 
 Photos are meant to be kept out with path rules (e.g. exclude `Camera Roll/`). For photos that still sit in document folders, a drive can switch on the photo heuristic (`photo_heuristic`, off by default; in the UI under "Ignored files" of the source). Code: `src/sources/photos.py`.
 
-- It checks only **new** images (`.jpg`, `.png`, `.tif`, `.heic`, …) after the duplicate match, on the borrowed copy, never on the file in the source. Files that are already indexed stay, also when the heuristic is switched on later; a copy of an indexed file is attached as usual.
+- It checks only **new** images (`.jpg`, `.png`, `.tif`, `.heic`, …) after the duplicate match, on the copy the [backlog](#backlog) downloads, never on the file in the source. Files that are already indexed stay, also when the heuristic is switched on later; a copy of an indexed file is attached as usual.
 - Image signals give a score: camera make/model, exposure data, GPS and a typical camera aspect ratio (4:3, 3:2, 16:9 with at least 2 megapixels) count for a photo; scanner or scan-app names, scan resolutions (150 dpi and more), grayscale/bilevel images and paper aspect ratios (A series, Letter, Legal) count against it.
 - Only a photo suspect (score 2 or more, in practice: camera EXIF) gets a quick Tesseract pass on a grayscale copy of at most 2000 px. With at least `PAPERLESS_SOURCES_PHOTO_MIN_WORDS` words (default 15) it stays a document, so phone shots of receipts and letters are indexed. The pass uses `PAPERLESS_OCR_LANGUAGE` and stops after `PAPERLESS_SOURCES_PHOTO_OCR_TIMEOUT` seconds (default 60).
 - When in doubt the file is indexed: unreadable images, missing Tesseract, OCR errors and timeouts never lead to an ignored file.
 - A photo is put on the drive's ignore list with reason "heuristic" and is not downloaded again. Re-including it (`DELETE /api/sources/ignored/<id>/`, "Re-include" in the UI) records a `PhotoCheckExemption`, so the next sync indexes it and the heuristic never ignores it again.
 - Switching the heuristic off does not re-include files it ignored; they stay in the ignore list until re-included.
+
+## Backlog
+
+A sync run never downloads files. Files that have to be consumed (new files, new versions, split-off copies) are stored as `PendingItem` rows, and the feeder (`src/sources/backlog.py`) downloads and dispatches them a few at a time. This keeps the initial indexing of a large collection (#35) robust:
+
+- **Limited concurrency.** At most `PAPERLESS_SOURCES_CONSUME_CONCURRENCY` (default 2) backlog files are consumed at once. The backlog never floods the Celery queue, the temporary directory or the source's rate limits, and documents from the consume folder, mail or the API are not stuck behind it. Each finished consumption feeds the next file; the sync schedule also feeds (e.g. after a restart).
+- **Resumable.** Rows live in the database, so a restart continues where it stopped. Every page of a listing is committed, so an interrupted initial listing keeps what it queued. A file reported again with the same content keeps its row (no second consumption); a claimed file whose consumption never reports back is fed again after 2 hours.
+- **Changes first.** Files from incremental syncs (just saved by a user) are fed before the backlog of a full listing.
+- **Bounded retries.** A failed download or consumption is retried up to `PAPERLESS_SOURCES_MAX_ATTEMPTS` (default 3) times, then the file is marked failed with its last error. A new version of the file queues it again; `POST /api/sources/drives/{id}/retry-failed/` (or the admin action) queues all failed files of a drive again. A source that is offline, throttled or needs a new sign-in pauses its backlog without using up attempts.
+- **Follows the source.** A queued file that is deleted, excluded or missing from a full listing leaves the queue.
+- **Progress.** The drive endpoints (`/api/sources/drives/`, `/api/sources/status/`) report `backlog`: `pending`, `processing`, `failed`, `done_last_hour` and `eta_seconds` (from the last hour's rate). Finished rows are kept for 24 hours for this estimate.
+
+Consumption completes a row when the consumer stores the file's location; any other end of the `consume_file` task counts as a failed attempt. Each row carries a token that changes whenever it is queued or claimed, so a late result of an outdated consumption never completes a newer change. Prioritizing by folder is not implemented.
 
 ## Deleting and renaming in paperless
 
@@ -137,3 +150,7 @@ container (`:ro`). OneDrive/SharePoint sources have no write operations.
 `document_exporter` writes references for indexed documents instead of
 their originals and exports the sources tables without credentials;
 `document_importer` restores them. Details: [EXPORT.md](EXPORT.md).
+
+## End-to-end test
+
+`src/sources/tests/test_e2e.py` runs the whole lifecycle in one scenario with a local share (local adapter) and a OneDrive (Graph adapter against the in-memory Graph fake): first sync with photos and videos filtered, PDF and image scans consumed, an identical file in both sources grouped into one document, a single scan ignored, metadata edited and blocked operations rejected through the REST API, a document deleted and the trash emptied, files moved, modified and deleted in the sources, and a new upload written once into the OneDrive. After every step a ledger compares both sources with what the user (and the one upload) changed; a failure names each file that was created, removed or changed (checksum, size, modification time).

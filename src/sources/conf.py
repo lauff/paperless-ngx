@@ -77,3 +77,13 @@ def upload_approval() -> str:
 def upload_default_path() -> str:
     """Target template for uploads without a storage path ("" = none)."""
     return str(getattr(settings, "SOURCES_UPLOAD_DEFAULT_PATH", "") or "").strip()
+
+
+def consume_concurrency() -> int:
+    """Backlog files consumed at the same time (at least 1)."""
+    return max(1, int(getattr(settings, "SOURCES_CONSUME_CONCURRENCY", 2) or 1))
+
+
+def max_attempts() -> int:
+    """Attempts per backlog file before it is marked failed (at least 1)."""
+    return max(1, int(getattr(settings, "SOURCES_MAX_ATTEMPTS", 3) or 1))

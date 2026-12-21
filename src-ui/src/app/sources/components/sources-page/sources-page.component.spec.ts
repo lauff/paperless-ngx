@@ -19,9 +19,12 @@ import {
   SourceDrive,
 } from '../../data/sources'
 import { SourcesService } from '../../services/sources.service'
+import { WindowsAgentService } from '../../services/windows-agent.service'
 import { AddSourceDialogComponent } from '../add-source-dialog/add-source-dialog.component'
 import { DriveRulesDialogComponent } from '../drive-rules-dialog/drive-rules-dialog.component'
+import { WindowsAgentsComponent } from '../windows-agents/windows-agents.component'
 import {
+  BACKLOG_REFRESH_MS,
   SourcesPageComponent,
   browserNavigation,
 } from './sources-page.component'
@@ -383,7 +386,179 @@ describe('SourcesPageComponent', () => {
     create()
     expect(component.healthClass('reauth_required')).toBe('text-bg-warning')
     expect(component.healthClass('error')).toBe('text-bg-danger')
+    expect(component.healthClass('offline')).toBe('text-bg-warning')
     expect(component.healthClass('never')).toBe('text-bg-secondary')
     expect(component.adapterOf(accounts[1])?.display_name).toBe('OneDrive')
+  })
+
+  describe('with the Windows agent installed', () => {
+    const agentAdapter: SourceAdapterType = {
+      type_key: 'windows_agent',
+      display_name: 'Windows PC',
+      capabilities: { ...caps, push_notifications: true },
+    }
+    const agentAccount: SourceAccount = {
+      id: 3,
+      adapter_type: 'windows_agent',
+      adapter_name: 'Windows PC',
+      name: 'Office PC',
+      kind: 'other',
+      status: 'ok',
+    }
+
+    beforeEach(() => {
+      ;(service.adapters as jest.Mock).mockReturnValue(
+        of([...adapters, agentAdapter])
+      )
+      ;(service.listAccounts as jest.Mock).mockReturnValue(
+        of([...accounts, agentAccount])
+      )
+      jest
+        .spyOn(TestBed.inject(WindowsAgentService), 'listDevices')
+        .mockReturnValue(of([]))
+    })
+
+    it('shows the Windows PCs card and lists PCs only there', () => {
+      create()
+      expect(component.hasWindowsAgent()).toBe(true)
+      expect(
+        fixture.debugElement.query(By.directive(WindowsAgentsComponent))
+      ).not.toBeNull()
+      expect(
+        fixture.debugElement.queryAll(By.css('.accounts li'))
+      ).toHaveLength(2)
+      expect(component.listedAccounts().map((a) => a.id)).toEqual([1, 2])
+    })
+
+    it('reloads the sources when the Windows PCs change', () => {
+      create()
+      fixture.debugElement
+        .query(By.directive(WindowsAgentsComponent))
+        .componentInstance.changed.emit()
+      expect(service.listDrives).toHaveBeenCalledTimes(2)
+    })
+
+    it('does not offer Windows PCs in the add-source dialog', () => {
+      create()
+      jest.spyOn(service, 'defaultRules').mockReturnValue(of([]))
+      fixture.debugElement.query(By.css('.add-source')).nativeElement.click()
+      const dialog = modal.componentInstance as AddSourceDialogComponent
+      expect(dialog.accounts()).toEqual(accounts)
+      expect(dialog.adapters()).toEqual(adapters)
+    })
+  })
+
+  it('hides the Windows PCs card without the agent adapter', () => {
+    create()
+    expect(component.hasWindowsAgent()).toBe(false)
+    expect(
+      fixture.debugElement.query(By.directive(WindowsAgentsComponent))
+    ).toBeNull()
+  })
+
+  describe('backlog', () => {
+    const backlog = (overrides = {}) => ({
+      pending: 0,
+      processing: 0,
+      failed: 0,
+      done_last_hour: 0,
+      eta_seconds: null,
+      ...overrides,
+    })
+    const withBacklog = (b0: object, b1: object): SourceDrive[] => [
+      { ...drives[0], backlog: backlog(b0) },
+      { ...drives[1], backlog: backlog(b1) },
+    ]
+
+    afterEach(() => jest.useRealTimers())
+
+    it('shows progress and failed files only when there are any', () => {
+      ;(service.listDrives as jest.Mock).mockReturnValue(
+        of(
+          withBacklog(
+            { pending: 120, processing: 2, eta_seconds: 3 * 3600 },
+            {}
+          )
+        )
+      )
+      create()
+      const els = fixture.debugElement.queryAll(By.css('.drive'))
+      const first = els[0].query(By.css('.drive-backlog')).nativeElement
+      expect(first.textContent).toContain('120 waiting, 2 in progress')
+      expect(first.textContent).toContain('about 3 h left')
+      expect(els[0].query(By.css('.retry-failed'))).toBeNull()
+      expect(els[1].query(By.css('.drive-backlog'))).toBeNull()
+    })
+
+    it('offers to retry failed files', () => {
+      ;(service.listDrives as jest.Mock).mockReturnValue(
+        of(withBacklog({ failed: 4 }, {}))
+      )
+      create()
+      const el = fixture.debugElement.query(By.css('.drive-backlog'))
+      expect(el.query(By.css('.backlog-progress'))).toBeNull()
+      expect(el.nativeElement.textContent).toContain('4 failed')
+      const retry = jest
+        .spyOn(service, 'retryFailed')
+        .mockReturnValue(of({ queued: 4 }))
+      const info = jest.spyOn(toast, 'showInfo')
+      el.query(By.css('.retry-failed')).nativeElement.click()
+      expect(retry).toHaveBeenCalledWith(10)
+      expect(info).toHaveBeenCalledWith(expect.stringContaining('4 failed'))
+      expect(service.listDrives).toHaveBeenCalledTimes(2)
+      expect(component.retrying().size).toBe(0)
+    })
+
+    it('keeps the retry button disabled while the request runs and reports errors', () => {
+      ;(service.listDrives as jest.Mock).mockReturnValue(
+        of(withBacklog({ failed: 1 }, {}))
+      )
+      create()
+      const response = new Subject<{ queued: number }>()
+      jest.spyOn(service, 'retryFailed').mockReturnValue(response)
+      const error = jest.spyOn(toast, 'showError')
+      const button = fixture.debugElement.query(By.css('.retry-failed'))
+      button.nativeElement.click()
+      fixture.detectChanges()
+      expect(button.nativeElement.disabled).toBe(true)
+      response.error(new Error('500'))
+      fixture.detectChanges()
+      expect(error).toHaveBeenCalled()
+      expect(button.nativeElement.disabled).toBe(false)
+    })
+
+    it('refreshes the drives only while a backlog is running', () => {
+      jest.useFakeTimers()
+      const list = service.listDrives as jest.Mock
+      list.mockReturnValue(of(withBacklog({ pending: 5 }, {})))
+      create()
+      expect(component.backlogRunning()).toBe(true)
+      jest.advanceTimersByTime(BACKLOG_REFRESH_MS)
+      expect(list).toHaveBeenCalledTimes(2)
+      // backlog done: no more polling
+      list.mockReturnValue(of(withBacklog({}, { failed: 1 })))
+      jest.advanceTimersByTime(BACKLOG_REFRESH_MS)
+      expect(list).toHaveBeenCalledTimes(3)
+      expect(component.backlogRunning()).toBe(false)
+      jest.advanceTimersByTime(BACKLOG_REFRESH_MS * 3)
+      expect(list).toHaveBeenCalledTimes(3)
+      // quiet: errors of background refreshes are not shown
+      list.mockReturnValue(throwError(() => new Error('500')))
+      const error = jest.spyOn(toast, 'showError')
+      component.refreshDrives()
+      expect(error).not.toHaveBeenCalled()
+      fixture.destroy()
+    })
+
+    it('formats the time left', () => {
+      create()
+      expect(component.etaText(null)).toBe('estimating time left')
+      expect(component.etaText(30)).toBe('less than a minute left')
+      expect(component.etaText(25 * 60)).toBe('about 25 min left')
+      expect(component.etaText(3 * 3600 + 600)).toBe('about 3 h left')
+      expect(component.etaText(5 * 86400)).toBe('about 5 days left')
+      expect(component.hasBacklog(undefined)).toBe(false)
+      expect(component.backlogActive(undefined)).toBe(false)
+    })
   })
 })

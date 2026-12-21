@@ -44,6 +44,7 @@ FORK_OWNED = (
     "src/paperless/settings/sources.py",
     "src-ui/src/app/sources/",
     "src-ui/src/locale/fork/",
+    "src-ui/e2e/sources/",
     ".github/workflows/fork-",
     "docker/rootfs/etc/s6-overlay/s6-rc.d/svc-sources-",
     "docker/rootfs/etc/s6-overlay/s6-rc.d/user/contents.d/svc-sources-",

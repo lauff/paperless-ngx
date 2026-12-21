@@ -50,6 +50,8 @@ def sync_all_drives() -> int:
     ids = list(SourceDrive.objects.filter(active=True).values_list("pk", flat=True))
     for drive_id in ids:
         sync_drive.delay(drive_id)
+    # Picks up the backlog after a restart (and stale claims).
+    feed_backlog.delay()
     return len(ids)
 
 
@@ -88,3 +90,13 @@ def process_outbox() -> dict[str, int]:
     from sources import outbox
 
     return outbox.process_outbox()
+
+
+@shared_task
+def feed_backlog() -> int:
+    """Dispatch pending files while consumption slots are free (#35)."""
+    if not conf.enabled():
+        return 0
+    from sources import backlog
+
+    return backlog.feed()

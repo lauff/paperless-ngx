@@ -103,6 +103,10 @@ describe('SourcesService', () => {
     expect(http.expectOne(`${base}drives/4/`).request.method).toBe('DELETE')
     service.syncDrive(4).subscribe()
     expect(http.expectOne(`${base}drives/4/sync/`).request.method).toBe('POST')
+    service.retryFailed(4).subscribe()
+    expect(http.expectOne(`${base}drives/4/retry-failed/`).request.method).toBe(
+      'POST'
+    )
   })
 
   it('reads and replaces rules', () => {

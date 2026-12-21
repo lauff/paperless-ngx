@@ -131,3 +131,45 @@ def forget_protected_roots(sender: Any, **kwargs: Any) -> None:
     from sources.protection import invalidate_roots
 
     invalidate_roots()
+
+
+def _pending_token(task: Any, args: Any, kwargs: Any) -> str:
+    """Backlog token of a ``consume_file`` call, or ``""``."""
+    if getattr(task, "name", "") != "documents.tasks.consume_file":
+        return ""
+    input_doc = (args or [None])[0] if args else (kwargs or {}).get("input_doc")
+    location = getattr(input_doc, "source_location", None)
+    if not isinstance(location, dict):
+        return ""
+    return str(location.get("pending") or "")
+
+
+@receiver(task_postrun, dispatch_uid="sources_backlog_consumed")
+def backlog_consumption_finished(
+    sender: Any = None,
+    task: Any = None,
+    args: Any = None,
+    kwargs: Any = None,
+    retval: Any = None,
+    state: str | None = None,
+    **extra: Any,
+) -> None:
+    """A backlog file's consumption ended (#35).
+
+    If the consumer stored the location, the row is already done; otherwise
+    this was a failed attempt. Either way a slot is free: feed the backlog.
+    """
+    token = _pending_token(task or sender, args, kwargs)
+    if not token:
+        return
+    from sources import backlog
+
+    error = str(retval) if state != "SUCCESS" or retval else ""
+    try:
+        backlog.finished(token, error=error)
+    except Exception:  # pragma: no cover - never break the worker
+        logger.exception("Could not record the end of a backlog consumption")
+    if conf.enabled() and backlog.has_work():
+        from sources.tasks import feed_backlog
+
+        feed_backlog.delay()
