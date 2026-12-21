@@ -109,6 +109,21 @@
                 <span class="text-muted"> ({{ countsSummary(drive) }})</span>
               }
             </div>
+            @if (hasBacklog(drive.backlog)) {
+              <div class="small mt-1 d-flex align-items-center flex-wrap gap-2 drive-backlog">
+                @if (backlogActive(drive.backlog)) {
+                  <span class="spinner-border spinner-border-sm text-primary" role="status"></span>
+                  <span class="backlog-progress" i18n="@@sources.backlog.progress">Indexing: {{ drive.backlog.pending }} waiting, {{ drive.backlog.processing }} in progress</span>
+                  <span class="text-muted backlog-eta">· {{ etaText(drive.backlog.eta_seconds) }}</span>
+                }
+                @if (drive.backlog.failed) {
+                  <span class="text-danger backlog-failed" i18n="@@sources.backlog.failed">{{ drive.backlog.failed }} failed</span>
+                  <button type="button" class="btn btn-sm btn-outline-danger py-0 retry-failed" (click)="retryFailed(drive)" [disabled]="retrying().has(drive.id)">
+                    <pngx-bs-icon name="arrow-repeat" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.backlog.retry">Retry failed</ng-container>
+                  </button>
+                }
+              </div>
+            }
             @if (drive.sync_state?.last_error) {
               <div class="small text-danger mt-1 drive-error">{{ drive.sync_state.last_error }}</div>
             }

@@ -202,5 +202,15 @@
   "sources.upload.approve": "Jetzt hochladen",
   "sources.upload.approved": "Der Upload in die Quelle wurde gestartet.",
   "sources.upload.approveFailed": "Der Upload konnte nicht gestartet werden.",
-  "sources.status.offline": "Offline"
+  "sources.status.offline": "Offline",
+  "sources.backlog.progress": "Indizierung: {INTERPOLATION} wartend, {INTERPOLATION_1} in Arbeit",
+  "sources.backlog.failed": "{INTERPOLATION} fehlgeschlagen",
+  "sources.backlog.retry": "Fehlgeschlagene erneut versuchen",
+  "sources.backlog.etaUnknown": "Restzeit wird geschätzt",
+  "sources.backlog.etaUnderMinute": "noch weniger als eine Minute",
+  "sources.backlog.etaMinutes": "noch ca. {count} Min.",
+  "sources.backlog.etaHours": "noch ca. {count} Std.",
+  "sources.backlog.etaDays": "noch ca. {count} Tage",
+  "sources.page.retryQueued": "{count} fehlgeschlagene Dateien von „{name}“ erneut eingereiht.",
+  "sources.page.retryFailedError": "Die fehlgeschlagenen Dateien konnten nicht erneut eingereiht werden."
 }

@@ -290,6 +290,38 @@
         <source>Agent <x id="INTERPOLATION" equiv-text="{{ device.agent_version }}"/></source>
         <target state="translated">Agent <x id="INTERPOLATION" equiv-text="{{ device.agent_version }}"/></target>
       </trans-unit>
+      <trans-unit id="sources.backlog.etaDays" datatype="html">
+        <source>about <x id="count" equiv-text="days"/> days left</source>
+        <target state="translated">noch ca. <x id="count" equiv-text="days"/> Tage</target>
+      </trans-unit>
+      <trans-unit id="sources.backlog.etaHours" datatype="html">
+        <source>about <x id="count" equiv-text="hours"/> h left</source>
+        <target state="translated">noch ca. <x id="count" equiv-text="hours"/> Std.</target>
+      </trans-unit>
+      <trans-unit id="sources.backlog.etaMinutes" datatype="html">
+        <source>about <x id="count" equiv-text="minutes"/> min left</source>
+        <target state="translated">noch ca. <x id="count" equiv-text="minutes"/> Min.</target>
+      </trans-unit>
+      <trans-unit id="sources.backlog.etaUnderMinute" datatype="html">
+        <source>less than a minute left</source>
+        <target state="translated">noch weniger als eine Minute</target>
+      </trans-unit>
+      <trans-unit id="sources.backlog.etaUnknown" datatype="html">
+        <source>estimating time left</source>
+        <target state="translated">Restzeit wird geschätzt</target>
+      </trans-unit>
+      <trans-unit id="sources.backlog.failed" datatype="html">
+        <source><x id="INTERPOLATION" equiv-text="{{ drive.backlog.failed }}"/> failed</source>
+        <target state="translated"><x id="INTERPOLATION" equiv-text="{{ drive.backlog.failed }}"/> fehlgeschlagen</target>
+      </trans-unit>
+      <trans-unit id="sources.backlog.progress" datatype="html">
+        <source>Indexing: <x id="INTERPOLATION" equiv-text="{{ drive.backlog.pending }}"/> waiting, <x id="INTERPOLATION_1" equiv-text="{{ drive.backlog.processing }}"/> in progress</source>
+        <target state="translated">Indizierung: <x id="INTERPOLATION" equiv-text="{{ drive.backlog.pending }}"/> wartend, <x id="INTERPOLATION_1" equiv-text="{{ drive.backlog.processing }}"/> in Arbeit</target>
+      </trans-unit>
+      <trans-unit id="sources.backlog.retry" datatype="html">
+        <source>Retry failed</source>
+        <target state="translated">Fehlgeschlagene erneut versuchen</target>
+      </trans-unit>
       <trans-unit id="sources.bulk.blocked" datatype="html">
         <source>Not available: the selection contains documents indexed from a source. Paperless never changes their originals.</source>
         <target state="translated">Nicht verfügbar: Die Auswahl enthält Dokumente aus einer Quelle. Paperless verändert deren Originale nie.</target>
@@ -501,6 +533,14 @@
       <trans-unit id="sources.page.remove" datatype="html">
         <source>Remove</source>
         <target state="translated">Entfernen</target>
+      </trans-unit>
+      <trans-unit id="sources.page.retryFailedError" datatype="html">
+        <source>The failed files could not be queued again.</source>
+        <target state="translated">Die fehlgeschlagenen Dateien konnten nicht erneut eingereiht werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.page.retryQueued" datatype="html">
+        <source><x id="count" equiv-text="queued"/> failed files of &quot;<x id="name" equiv-text="drive.name"/>&quot; queued again.</source>
+        <target state="translated"><x id="count" equiv-text="queued"/> fehlgeschlagene Dateien von „<x id="name" equiv-text="drive.name"/>“ erneut eingereiht.</target>
       </trans-unit>
       <trans-unit id="sources.page.rules" datatype="html">
         <source>Rules</source>
