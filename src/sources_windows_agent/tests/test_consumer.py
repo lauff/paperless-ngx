@@ -393,6 +393,18 @@ class TestPresence:
 
 
 class TestRevocationAndRotation:
+    def test_deleting_the_account_closes_connection(
+        self,
+        connect,
+        pairing: services.PairResult,
+        sim_share: SimShare,
+    ) -> None:
+        agent = connect([sim_share])
+        pairing.device.account.delete()
+        harness.run(_until(lambda: agent.closed.is_set()))
+        assert agent.revoked
+        assert not presence.is_online(pairing.device.pk)
+
     def test_revoke_closes_connection(
         self,
         connect,
