@@ -1,0 +1,15 @@
+@if (selectionModel.hasDrives) {
+  <pngx-filterable-dropdown
+    class="flex-fill fade"
+    [class.show]="show"
+    title="Source"
+    icon="hdd-stack"
+    i18n-title="@@sources.filter.title"
+    filterPlaceholder="Filter sources"
+    i18n-filterPlaceholder="@@sources.filter.placeholder"
+    [selectionModel]="selectionModel"
+    (selectionModelChange)="onChange()"
+    [allowSelectNone]="true"
+    [disabled]="disabled"
+  ></pngx-filterable-dropdown>
+}

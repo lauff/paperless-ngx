@@ -1,3 +1,4 @@
+import { SOURCES_FILTER_RULE_TYPES } from 'src/app/sources/data/source-filter' // FORK(sources)
 import { DataType } from './datatype'
 
 export const NEGATIVE_NULL_FILTER_VALUE = -1
@@ -390,6 +391,7 @@ export const FILTER_RULE_TYPES: FilterRuleType[] = [
     multi: false,
     default: true,
   },
+  ...SOURCES_FILTER_RULE_TYPES, // FORK(sources): filter by source
 ]
 
 export interface FilterRuleType {

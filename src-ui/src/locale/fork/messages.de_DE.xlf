@@ -338,6 +338,18 @@
         <source>The original file stays untouched in its source; this only affects the document in Paperless.</source>
         <target state="translated">Die Originaldatei bleibt in ihrer Quelle unverändert; betroffen ist nur das Dokument in Paperless.</target>
       </trans-unit>
+      <trans-unit id="sources.filter.notIndexed" datatype="html">
+        <source>Not indexed</source>
+        <target state="translated">Nicht indiziert</target>
+      </trans-unit>
+      <trans-unit id="sources.filter.placeholder" datatype="html">
+        <source>Filter sources</source>
+        <target state="translated">Quellen filtern</target>
+      </trans-unit>
+      <trans-unit id="sources.filter.title" datatype="html">
+        <source>Source</source>
+        <target state="translated">Quelle</target>
+      </trans-unit>
       <trans-unit id="sources.ignored.deleted" datatype="html">
         <source>deleted</source>
         <target state="translated">Dokument gelöscht</target>

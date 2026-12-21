@@ -22,6 +22,7 @@ from urllib.parse import urlencode
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Count
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
@@ -78,6 +79,7 @@ from sources.serialisers import AuthorizeUrlSerializer
 from sources.serialisers import AvailableDriveSerializer
 from sources.serialisers import ConnectSerializer
 from sources.serialisers import DocumentSourcesSerializer
+from sources.serialisers import DriveFilterOptionSerializer
 from sources.serialisers import FolderEntrySerializer
 from sources.serialisers import IgnoredItemSerializer
 from sources.serialisers import IndexedDocumentsRequestSerializer
@@ -233,6 +235,39 @@ class SourcesStatusView(APIView):
                 {"enabled": conf.enabled(), "drives": drives},
             ).data,
         )
+
+
+class DriveFilterOptionsView(APIView):
+    """Drives for the document list's source filter (#142).
+
+    Readable by every user who may view documents, unlike the admin-only
+    drive endpoints: it holds only names, no paths, IDs or credentials.
+    ``document_count`` counts the documents the user may view.
+    """
+
+    permission_classes = (IsAuthenticated,)
+
+    @extend_schema(responses=DriveFilterOptionSerializer(many=True))
+    def get(self, request: Request) -> Response:
+        user = request.user
+        if not user.has_perm("documents.view_document"):
+            raise PermissionDenied
+        locations = DocumentLocation.objects.filter(
+            document__deleted_at__isnull=True,
+        )
+        if not user_is_unrestricted(user):
+            locations = locations.filter(
+                document_id__in=permitted_document_ids(user),
+            )
+        counts = dict(
+            locations.values("drive_id")
+            .annotate(count=Count("document_id", distinct=True))
+            .values_list("drive_id", "count"),
+        )
+        drives = SourceDrive.objects.select_related("account")
+        for drive in drives:
+            drive.document_count = counts.get(drive.pk, 0)
+        return Response(DriveFilterOptionSerializer(drives, many=True).data)
 
 
 class AdapterTypesView(APIView):

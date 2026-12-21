@@ -2,14 +2,15 @@ import { HttpClient, HttpParams } from '@angular/common/http'
 import { Injectable, inject } from '@angular/core'
 import { Observable } from 'rxjs'
 import { environment } from 'src/environments/environment'
+import { DriveFilterOption } from '../data/source-filter'
 import {
   AvailableDrive,
   DocumentSources,
   DocumentUpload,
-  IndexedDocuments,
   DriveTarget,
   FolderEntry,
   IgnoredItem,
+  IndexedDocuments,
   Paginated,
   PathRule,
   RulePreview,
@@ -34,6 +35,11 @@ export class SourcesService {
 
   status(): Observable<SourcesStatus> {
     return this.http.get<SourcesStatus>(this.url('status/'))
+  }
+
+  /** Drives for the document list's source filter, readable by every user. */
+  filterOptions(): Observable<DriveFilterOption[]> {
+    return this.http.get<DriveFilterOption[]>(this.url('filter-options/'))
   }
 
   adapters(): Observable<SourceAdapterType[]> {
