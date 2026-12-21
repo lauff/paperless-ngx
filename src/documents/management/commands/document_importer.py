@@ -54,6 +54,7 @@ from documents.signals.handlers import check_paths_and_prune_custom_fields
 from documents.signals.handlers import update_filename_and_move_files
 from documents.utils import copy_file_with_basic_stats
 from paperless import version
+from sources import export as sources_export  # FORK(sources)
 
 if settings.AUDIT_LOG_ENABLED:
     from auditlog.registry import auditlog
@@ -167,7 +168,10 @@ def _iter_document_copy_records(
             if record["model"] == "documents.document":
                 yield {
                     "pk": record["pk"],
-                    EXPORTER_FILE_NAME: record[EXPORTER_FILE_NAME],
+                    EXPORTER_FILE_NAME: record.get(EXPORTER_FILE_NAME),  # FORK(sources)
+                    sources_export.EXTERNAL_ORIGINAL: record.get(  # FORK(sources)
+                        sources_export.EXTERNAL_ORIGINAL,
+                    ),
                     EXPORTER_THUMBNAIL_NAME: record.get(EXPORTER_THUMBNAIL_NAME),
                     EXPORTER_ARCHIVE_NAME: record.get(EXPORTER_ARCHIVE_NAME),
                 }
@@ -232,6 +236,19 @@ class Command(CryptMixin, PaperlessCommand):
             help="Number of records to insert per batch during database load. "
             "Lower values reduce peak memory usage.",
         )
+
+        # FORK(sources): begin, originals of indexed documents stay in their source
+        parser.add_argument(
+            "--store-external-originals",
+            default=False,
+            action="store_true",
+            help=(
+                "Store the originals of indexed documents that are part of the "
+                "export (--include-external-originals) in paperless. By default "
+                "these documents stay indexed in their sources only."
+            ),
+        )
+        # FORK(sources): end
 
     def pre_check(self) -> None:
         """
@@ -472,6 +489,10 @@ class Command(CryptMixin, PaperlessCommand):
         self.data_only: bool = options["data_only"]
         self.passphrase: str | None = options.get("passphrase")
         self.batch_size: int = options["batch_size"]
+        self.store_external_originals: bool = options.get(  # FORK(sources)
+            "store_external_originals",
+            False,
+        )
         self.version: str | None = None
         self.salt: str | None = None
         self.manifest_paths = []
@@ -558,6 +579,22 @@ class Command(CryptMixin, PaperlessCommand):
             no_progress_bar=self.no_progress_bar,
         )
 
+        self.report_source_accounts()  # FORK(sources)
+
+    # FORK(sources): begin, accounts are imported without credentials
+    def report_source_accounts(self) -> None:
+        accounts = sources_export.accounts_to_reconnect()
+        if not accounts:
+            return
+        names = ", ".join(account.name for account in accounts)
+        self.stdout.write(
+            self.style.NOTICE(
+                f"Sign in again to these source accounts to resume syncing: {names}",
+            ),
+        )
+
+    # FORK(sources): end
+
     def check_manifest_validity(self) -> None:
         """
         Attempts to verify the manifest is valid.  Namely checking the files
@@ -565,26 +602,32 @@ class Command(CryptMixin, PaperlessCommand):
         """
 
         def check_document_validity(document_record: dict) -> None:
-            if EXPORTER_FILE_NAME not in document_record:
-                raise CommandError(
-                    "The manifest file contains a record which does not "
-                    "refer to an actual document file.",
-                )
+            # FORK(sources): begin, indexed documents may come without original
+            external_only = EXPORTER_FILE_NAME not in document_record and (
+                sources_export.is_external_record(document_record)
+            )
+            if not external_only:
+                if EXPORTER_FILE_NAME not in document_record:
+                    raise CommandError(
+                        "The manifest file contains a record which does not "
+                        "refer to an actual document file.",
+                    )
 
-            doc_file = document_record[EXPORTER_FILE_NAME]
-            doc_path: Path = self.source / doc_file
-            if not doc_path.exists():
-                raise CommandError(
-                    f'The manifest file refers to "{doc_file}" which does not '
-                    "appear to be in the source directory.",
-                )
-            try:
-                with doc_path.open(mode="rb"):
-                    pass
-            except Exception as e:
-                raise CommandError(
-                    f"Failed to read from original file {doc_path}",
-                ) from e
+                doc_file = document_record[EXPORTER_FILE_NAME]
+                doc_path: Path = self.source / doc_file
+                if not doc_path.exists():
+                    raise CommandError(
+                        f'The manifest file refers to "{doc_file}" which does not '
+                        "appear to be in the source directory.",
+                    )
+                try:
+                    with doc_path.open(mode="rb"):
+                        pass
+                except Exception as e:
+                    raise CommandError(
+                        f"Failed to read from original file {doc_path}",
+                    ) from e
+            # FORK(sources): end
 
             if EXPORTER_ARCHIVE_NAME in document_record:
                 archive_file = document_record[EXPORTER_ARCHIVE_NAME]
@@ -647,8 +690,13 @@ class Command(CryptMixin, PaperlessCommand):
         ):
             document = Document.global_objects.get(pk=record["pk"])
 
-            doc_file = record[EXPORTER_FILE_NAME]
-            document_path = self.source / doc_file
+            # FORK(sources): begin, originals of indexed documents stay in their source
+            doc_file = sources_export.original_to_import(
+                record,
+                store_external=self.store_external_originals,
+            )
+            document_path = self.source / doc_file if doc_file else None
+            # FORK(sources): end
 
             if record[EXPORTER_THUMBNAIL_NAME]:
                 thumb_file = record[EXPORTER_THUMBNAIL_NAME]
@@ -663,12 +711,18 @@ class Command(CryptMixin, PaperlessCommand):
                 archive_path = None
 
             with media_lock():
-                if Path(document.source_path).is_file():
-                    raise FileExistsError(document.source_path)
+                # FORK(sources): begin, re-indented, no original for indexed documents
+                if document_path is not None:
+                    if sources_export.is_external_record(record):
+                        sources_export.adopt_original(document)
 
-                create_source_path_directory(document.source_path)
+                    if Path(document.source_path).is_file():
+                        raise FileExistsError(document.source_path)
 
-                copy_file_with_basic_stats(document_path, document.source_path)
+                    create_source_path_directory(document.source_path)
+
+                    copy_file_with_basic_stats(document_path, document.source_path)
+                # FORK(sources): end
 
                 if thumbnail_path:
                     copy_file_with_basic_stats(

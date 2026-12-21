@@ -7,11 +7,16 @@ from typing import Any
 
 from celery.signals import task_postrun
 from django.core.signals import request_finished
+from django.db import transaction
+from django.db.models.signals import m2m_changed
 from django.db.models.signals import post_delete
 from django.db.models.signals import post_save
 from django.db.models.signals import pre_delete
 from django.dispatch import receiver
 
+from documents.models import Document
+from documents.signals import document_consumption_finished
+from documents.signals import document_updated
 from sources import conf
 
 logger = logging.getLogger("paperless.sources.signals")
@@ -62,6 +67,57 @@ def release_leased_originals(sender: Any, **kwargs: Any) -> None:
     from sources.access import release_leases
 
     release_leases()
+
+
+# --- upload outbox (#45-#48) -----------------------------------------------
+
+
+@receiver(document_consumption_finished, dispatch_uid="sources_outbox_register")
+def register_upload(sender: Any, document: Any, **kwargs: Any) -> None:
+    """A new upload waits in the outbox until it is approved (#45)."""
+    if not conf.upload_enabled():
+        return
+    from sources.outbox import register_upload as register
+
+    register(document)
+
+
+@receiver(document_updated, dispatch_uid="sources_outbox_document_updated")
+def reevaluate_upload(sender: Any, document: Any, **kwargs: Any) -> None:
+    """Tags or storage path changed: approval and target may have changed."""
+    _reevaluate(getattr(document, "pk", None))
+
+
+@receiver(
+    m2m_changed,
+    sender=Document.tags.through,
+    dispatch_uid="sources_outbox_tags_changed",
+)
+def reevaluate_upload_on_tags(sender: Any, instance: Any, **kwargs: Any) -> None:
+    """Removing the inbox tag approves the upload (default approval mode)."""
+    if kwargs.get("action") not in {"post_remove", "post_clear", "post_add"}:
+        return
+    if kwargs.get("reverse"):
+        for pk in kwargs.get("pk_set") or ():
+            _reevaluate(pk)
+    else:
+        _reevaluate(instance.pk)
+
+
+def _reevaluate(document_id: int | None) -> None:
+    if document_id is None or not conf.upload_enabled():
+        return
+    from sources.models import OutboxItem
+    from sources.outbox import OPEN_STATUSES
+    from sources.outbox import evaluate_by_id
+
+    item_id = (
+        OutboxItem.objects.filter(document_id=document_id, status__in=OPEN_STATUSES)
+        .values_list("pk", flat=True)
+        .first()
+    )
+    if item_id is not None:
+        transaction.on_commit(lambda: evaluate_by_id(item_id))
 
 
 @receiver(post_save, sender="sources.SourceDrive", dispatch_uid="sources_roots_saved")

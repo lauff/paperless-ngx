@@ -90,7 +90,7 @@ Bug fixes that cannot wait for the next release may be cherry-picked from upstre
 
 ## Upstream touch points
 
-Fork-owned paths (not upstream changes): `_fork/`, `src/sources/`, `src/sources_local/`, `src/sources_onedrive/`, `src/paperless/settings/sources.py`, `src-ui/src/app/sources/`, `src-ui/src/locale/fork/`, `.github/workflows/fork-*`, `CLAUDE.md`.
+Fork-owned paths (not upstream changes): `_fork/`, `src/sources/`, `src/sources_local/`, `src/sources_onedrive/`, `src/paperless/settings/sources.py`, `src-ui/src/app/sources/`, `src-ui/src/locale/fork/`, `.github/workflows/fork-*`, the s6 services `docker/rootfs/etc/s6-overlay/s6-rc.d/svc-sources-*` (plus their `user/contents.d/svc-sources-*` entries), `CLAUDE.md`.
 
 Every other difference to upstream is listed here with its number of `FORK(sources)` markers. `_fork/tools/fork_changes.py check` keeps this table honest. Rows are kept unpadded (`prettier-ignore`), so parallel PRs that add rows do not conflict on every line.
 
@@ -134,6 +134,8 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src-ui/angular.json` | 0 | Load the fork's German strings (`src/locale/fork/messages.de_DE.xlf`) next to upstream's for `de-DE`; JSON has no comments |
 | `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.ts` | 2 | Selection check service (import, inject) |
 | `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.html` | 3 | Check the selection when the actions menu opens; disable rotate, merge and merge as versions for indexed documents (begin/end block) |
+| `src/documents/management/commands/document_exporter.py` | 15 | Export the sources tables (without credentials and sync cursors); indexed documents get a reference instead of an original, `--include-external-originals` fetches them (`sources.export`) |
+| `src/documents/management/commands/document_importer.py` | 15 | Accept indexed documents without original; `--store-external-originals`; list accounts that must sign in again |
 
 <!-- prettier-ignore-end -->
 <!-- fork-changes:end -->

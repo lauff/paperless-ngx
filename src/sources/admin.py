@@ -3,7 +3,9 @@ from django.utils.translation import gettext_lazy as _
 
 from sources.models import DocumentLocation
 from sources.models import IgnoredItem
+from sources.models import OutboxItem
 from sources.models import PathRule
+from sources.models import PhotoCheckExemption
 from sources.models import SourceAccount
 from sources.models import SourceDrive
 from sources.models import SyncState
@@ -48,7 +50,7 @@ class PathRuleInline(admin.TabularInline):
 @admin.register(SourceDrive)
 class SourceDriveAdmin(admin.ModelAdmin):
     list_display = ("name", "short_name", "kind", "account", "active", "priority")
-    list_filter = ("kind", "active")
+    list_filter = ("kind", "active", "photo_heuristic")
     search_fields = ("name", "short_name", "external_id")
     inlines = (PathRuleInline,)
 
@@ -72,3 +74,25 @@ class IgnoredItemAdmin(admin.ModelAdmin):
     list_display = ("drive", "path", "reason", "created")
     list_filter = ("reason", "drive")
     search_fields = ("path", "external_id")
+
+
+@admin.register(PhotoCheckExemption)
+class PhotoCheckExemptionAdmin(admin.ModelAdmin):
+    list_display = ("drive", "external_id", "created")
+    list_filter = ("drive",)
+    search_fields = ("external_id",)
+
+
+@admin.register(OutboxItem)
+class OutboxItemAdmin(admin.ModelAdmin):
+    """Read-only: the outbox is driven by approvals and the upload task."""
+
+    list_display = ("document", "status", "drive", "folder", "file_name", "attempts")
+    list_filter = ("status", "drive")
+    readonly_fields = tuple(f.name for f in OutboxItem._meta.get_fields() if f.concrete)
+
+    def has_add_permission(self, request) -> bool:
+        return False
+
+    def has_change_permission(self, request, obj=None) -> bool:
+        return False

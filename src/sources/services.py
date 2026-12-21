@@ -8,7 +8,9 @@ from typing import TypedDict
 
 from django.db import transaction
 
+from sources.models import IgnoredItem
 from sources.models import PathRule
+from sources.models import PhotoCheckExemption
 from sources.models import SourceDrive
 from sources.models import SyncState
 
@@ -147,6 +149,20 @@ def queue_sync(drive: SourceDrive) -> str | None:
         lambda: sync_drive.apply_async(args=(drive.pk,), task_id=task_id),
     )
     return task_id
+
+
+def reinclude(item: IgnoredItem) -> None:
+    """Remove ``item`` from the ignore list.
+
+    A file the photo heuristic ignored (#36) is exempted from the heuristic,
+    so the next sync indexes it instead of ignoring it again.
+    """
+    if item.reason == IgnoredItem.Reason.HEURISTIC:
+        PhotoCheckExemption.objects.get_or_create(
+            drive_id=item.drive_id,
+            external_id=item.external_id,
+        )
+    item.delete()
 
 
 def rules_changed(drive: SourceDrive) -> str | None:

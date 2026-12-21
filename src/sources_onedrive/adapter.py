@@ -520,6 +520,9 @@ class OneDriveAdapter(SourceAdapter):
     # upload (new files only)
     # ------------------------------------------------------------------
 
+    def can_upload(self) -> bool:
+        return conf.upload_enabled()
+
     def upload(self, folder: str, name: str, file: Path) -> SourceItem:
         """Create a **new** file ``name`` in ``folder`` (source path).
 
