@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from paperless.models import ApplicationConfiguration
+from sources.testing.migration_rows import restore_after_teardown
 from sources.testing.migration_rows import restore_rows
 
 pytestmark = pytest.mark.django_db
@@ -25,13 +26,27 @@ def test_restore_keeps_an_existing_singleton() -> None:
     assert list(ApplicationConfiguration.objects.all()) == [config]
 
 
-class TestAfterFlush:
-    @pytest.mark.django_db(transaction=True)
-    def test_first_transactional(self) -> None:
-        pass
+@pytest.mark.django_db(transaction=True)
+def test_teardown_hook_restores_after_a_transactional_test(
+    request: pytest.FixtureRequest,
+) -> None:
+    # Self-contained (pytest-randomly shuffles the order, so a pair of tests
+    # relying on running one after the other is flaky): simulate the flush and
+    # drive the hook body for this transactional test item.
+    ApplicationConfiguration.objects.all().delete()
+    hook = restore_after_teardown(request.node)
+    next(hook)  # the flush would happen here
+    with pytest.raises(StopIteration):
+        next(hook)
+    assert ApplicationConfiguration.objects.count() == 1
 
-    @pytest.mark.django_db(transaction=True)
-    def test_then_singleton_is_back(self) -> None:
-        # the flush after the previous transactional test removed the row;
-        # the teardown hook in conftest.py recreated it
-        assert ApplicationConfiguration.objects.count() == 1
+
+def test_teardown_hook_ignores_non_transactional_tests(
+    request: pytest.FixtureRequest,
+) -> None:
+    ApplicationConfiguration.objects.all().delete()
+    hook = restore_after_teardown(request.node)
+    next(hook)
+    with pytest.raises(StopIteration):
+        next(hook)
+    assert ApplicationConfiguration.objects.count() == 0
