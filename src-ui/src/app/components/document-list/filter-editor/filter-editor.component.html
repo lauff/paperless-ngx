@@ -79,6 +79,7 @@
           [disabled]="disabled"
           shortcutKey="i"></pngx-filterable-dropdown>
         }
+        <pngx-sources-filter-dropdown [show]="show()" [(selectionModel)]="sourceSelectionModel" (selectionModelChange)="updateRules()" [disabled]="disabled"></pngx-sources-filter-dropdown> <!-- FORK(sources): filter by source -->
 
         @if (permissionsService.currentUserCan(PermissionAction.View, PermissionType.CustomField) && customFields().length > 0) {
           <pngx-custom-fields-query-dropdown class="flex-fill fade" [class.show]="show()" title="Custom fields" icon="ui-radios" i18n-title

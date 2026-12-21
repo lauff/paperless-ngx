@@ -17,6 +17,7 @@ import {
   SourceAccount,
   SourceAdapterType,
   SourceDrive,
+  nameKey,
 } from '../../data/sources'
 import { SourcesService } from '../../services/sources.service'
 import { WindowsAgentService } from '../../services/windows-agent.service'
@@ -313,6 +314,123 @@ describe('SourcesPageComponent', () => {
     const error = jest.spyOn(toast, 'showError')
     component.toggleActive(drives[1])
     expect(error).toHaveBeenCalled()
+  })
+
+  describe('rename', () => {
+    function input(): HTMLInputElement {
+      return fixture.debugElement.query(By.css('.rename-drive-input'))
+        .nativeElement
+    }
+
+    function type(value: string) {
+      const el = input()
+      el.value = value
+      el.dispatchEvent(new Event('input'))
+      fixture.detectChanges()
+    }
+
+    function errorText(): string | undefined {
+      return fixture.debugElement
+        .query(By.css('.rename-drive-error'))
+        ?.nativeElement.textContent.trim()
+    }
+
+    beforeEach(() => {
+      create()
+      fixture.debugElement
+        .queryAll(By.css('.rename-drive'))[0]
+        .nativeElement.click()
+      fixture.detectChanges()
+    })
+
+    it('renames a source inline and keeps the short name', () => {
+      const update = jest
+        .spyOn(service, 'updateDrive')
+        .mockReturnValue(of({ ...drives[0], name: 'Invoices' }))
+      expect(input().value).toBe('Documents')
+      type('  Invoices ')
+      input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+      fixture.detectChanges()
+      expect(update).toHaveBeenCalledWith(10, { name: 'Invoices' })
+      expect(component.renaming()).toBeNull()
+      expect(fixture.nativeElement.textContent).toContain('Invoices')
+      expect(service.listDrives).toHaveBeenCalledTimes(1)
+    })
+
+    it('refuses a name another source uses, ignoring case and spaces', () => {
+      const update = jest.spyOn(service, 'updateDrive')
+      type(' finance ')
+      fixture.debugElement
+        .query(By.css('.save-rename-drive'))
+        .nativeElement.click()
+      fixture.detectChanges()
+      expect(update).not.toHaveBeenCalled()
+      expect(errorText()).toBe('A source with this name already exists.')
+      expect(input().classList).toContain('is-invalid')
+      // typing clears the error
+      type('Finance 2')
+      expect(errorText()).toBeUndefined()
+    })
+
+    it('refuses an empty name', () => {
+      const update = jest.spyOn(service, 'updateDrive')
+      type('   ')
+      component.saveRename(drives[0])
+      fixture.detectChanges()
+      expect(update).not.toHaveBeenCalled()
+      expect(errorText()).toBe('Please enter a name.')
+    })
+
+    it('closes without saving when the name is unchanged or on cancel', () => {
+      const update = jest.spyOn(service, 'updateDrive')
+      component.saveRename(drives[0])
+      expect(component.renaming()).toBeNull()
+      component.startRename(drives[0])
+      fixture.detectChanges()
+      input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      expect(component.renaming()).toBeNull()
+      expect(update).not.toHaveBeenCalled()
+    })
+
+    it('shows the duplicate error the server reports', () => {
+      jest.spyOn(service, 'updateDrive').mockReturnValue(
+        throwError(() => ({
+          status: 400,
+          error: { name: ['A source with this name already exists.'] },
+        }))
+      )
+      type('Archive')
+      component.saveRename(drives[0])
+      fixture.detectChanges()
+      expect(component.renaming()).toBe(10)
+      expect(errorText()).toBe('A source with this name already exists.')
+      expect(component.renameSaving()).toBe(false)
+    })
+
+    it('shows other field errors and reports other failures as a toast', () => {
+      const update = jest.spyOn(service, 'updateDrive').mockReturnValue(
+        throwError(() => ({
+          status: 400,
+          error: {
+            name: ['Ensure this field has no more than 256 characters.'],
+          },
+        }))
+      )
+      type('Archive')
+      component.saveRename(drives[0])
+      fixture.detectChanges()
+      expect(errorText()).toContain('256')
+      update.mockReturnValue(throwError(() => ({ status: 500 })))
+      const error = jest.spyOn(toast, 'showError')
+      component.saveRename(drives[0])
+      expect(error).toHaveBeenCalled()
+    })
+
+    it('compares names case-insensitively and trimmed', () => {
+      expect(nameKey('  Büro ')).toBe(nameKey('BÜRO'))
+      expect(component.nameTaken('FINANCE', 10)).toBe(true)
+      expect(component.nameTaken('finance', 11)).toBe(false)
+    })
   })
 
   it('removes a source after confirmation, saying files stay untouched', () => {

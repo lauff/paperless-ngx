@@ -15,6 +15,7 @@ from django.utils.translation import gettext_lazy as _
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from sources import naming
 from sources import services
 from sources.adapters import normalize_path
 from sources.exceptions import UnknownAdapter
@@ -107,6 +108,19 @@ class DriveStatusSerializer(serializers.Serializer):
 class SourcesStatusSerializer(serializers.Serializer):
     enabled = serializers.BooleanField(read_only=True)
     drives = DriveStatusSerializer(many=True, read_only=True)
+
+
+class DriveFilterOptionSerializer(serializers.Serializer):
+    """A drive as offered by the document list's source filter (#142)."""
+
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    short_name = serializers.CharField()
+    kind = serializers.CharField()
+    account_name = serializers.CharField(source="account.name")
+    document_count = serializers.IntegerField(
+        help_text="Documents the user may view with a location in this drive.",
+    )
 
 
 # --------------------------------------------------------------------------
@@ -520,6 +534,9 @@ class SourceDriveSerializer(serializers.ModelSerializer):
 
     #: Fields that identify the source; changing them would orphan locations.
     IDENTITY_FIELDS = ("account", "external_id", "root_path")
+    #: Fields that other objects refer to (``/<short name>/<path>`` in
+    #: workflows and storage paths); fixed once the source exists.
+    STABLE_FIELDS = ("short_name",)
 
     class Meta:
         model = SourceDrive
@@ -577,8 +594,42 @@ class SourceDriveSerializer(serializers.ModelSerializer):
     def validate_root_path(self, value: str) -> str:
         return _normalize_root(value)
 
+    def validate_name(self, value: str) -> str:
+        name = naming.clean_name(value)
+        if not name:
+            raise serializers.ValidationError(_("This field may not be blank."))
+        exclude = self.instance.pk if self.instance is not None else None
+        if naming.name_taken(name, exclude_pk=exclude):
+            raise serializers.ValidationError(
+                _("A source with this name already exists."),
+                code="unique",
+            )
+        return name
+
+    def validate_short_name(self, value: str) -> str:
+        if (
+            self.instance is None
+            and value
+            and SourceDrive.objects.filter(short_name=value).exists()
+        ):
+            raise serializers.ValidationError(
+                _("A source with this short name already exists."),
+                code="unique",
+            )
+        return value
+
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         if self.instance is not None:
+            for name in self.STABLE_FIELDS:
+                if name in attrs and attrs[name] != getattr(self.instance, name):
+                    raise serializers.ValidationError(
+                        {
+                            name: _(
+                                "This cannot be changed: workflows and storage "
+                                "paths refer to it.",
+                            ),
+                        },
+                    )
             for name in self.IDENTITY_FIELDS:
                 if name in attrs and attrs[name] != getattr(self.instance, name):
                     raise serializers.ValidationError(

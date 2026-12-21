@@ -885,6 +885,147 @@ class TestDrives:
             True,
         )
 
+    def test_rename_trims_name(
+        self,
+        admin_client: APIClient,
+        account: SourceAccount,
+    ) -> None:
+        drive = make_drive(account)
+        response = admin_client.patch(
+            f"{API}/drives/{drive.pk}/",
+            {"name": "  Invoices  "},
+            format="json",
+        )
+        assert response.status_code == 200
+        assert response.json()["name"] == "Invoices"
+        drive.refresh_from_db()
+        assert drive.name == "Invoices"
+        # the short name, used in /<short name>/<path>, does not follow
+        assert drive.short_name == "main"
+
+    @pytest.mark.parametrize("name", ["Other", "other", " OTHER "])
+    def test_rename_to_taken_name_is_refused(
+        self,
+        admin_client: APIClient,
+        account: SourceAccount,
+        name: str,
+    ) -> None:
+        drive = make_drive(account)
+        make_drive(account, external_id="ext-2", name="Other", short_name="other")
+        response = admin_client.patch(
+            f"{API}/drives/{drive.pk}/",
+            {"name": name},
+            format="json",
+        )
+        assert response.status_code == 400
+        assert response.json()["name"][0] == "A source with this name already exists."
+        drive.refresh_from_db()
+        assert drive.name == "Main"
+
+    def test_rename_to_own_name_in_other_case(
+        self,
+        admin_client: APIClient,
+        account: SourceAccount,
+    ) -> None:
+        drive = make_drive(account)
+        response = admin_client.patch(
+            f"{API}/drives/{drive.pk}/",
+            {"name": "MAIN"},
+            format="json",
+        )
+        assert response.status_code == 200
+        assert response.json()["name"] == "MAIN"
+
+    @pytest.mark.parametrize("name", ["", "   "])
+    def test_blank_name_is_refused(
+        self,
+        admin_client: APIClient,
+        account: SourceAccount,
+        name: str,
+    ) -> None:
+        drive = make_drive(account)
+        response = admin_client.patch(
+            f"{API}/drives/{drive.pk}/",
+            {"name": name},
+            format="json",
+        )
+        assert response.status_code == 400
+        assert "name" in response.json()
+
+    def test_create_with_taken_name_is_refused(
+        self,
+        admin_client: APIClient,
+        account: SourceAccount,
+    ) -> None:
+        make_drive(account)
+        response = admin_client.post(
+            f"{API}/drives/",
+            {"account": account.pk, "external_id": "ext-2", "name": "main "},
+            format="json",
+        )
+        assert response.status_code == 400
+        assert "name" in response.json()
+
+    def test_short_name_cannot_change(
+        self,
+        admin_client: APIClient,
+        account: SourceAccount,
+    ) -> None:
+        drive = make_drive(account)
+        response = admin_client.patch(
+            f"{API}/drives/{drive.pk}/",
+            {"short_name": "renamed"},
+            format="json",
+        )
+        assert response.status_code == 400
+        assert "short_name" in response.json()
+        # sending the unchanged value (full PUT-like payloads) is fine
+        response = admin_client.patch(
+            f"{API}/drives/{drive.pk}/",
+            {"short_name": "main", "name": "Main"},
+            format="json",
+        )
+        assert response.status_code == 200
+
+    def test_create_with_taken_short_name_is_refused(
+        self,
+        admin_client: APIClient,
+        account: SourceAccount,
+    ) -> None:
+        make_drive(account)
+        response = admin_client.post(
+            f"{API}/drives/",
+            {
+                "account": account.pk,
+                "external_id": "ext-2",
+                "name": "Second",
+                "short_name": "main",
+            },
+            format="json",
+        )
+        assert response.status_code == 400
+        assert "short_name" in response.json()
+
+    def test_rename_shows_in_locations_and_filter_options(
+        self,
+        admin_client: APIClient,
+        account: SourceAccount,
+    ) -> None:
+        drive = make_drive(account)
+        location = DocumentLocationFactory(drive=drive)
+        admin_client.patch(
+            f"{API}/drives/{drive.pk}/",
+            {"name": "Renamed"},
+            format="json",
+        )
+        options = admin_client.get(f"{API}/filter-options/").json()
+        assert [d["name"] for d in options] == ["Renamed"]
+        data = admin_client.get(
+            f"{API}/documents/{location.document_id}/",
+        ).json()
+        assert data["locations"][0]["drive_name"] == "Renamed"
+        assert data["locations"][0]["drive_short_name"] == "main"
+
     def test_photo_heuristic_is_off_by_default_and_can_be_enabled(
         self,
         admin_client: APIClient,

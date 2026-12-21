@@ -103,6 +103,7 @@ from documents.versioning import version_metadata_prefetch
 from documents.zone_ocr import OCR_SUPPORTED_FIELD_TYPES
 from documents.zone_ocr import ZoneOcrSkipReason
 from documents.zone_ocr import field_key
+from sources.filters import add_source_rule_types  # FORK(sources)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -1359,6 +1360,10 @@ class SavedViewFilterRuleSerializer(serializers.ModelSerializer[SavedViewFilterR
     class Meta:
         model = SavedViewFilterRule
         fields = ["rule_type", "value"]
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:  # FORK(sources)
+        super().__init__(*args, **kwargs)  # FORK(sources)
+        add_source_rule_types(self.fields["rule_type"])  # FORK(sources): #142
 
 
 class SavedViewSerializer(OwnedObjectSerializer):

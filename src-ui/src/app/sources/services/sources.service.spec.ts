@@ -31,6 +31,8 @@ describe('SourcesService', () => {
     http.expectOne(`${base}status/`).flush({ enabled: true, drives: [] })
     service.adapters().subscribe()
     http.expectOne(`${base}adapters/`).flush([])
+    service.filterOptions().subscribe()
+    http.expectOne(`${base}filter-options/`).flush([])
     service.listAccounts().subscribe()
     http.expectOne(`${base}accounts/`).flush([])
     service.listDrives().subscribe()

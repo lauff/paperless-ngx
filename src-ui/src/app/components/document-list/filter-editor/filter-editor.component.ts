@@ -95,6 +95,8 @@ import { DocumentService } from 'src/app/services/rest/document.service'
 import { SearchService } from 'src/app/services/rest/search.service'
 import { StoragePathService } from 'src/app/services/rest/storage-path.service'
 import { TagService } from 'src/app/services/rest/tag.service'
+import { SourceFilterDropdownComponent } from 'src/app/sources/components/source-filter/source-filter-dropdown.component' // FORK(sources)
+import { SourceFilterSelectionModel } from 'src/app/sources/components/source-filter/source-filter-selection-model' // FORK(sources)
 import {
   CustomFieldQueryAtom,
   CustomFieldQueryExpression,
@@ -272,6 +274,7 @@ const DUPLICATES_FILTER_MODIFIER_OPTIONS = [
     FormsModule,
     ReactiveFormsModule,
     TourNgBootstrap,
+    SourceFilterDropdownComponent, // FORK(sources)
   ],
 })
 export class FilterEditorComponent
@@ -435,6 +438,7 @@ export class FilterEditorComponent
   documentTypeSelectionModel = new FilterableDropdownSelectionModel()
   storagePathSelectionModel = new FilterableDropdownSelectionModel()
   customFieldQueriesModel = new CustomFieldQueriesModel()
+  sourceSelectionModel = new SourceFilterSelectionModel() // FORK(sources)
 
   dateCreatedTo: string
   dateCreatedFrom: string
@@ -484,6 +488,7 @@ export class FilterEditorComponent
     this.dateAddedRelativeDate = null
     this.textFilterModifier = TEXT_FILTER_MODIFIER_EQUALS
     this.permissionsSelectionModel.clear()
+    this.sourceSelectionModel.applyRules(value) // FORK(sources)
 
     value.forEach((rule) => {
       switch (rule.rule_type) {
@@ -1158,6 +1163,7 @@ export class FilterEditorComponent
         value: 'false',
       })
     }
+    filterRules.push(...this.sourceSelectionModel.toRules()) // FORK(sources)
     return filterRules
   }
 

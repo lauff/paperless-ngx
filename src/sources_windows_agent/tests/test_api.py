@@ -10,6 +10,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from sources.models import SourceDrive
+from sources.testing.factories import SourceDriveFactory
 from sources_windows_agent import presence
 from sources_windows_agent import services
 from sources_windows_agent.models import AgentDevice
@@ -310,6 +311,47 @@ class TestShares:
         )
         assert response.status_code == 400
         assert "short_name" in response.json()
+
+    def test_enable_rejects_used_name(
+        self,
+        admin_client: APIClient,
+        device_with_shares: AgentDevice,
+    ) -> None:
+        first, second = device_with_shares.shares.all()
+        admin_client.post(f"{API}/shares/{first.pk}/enable/", {"name": "Docs"})
+        response = admin_client.post(
+            f"{API}/shares/{second.pk}/enable/",
+            {"name": " docs "},
+        )
+        assert response.status_code == 400
+        assert "name" in response.json()
+        assert SourceDrive.objects.count() == 1
+
+    def test_reenable_keeps_own_name(
+        self,
+        admin_client: APIClient,
+        device_with_shares: AgentDevice,
+    ) -> None:
+        share = device_with_shares.shares.get(share_id="s-1")
+        admin_client.post(f"{API}/shares/{share.pk}/enable/", {"name": "Docs"})
+        admin_client.post(f"{API}/shares/{share.pk}/disable/")
+        response = admin_client.post(
+            f"{API}/shares/{share.pk}/enable/",
+            {"name": "Docs"},
+        )
+        assert response.status_code == 200, response.json()
+
+    def test_generated_name_is_made_unique(
+        self,
+        admin_client: APIClient,
+        device_with_shares: AgentDevice,
+    ) -> None:
+        share = device_with_shares.shares.get(share_id="s-1")
+        expected = f"{share.name} ({device_with_shares.account.name})"
+        SourceDriveFactory(name=expected.upper())
+        response = admin_client.post(f"{API}/shares/{share.pk}/enable/")
+        assert response.status_code == 200, response.json()
+        assert response.json()["name"] == f"{expected} (2)"
 
     def test_enable_missing_share(
         self,

@@ -81,8 +81,22 @@
       <li class="list-group-item drive" [class.opacity-75]="!drive.active">
         <div class="d-flex align-items-start flex-wrap gap-2">
           <div class="me-auto">
-            <div class="fw-semibold">
+            @if (renaming() === drive.id) {
+              <div class="input-group input-group-sm rename-drive-form">
+                <input type="text" class="form-control rename-drive-input" [class.is-invalid]="renameError()" [ngModel]="renameValue()" (ngModelChange)="renameValue.set($event); renameError.set(null)" (keydown.enter)="saveRename(drive)" (keydown.escape)="cancelRename()" maxlength="256" aria-label="Name" i18n-aria-label="@@sources.page.driveName">
+                <button type="button" class="btn btn-primary save-rename-drive" (click)="saveRename(drive)" [disabled]="renameSaving()" i18n="@@sources.save">Save</button>
+                <button type="button" class="btn btn-outline-secondary cancel-rename-drive" (click)="cancelRename()" i18n="@@sources.cancel">Cancel</button>
+              </div>
+              @if (renameError()) {
+                <div class="small text-danger mt-1 rename-drive-error">{{ renameError() }}</div>
+              }
+              <div class="small text-muted mt-1" i18n="@@sources.page.renameHint">The short name <code>{{ drive.short_name }}</code> used in workflow and storage paths stays the same.</div>
+            }
+            <div class="fw-semibold" [class.d-none]="renaming() === drive.id">
               {{ drive.name }}
+              <button type="button" class="btn btn-sm btn-link p-0 ms-1 align-baseline rename-drive" (click)="startRename(drive)" title="Rename" i18n-title="@@sources.page.renameDrive">
+                <pngx-bs-icon name="pencil"></pngx-bs-icon>
+              </button>
               <span class="badge ms-1 drive-health {{ healthClass(drive.health) }}">
                 @switch (drive.health) {
                   @case ('ok') { <ng-container i18n="@@sources.status.ok">OK</ng-container> }

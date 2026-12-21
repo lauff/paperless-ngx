@@ -58,6 +58,7 @@ from documents.permissions import annotate_authorizing_fields
 from documents.permissions import permitted_document_ids
 from documents.permissions import permitted_object_ids
 from documents.versioning import annotate_effective_content
+from sources.filters import SourceDocumentFilterSet  # FORK(sources)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -856,7 +857,8 @@ class CustomFieldQueryFilter(Filter):
         return qs.filter(pk__in=matching_ids)
 
 
-class DocumentFilterSet(FilterSet):
+# FORK(sources): source filters on documents (#142)
+class DocumentFilterSet(SourceDocumentFilterSet, FilterSet):
     has_duplicates = BooleanFilter(method="filter_has_duplicates")
 
     def __init__(self, *args: Any, user: Any = None, **kwargs: Any) -> None:

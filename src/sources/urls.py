@@ -7,6 +7,7 @@ from rest_framework.routers import SimpleRouter
 from sources.views import AdapterTypesView
 from sources.views import DocumentSourcesView
 from sources.views import DocumentUploadView
+from sources.views import DriveFilterOptionsView
 from sources.views import IgnoredItemViewSet
 from sources.views import IndexedDocumentsView
 from sources.views import OAuthCallbackView
@@ -26,6 +27,11 @@ router.register("ignored", IgnoredItemViewSet, basename="ignored")
 urlpatterns = [
     path("status/", SourcesStatusView.as_view(), name="status"),
     path("adapters/", AdapterTypesView.as_view(), name="adapters"),
+    path(
+        "filter-options/",
+        DriveFilterOptionsView.as_view(),
+        name="filter-options",
+    ),
     path("oauth/callback/", OAuthCallbackView.as_view(), name="oauth-callback"),
     path(
         "documents/indexed/",
