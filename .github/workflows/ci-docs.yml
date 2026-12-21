@@ -118,7 +118,7 @@ jobs:
   deploy:
     name: Deploy Documentation
     needs: [changes, build]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.docs_changed == 'true'
+    if: github.repository_owner == 'paperless-ngx' && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.docs_changed == 'true' # FORK(sources): GitHub Pages is not set up in the fork
     runs-on: ubuntu-26.04
     permissions:
       pages: write

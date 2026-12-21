@@ -63,6 +63,7 @@ openssl rand -base64 48   # once for PAPERLESS_SECRET_KEY, once for PAPERLESS_SO
 
 - `.env`: `POSTGRES_PASSWORD`, `LOCAL_SOURCE_DIR`, `PAPERLESS_TAG`.
 - `fork.env`: both secret keys, `PAPERLESS_URL` = the public HTTPS URL, e.g. `https://paperless.example.org`, time zone, OCR languages, `USERMAP_UID`/`USERMAP_GID`.
+- Uploads back into the sources (documents added through the app, a scanner or the web UI): `PAPERLESS_SOURCES_UPLOAD_ENABLED=true`, for OneDrive also `PAPERLESS_SOURCES_ONEDRIVE_UPLOAD=true`. Details in [UPLOADS.md](UPLOADS.md).
 - More local folders: add one read-only bind mount per folder under `webserver.volumes`, e.g. `- /mnt/nas/scans:/sources/scans:ro`. The path inside the container (`/sources/scans`) is what you enter as folder when adding the source in Paperless.
 - OneDrive and SharePoint: register the Entra app as described in [GRAPH.md](GRAPH.md) (redirect URI `<PAPERLESS_URL>/api/sources/oauth/callback/`) and fill in `PAPERLESS_SOURCES_ONEDRIVE_*`. Keep `PAPERLESS_SOURCES_ONEDRIVE_WEBHOOK_URL` only if the server is reachable from the internet.
 
@@ -81,6 +82,31 @@ HTTPS is terminated by your own reverse proxy (e.g. Traefik). It must:
 - route the public HTTPS URL to the paperless container on port **8000**: either `127.0.0.1:8000` on the host (published by the example) or the container directly over a shared Docker network (then the `ports` entry can be removed);
 - pass **WebSocket** upgrades through (paperless uses them under `/ws/` for status updates);
 - allow large request bodies (uploads) and long timeouts for downloads.
+
+#### Traefik
+
+Attach the web server to Traefik's Docker network and add labels to the `webserver` service, for example (network `traefik`, entry point `websecure`, certificate resolver `lets-encrypt`; use the names of your Traefik setup):
+
+```yaml
+  webserver:
+    networks:
+      - default
+      - traefik
+    labels:
+      - traefik.enable=true # needed when Traefik runs with exposedByDefault=false
+      - traefik.docker.network=traefik
+      - traefik.http.routers.paperless.rule=Host(`paperless.example.org`)
+      - traefik.http.routers.paperless.entrypoints=websecure
+      - traefik.http.routers.paperless.tls=true
+      - traefik.http.routers.paperless.tls.certresolver=lets-encrypt
+      - traefik.http.services.paperless.loadbalancer.server.port=8000
+
+networks:
+  traefik:
+    external: true
+```
+
+Traefik passes WebSockets through without extra configuration. Keep `PAPERLESS_BIND_ADDR=0.0.0.0` (set in `fork.env.example`): otherwise the web server may listen on IPv6 only and Traefik gets "Bad Gateway". If the router does not show up in Traefik at all, check `traefik.enable=true` and the network name; restarting Traefik makes it pick up a network it was not attached to before.
 
 Set `PAPERLESS_URL` in `fork.env` to exactly that public HTTPS URL. paperless uses it for the Microsoft sign-in redirect URI and for links; it must match the redirect URI registered in the Entra app.
 
@@ -106,7 +132,7 @@ Back up the database (`docker compose exec db pg_dump -U paperless paperless > p
 
 ## Troubleshooting
 
-- **Web server restarts with "Address family not supported by protocol"**: the host has no IPv6. Add `PAPERLESS_BIND_ADDR=0.0.0.0` to `fork.env`.
+- **Web server restarts with "Address family not supported by protocol"**: the host has no IPv6. Set `PAPERLESS_BIND_ADDR=0.0.0.0` in `fork.env` (the example does).
 - **Local source shows errors / no documents**: the folder is not readable by `USERMAP_UID`, or the path entered in Paperless is the host path instead of the container path.
 - **OneDrive account "sign in again"**: the refresh token expired or the secret key changed; use "Sign in again" on the sources page.
 - **Webhook subscriptions fail**: `PAPERLESS_SOURCES_ONEDRIVE_WEBHOOK_URL` must be a public `https` URL with a valid certificate; check `docker compose logs webserver | grep -i subscription`.
