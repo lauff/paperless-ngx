@@ -27,3 +27,5 @@ The general rules in [AGENTS.md](../AGENTS.md) still apply. PRs go only to this 
 - Add the label `in-progress` to an issue as soon as you start working on it (`gh api -X POST repos/lauff/paperless-ngx/issues/<n>/labels -f "labels[]=in-progress"`). Label only the single issues you are actually working on, never all sub-issues of an epic at once, and never the epic itself.
 - Remove the label when the PR that closes the issue is merged, or as soon as the work stops (blocked, handed over, abandoned): `gh api -X DELETE repos/lauff/paperless-ngx/issues/<n>/labels/in-progress`. A PR that only partly covers an issue keeps the label only while someone is still working on the rest.
 - The same rule applies in the Windows agent repository (`lauff/paperless-windows-agent`).
+- The implementation plan is tracked as issues (epics with sub-issues, milestones, "blocked by" relations). Start only issues whose blockers are closed.
+- One PR per issue or small group, against `dev`, with a detailed description and `Closes #…`. Code PRs are merged only when the GitHub checks are green; PRs that only change docs or workflows may be merged after a local check.

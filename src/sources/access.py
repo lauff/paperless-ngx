@@ -23,6 +23,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import logging
+import math
 import os
 import shutil
 import threading
@@ -35,6 +36,10 @@ from typing import TYPE_CHECKING
 from typing import BinaryIO
 from typing import ParamSpec
 from typing import TypeVar
+
+from django.utils.translation import gettext_lazy as _
+from rest_framework.exceptions import APIException
+from rest_framework.exceptions import ErrorDetail
 
 from sources import conf
 from sources.exceptions import AuthExpired
@@ -69,11 +74,12 @@ FALLBACK_ERRORS: tuple[type[Exception], ...] = (
 )
 
 
-class OriginalUnavailable(SourceError, FileNotFoundError):
+class OriginalUnavailable(SourceError):
     """No location of an external document could be read.
 
-    Also a :class:`FileNotFoundError`, so upstream code that handles a missing
-    original (e.g. answering 404 on downloads) handles it the same way.
+    Raised as one of the two subclasses, chosen by :func:`unavailable`:
+    :class:`OriginalMissing` (the file is gone) or
+    :class:`SourceTemporarilyUnavailable` (try again later).
     """
 
     def __init__(self, document: Document, errors: list[tuple[str, Exception]]) -> None:
@@ -86,6 +92,91 @@ class OriginalUnavailable(SourceError, FileNotFoundError):
         super().__init__(
             f"Original of document {document.pk} is unavailable ({details})",
         )
+
+
+class OriginalMissing(OriginalUnavailable, FileNotFoundError):
+    """The original no longer exists in any source.
+
+    Also a :class:`FileNotFoundError`, so upstream code that handles a missing
+    original (e.g. answering 404 on downloads) handles it the same way.
+    """
+
+
+class SourceTemporarilyUnavailable(OriginalUnavailable, APIException):
+    """At least one source could not be reached, is throttling or needs a new
+    sign-in (#44).
+
+    A DRF ``APIException``: API views answer 503 with ``Retry-After``;
+    ``sources.middleware`` does the same for plain Django views (share
+    links). The response never contains adapter messages, they are logged.
+    """
+
+    status_code = 503
+    default_detail = _(
+        "The source of this document is temporarily unavailable. Try again later.",
+    )
+    default_code = "source_unavailable"
+
+    def __init__(
+        self,
+        document: Document,
+        errors: list[tuple[str, Exception]],
+        *,
+        retry_after: int,
+    ) -> None:
+        OriginalUnavailable.__init__(self, document, errors)
+        self.detail = ErrorDetail(str(self.default_detail), self.default_code)
+        #: Seconds; DRF's exception handler turns it into ``Retry-After``.
+        self.wait = retry_after
+
+
+#: Retry-After when the source gives no hint.
+DEFAULT_RETRY_AFTER_SECONDS = 60
+
+#: Errors meaning "this file is gone" rather than "try again later".
+MISSING_ERRORS: tuple[type[Exception], ...] = (ItemNotFound, FileNotFoundError)
+
+
+def unavailable(
+    document: Document,
+    errors: list[tuple[str, Exception]],
+) -> OriginalUnavailable:
+    """The exception for a document none of whose locations could be read.
+
+    Missing only if every location reported the file as gone (or there is no
+    present location); any other error means the file may well exist.
+    """
+    transient = [exc for _, exc in errors if not isinstance(exc, MISSING_ERRORS)]
+    if not transient:
+        return OriginalMissing(document, errors)
+    hints = [
+        exc.retry_after
+        for exc in transient
+        if isinstance(exc, Throttled) and exc.retry_after
+    ]
+    retry_after = math.ceil(max(hints)) if hints else DEFAULT_RETRY_AFTER_SECONDS
+    return SourceTemporarilyUnavailable(document, errors, retry_after=retry_after)
+
+
+def _location_failed(
+    location: DocumentLocation,
+    exc: Exception,
+    errors: list[tuple[str, Exception]],
+) -> None:
+    logger.warning("Cannot read %s, trying next location: %s", location, exc)
+    errors.append((str(location), exc))
+    if isinstance(exc, AuthExpired):
+        _mark_reauth_required(location, exc)
+
+
+def _mark_reauth_required(location: DocumentLocation, exc: AuthExpired) -> None:
+    """Show the account as "Sign-in required", as a failed sync does."""
+    from sources.models import SourceAccount
+
+    SourceAccount.objects.filter(pk=location.drive.account_id).update(
+        status=SourceAccount.Status.REAUTH_REQUIRED,
+        status_message=str(exc),
+    )
 
 
 def is_external(document: Document) -> bool:
@@ -126,16 +217,11 @@ def original_file(document: Document) -> Iterator[Path]:
             try:
                 path = stack.enter_context(_fetch_location(location))
             except FALLBACK_ERRORS as exc:
-                logger.warning(
-                    "Cannot read %s, trying next location: %s",
-                    location,
-                    exc,
-                )
-                errors.append((str(location), exc))
+                _location_failed(location, exc, errors)
                 continue
             break
         if path is None:
-            raise OriginalUnavailable(document, errors)
+            raise unavailable(document, errors)
         # Exceptions raised by the caller's block are not caught above, so
         # they never cause a fallback, and ExitStack cleans up the copy.
         yield path
@@ -283,9 +369,8 @@ def open_original(document: Document) -> BinaryIO:
             adapter = location.drive.get_adapter()
             return adapter.open_stream(location.as_item())
         except FALLBACK_ERRORS as exc:
-            logger.warning("Cannot stream %s, trying next location: %s", location, exc)
-            errors.append((str(location), exc))
-    raise OriginalUnavailable(document, errors)
+            _location_failed(location, exc, errors)
+    raise unavailable(document, errors)
 
 
 def original_size(document: Document) -> int | None:
@@ -403,8 +488,8 @@ class FetchCache:
                 shutil.rmtree(folder, ignore_errors=True)
                 continue
             entries.append((mtime, size, folder))
-        total = sum(size for _, size, _ in entries)
-        for _, size, folder in sorted(entries):
+        total = sum(size for _mtime, size, _folder in entries)
+        for _mtime, size, folder in sorted(entries):
             if total <= limit:
                 break
             shutil.rmtree(folder, ignore_errors=True)
