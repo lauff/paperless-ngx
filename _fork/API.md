@@ -1,8 +1,8 @@
 # Sources REST API
 
-Additional endpoints of the fork under `/api/sources/`. They are purely additive: no upstream endpoint, serializer or OpenAPI component changes (checked by `src/sources/tests/test_api.py::TestOpenApi` and against the upstream release, see [Compatibility with upstream clients](#compatibility-with-upstream-clients)). The full schema is in `/api/schema/view/`.
+Additional endpoints of the fork under `/api/sources/`. They are purely additive. Upstream endpoints only gain optional query parameters and enum values ([Filter documents by source](#filter-documents-by-source)); nothing is removed or changed (checked by `src/sources/tests/test_api.py::TestOpenApi` and against the upstream release, see [Compatibility with upstream clients](#compatibility-with-upstream-clients)). The full schema is in `/api/schema/view/`.
 
-Permissions: managing accounts, drives, rules and ignored files requires an admin (`is_staff` or superuser). `status/` is readable by every authenticated user, `documents/{id}/` by users who may view the document.
+Permissions: managing accounts, drives, rules and ignored files requires an admin (`is_staff` or superuser). `status/` and `filter-options/` are readable by every authenticated user, `documents/{id}/` by users who may view the document.
 
 No endpoint moves, renames or deletes files in a source. Deleting a drive or an account only removes paperless' own records.
 
@@ -11,6 +11,7 @@ No endpoint moves, renames or deletes files in a source. Deleting a drive or an 
 | Endpoint                          | Methods                  | Purpose                                                                                                                                                                                                                                                                             |
 | --------------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `status/`                         | GET                      | `enabled` flag plus one entry per drive: `health` (`ok`, `error`, `never`, `inactive`, `reauth_required`) and the sync state.                                                                                                                                                       |
+| `filter-options/`                 | GET                      | Drives for the document list's source filter: `id`, `name`, `short_name`, `kind`, `account_name` and `document_count` (documents the user may view with a location in the drive). Readable by every user with the `view_document` permission.                                       |
 | `adapters/`                       | GET                      | Installed source types with `display_name` and `capabilities` (`preview`, `interactive_auth`, `upload` …).                                                                                                                                                                          |
 | `accounts/`                       | GET, POST, PATCH, DELETE | Accounts. Types with `interactive_auth` are created via `connect/`, others (e.g. `local`) directly. Credentials are never returned.                                                                                                                                                 |
 | `accounts/connect/`               | POST                     | `{adapter_type, kind?, account?}` → `{authorize_url}`. Starts a browser sign-in; `account` re-authenticates an existing account.                                                                                                                                                    |
@@ -38,6 +39,21 @@ No endpoint moves, renames or deletes files in a source. Deleting a drive or an 
 | `agent/shares/`                   | GET                      | Shared folders (`?device=`): `state` (`pending`, `enabled`, `disabled`), `uploads_allowed` (set on the PC, read-only), `present`, `drive`.                                                                                                                                          |
 | `agent/shares/{id}/enable/`       | POST                     | `{name?, short_name?, rules?}` → the created (or reactivated) drive; queues a sync. Rules may use Windows paths of the folder (`D:\Documents\Scans\**`). `409 share_missing` if the PC no longer shares the folder.                                                                 |
 | `agent/shares/{id}/disable/`      | POST                     | Stop indexing the folder; the drive and its documents stay.                                                                                                                                                                                                                         |
+
+## Filter documents by source
+
+`GET /api/documents/` (and full-text search, saved views, "select all") accepts these optional parameters (#142):
+
+| Parameter                    | Matches documents                                                                                  |
+| ---------------------------- | -------------------------------------------------------------------------------------------------- |
+| `source_drive__id__in=1,2`   | with a location in any of these drives                                                             |
+| `source_drive__id__all=1,2`  | with locations in all of these drives (duplicates found in several places)                         |
+| `source_drive__id__none=1,2` | without a location in these drives                                                                 |
+| `is_indexed=true\|false`     | with at least one source location / without one (uploads that only live in paperless' own storage) |
+
+Only live locations count; malformed ID lists are ignored like upstream's ID filters. Saved views store them as filter rules with the fork's rule types `1000` (all), `1001` (any), `1002` (none) and `1003` (`is_indexed`), so they never collide with upstream's numbers. The saved-view serializer accepts them without a change to the upstream model (no migration in `documents`). Clients that do not know these rule types (mobile apps) see them in the `rule_type` enum and can ignore such rules.
+
+The drive names for the filter come from `filter-options/`.
 
 ## Preview response
 

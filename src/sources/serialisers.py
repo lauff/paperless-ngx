@@ -109,6 +109,19 @@ class SourcesStatusSerializer(serializers.Serializer):
     drives = DriveStatusSerializer(many=True, read_only=True)
 
 
+class DriveFilterOptionSerializer(serializers.Serializer):
+    """A drive as offered by the document list's source filter (#142)."""
+
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    short_name = serializers.CharField()
+    kind = serializers.CharField()
+    account_name = serializers.CharField(source="account.name")
+    document_count = serializers.IntegerField(
+        help_text="Documents the user may view with a location in this drive.",
+    )
+
+
 # --------------------------------------------------------------------------
 # Adapters
 # --------------------------------------------------------------------------

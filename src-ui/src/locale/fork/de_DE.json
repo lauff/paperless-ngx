@@ -214,5 +214,8 @@
   "sources.backlog.etaHours": "noch ca. {count} Std.",
   "sources.backlog.etaDays": "noch ca. {count} Tage",
   "sources.page.retryQueued": "{count} fehlgeschlagene Dateien von „{name}“ erneut eingereiht.",
-  "sources.page.retryFailedError": "Die fehlgeschlagenen Dateien konnten nicht erneut eingereiht werden."
+  "sources.page.retryFailedError": "Die fehlgeschlagenen Dateien konnten nicht erneut eingereiht werden.",
+  "sources.filter.title": "Quelle",
+  "sources.filter.placeholder": "Quellen filtern",
+  "sources.filter.notIndexed": "Nicht indiziert"
 }
