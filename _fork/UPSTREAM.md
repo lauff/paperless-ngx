@@ -103,7 +103,7 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src/paperless/urls.py` | 1 | Mount `/api/sources/` |
 | `pyproject.toml` | 4 | Fork test folders in `testpaths` |
 | `.github/workflows/ci-release.yml` | 1 | Skip releases in the fork |
-| `.github/workflows/ci-docs.yml` | 6 | Skip GitHub Pages setup (not configured in the fork); push runs only on `dev`/`main`; start only for documentation changes |
+| `.github/workflows/ci-docs.yml` | 7 | Skip GitHub Pages setup and deployment (not configured in the fork); push runs only on `dev`/`main`; start only for documentation changes |
 | `.github/workflows/ci-backend.yml` | 14 | Push runs only on `dev`/`main`; start only for backend changes; temporary uv cache on the self-hosted runner when its cache volume is not writable; test only the Docker image's Python version; tests on the self-hosted runner without containers and live tests (fallback `vars.CI_RUNNER`, worker cap `vars.CI_PYTEST_WORKERS`), with the system packages GitHub runners have preinstalled; job timeout of 45 minutes |
 | `.github/workflows/ci-docker.yml` | 5 | Skip upstream image builds (fork images: `fork-docker-image.yml`); start only when the workflow itself changes |
 | `.github/workflows/ci-frontend.yml` | 5 | Push runs only on `dev`/`main`; start only for frontend changes |
