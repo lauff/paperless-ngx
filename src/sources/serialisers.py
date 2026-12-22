@@ -58,6 +58,8 @@ class BacklogSerializer(serializers.Serializer):
     failed = serializers.IntegerField()
     done_last_hour = serializers.IntegerField()
     eta_seconds = serializers.IntegerField(allow_null=True)
+    waiting = serializers.BooleanField()
+    stalled_seconds = serializers.IntegerField(allow_null=True)
 
 
 def drive_backlog(drive: SourceDrive) -> dict[str, Any]:

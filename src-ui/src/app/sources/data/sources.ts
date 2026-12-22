@@ -63,6 +63,10 @@ export interface BacklogProgress {
   done_last_hour: number
   /** Estimate from the last hour's rate; null = no estimate yet */
   eta_seconds: number | null
+  /** Nothing in progress because other sources use the slots */
+  waiting?: boolean
+  /** Seconds since the last finished file, only once an hour or more */
+  stalled_seconds?: number | null
 }
 
 /** Failed files of a source with the same cause. */

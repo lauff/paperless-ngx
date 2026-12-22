@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from sources.models import DocumentLocation
@@ -104,7 +105,17 @@ class PendingItemAdmin(admin.ModelAdmin):
     list_display = ("drive", "path", "kind", "status", "priority", "attempts")
     list_filter = ("status", "kind", "drive")
     search_fields = ("path", "key", "last_error")
-    readonly_fields = ("spec", "token", "created", "claimed_at", "finished_at")
+    readonly_fields = (
+        "spec",
+        "token",
+        "created",
+        "claimed_at",
+        "first_claimed_at",
+        "started_at",
+        "worker",
+        "interruptions",
+        "finished_at",
+    )
     actions = ("retry",)
 
     @admin.action(description=_("Queue again"))
@@ -115,5 +126,6 @@ class PendingItemAdmin(admin.ModelAdmin):
             status=PendingItem.Status.PENDING,
             attempts=0,
             token=backlog.new_token(),
+            created=timezone.now(),  # queued since
             finished_at=None,
         )

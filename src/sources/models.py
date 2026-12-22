@@ -523,6 +523,22 @@ class PendingItem(models.Model):
     token = models.CharField(_("token"), max_length=32, blank=True)
     created = models.DateTimeField(_("created"), auto_now_add=True)
     claimed_at = models.DateTimeField(_("claimed"), null=True, blank=True)
+    # First claim since the file was queued; retries keep it (standstill).
+    first_claimed_at = models.DateTimeField(
+        _("first claimed"),
+        null=True,
+        blank=True,
+    )
+    # Set by the consumption task itself: when it began and on which Celery
+    # worker. Empty while the task still waits in the queue (#176).
+    started_at = models.DateTimeField(_("started"), null=True, blank=True)
+    worker = models.CharField(_("worker"), max_length=255, null=True, blank=True)
+    # How often a worker restart interrupted this file; NULL = never.
+    interruptions = models.PositiveSmallIntegerField(
+        _("interruptions"),
+        null=True,
+        blank=True,
+    )
     finished_at = models.DateTimeField(_("finished"), null=True, blank=True)
 
     class Meta:
