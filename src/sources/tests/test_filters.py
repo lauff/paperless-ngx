@@ -1,8 +1,9 @@
-"""Filter documents by source (#142): API parameters, drive list, saved views."""
+"""Filter documents by source (#142) and path (#169): API parameters, drive list, saved views."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from urllib.parse import urlencode
 
 import pytest
 from django.contrib.auth.models import Permission
@@ -15,6 +16,7 @@ from sources.filters import FILTER_IS_INDEXED
 from sources.filters import FILTER_SOURCE_DRIVE_ALL
 from sources.filters import FILTER_SOURCE_DRIVE_ANY
 from sources.filters import FILTER_SOURCE_DRIVE_NONE
+from sources.filters import FILTER_SOURCE_PATH
 from sources.filters import SOURCES_RULE_TYPES
 from sources.filters import parse_ids
 from sources.testing.factories import DocumentLocationFactory
@@ -248,6 +250,230 @@ class TestDocumentFilter:
         }
 
 
+def at(*locations: tuple[SourceDrive, str], **kwargs) -> Document:
+    """A document found at each ``(drive, path)``."""
+    document = DocumentFactory(filename=None, **kwargs)
+    for drive, path in locations:
+        DocumentLocationFactory(
+            document=document,
+            drive=drive,
+            path=path,
+            file_name=path.rsplit("/", 1)[-1],
+        )
+    return document
+
+
+def by_path(client: APIClient, text: str, **params) -> set[int]:
+    return ids(client, urlencode({"source_path": text, **params}))
+
+
+class TestPathFilter:
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Steuern",
+            "steuern",
+            "euer",
+            "/Steuern/",
+            "/Steuern/2024",
+            "\\Steuern\\2024",
+            "  Steuern ",
+            "bescheid.pdf",
+        ],
+    )
+    def test_matches_part_of_the_path(self, admin_client: APIClient, text) -> None:
+        drive = SourceDriveFactory()
+        hit = at((drive, "/Finanzen/Steuern/2024/Bescheid.pdf"))
+        at((drive, "/Finanzen/Bank/Auszug.pdf"))
+        DocumentFactory(title="Steuern upload")
+        assert by_path(admin_client, text) == {hit.pk}
+
+    def test_slashes_restrict_to_folders(self, admin_client: APIClient) -> None:
+        drive = SourceDriveFactory()
+        folder = at((drive, "/Steuern/a.pdf"))
+        at((drive, "/Post/Steuern.pdf"))
+        at((drive, "/Steuern alt/a.pdf"))
+        assert by_path(admin_client, "/Steuern/") == {folder.pk}
+        assert len(by_path(admin_client, "Steuern")) == 3
+
+    @pytest.mark.parametrize("text", ["übersicht", "ÜBERSICHT", "U\u0308bersicht"])
+    @pytest.mark.parametrize("stored", ["Übersicht", "U\u0308bersicht"])
+    def test_umlauts(self, admin_client: APIClient, text, stored) -> None:
+        hit = at((SourceDriveFactory(), f"/{stored}/a.pdf"))
+        assert by_path(admin_client, text) == {hit.pk}
+
+    @pytest.mark.parametrize("text", ["100%", "a_b", "x.y", "(1)", "[neu]"])
+    def test_special_characters_are_literal(
+        self,
+        admin_client: APIClient,
+        text,
+    ) -> None:
+        drive = SourceDriveFactory()
+        hit = at((drive, f"/Order/{text}/doc.pdf"))
+        at((drive, "/Order/1000/acb/xzy/1/n/doc.pdf"))
+        assert by_path(admin_client, text) == {hit.pk}
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            # the owner's example: any depth, also directly below the source
+            ("/my-onedrive/**/mz23/", {"direct", "deep"}),
+            ("/MY-OneDrive/**/MZ23/", {"direct", "deep"}),
+            ("\\my-onedrive\\**\\mz23\\", {"direct", "deep"}),
+            ("/my-*/**/mz23/", {"direct", "deep"}),
+            ("/**/mz23/", {"direct", "deep", "other"}),
+            ("mz2?/", {"direct", "deep", "other"}),
+            ("/mz23/*.pdf", {"direct", "other"}),
+            ("/A/*/mz23/", {"deep"}),
+            ("/A/**/x.{pdf,png}", {"deep"}),
+            ("mz23*", {"direct", "deep", "other", "similar"}),
+            ("mz[0-9]3-*", {"similar"}),
+            ("*.docx", set()),
+            # without wildcards: contains, optionally after the short name
+            ("mz23", {"direct", "deep", "other", "similar"}),
+            ("/my-onedrive/", {"direct", "deep", "similar"}),
+            ("/my-onedrive", {"direct", "deep", "similar"}),
+            ("/my-onedrive/mz23/", {"direct"}),
+            ("/my-onedrive/A/B", {"deep"}),
+            ("/my-one", set()),
+        ],
+    )
+    def test_wildcards_and_short_name(
+        self,
+        admin_client: APIClient,
+        text,
+        expected,
+    ) -> None:
+        mine = SourceDriveFactory(short_name="my-onedrive")
+        nas = SourceDriveFactory(short_name="nas")
+        docs = {
+            "direct": at((mine, "/mz23/x.pdf")),
+            "deep": at((mine, "/A/B/mz23/C/x.pdf")),
+            "similar": at((mine, "/mz23-old/x.pdf")),
+            "other": at((nas, "/mz23/x.pdf")),
+        }
+        assert by_path(admin_client, text) == {docs[name].pk for name in expected}
+
+    @pytest.mark.parametrize("text", ["/übers*/", "U\u0308BERS*/"])
+    @pytest.mark.parametrize("stored", ["Übersicht", "U\u0308bersicht"])
+    def test_wildcards_with_umlauts(
+        self,
+        admin_client: APIClient,
+        text,
+        stored,
+    ) -> None:
+        hit = at((SourceDriveFactory(), f"/{stored}/a.pdf"))
+        assert by_path(admin_client, text) == {hit.pk}
+
+    @pytest.mark.parametrize("text", ["*[[:x:]", "*[a&&b]", "*(1)+.$^", "*[]x]"])
+    def test_regex_syntax_is_not_interpreted(
+        self,
+        admin_client: APIClient,
+        text,
+    ) -> None:
+        at((SourceDriveFactory(), "/Order/doc.pdf"))
+        assert by_path(admin_client, text) == set()
+
+    @pytest.mark.parametrize(
+        "text",
+        ["*{a", "*[a", "*[z-a]", "/../*", "*a" * 11, "x" * 256],
+    )
+    def test_invalid_patterns_are_rejected(
+        self,
+        admin_client: APIClient,
+        text,
+    ) -> None:
+        response = admin_client.get(DOCS, {"source_path": text})
+        assert response.status_code == 400
+        assert "source_path" in response.json()
+
+    def test_pattern_and_source_match_in_the_same_location(
+        self,
+        admin_client: APIClient,
+    ) -> None:
+        a, b = SourceDriveFactory(), SourceDriveFactory()
+        document = at((a, "/x/mz23/x.pdf"), (b, "/Other/x.pdf"))
+        for mode in ("in", "all"):
+            key = f"source_drive__id__{mode}"
+            assert by_path(admin_client, "**/mz23/", **{key: a.pk}) == {document.pk}
+            assert by_path(admin_client, "**/mz23/", **{key: b.pk}) == set()
+
+    @pytest.mark.parametrize("text", ["", "   "])
+    def test_empty_text_does_not_filter(
+        self,
+        admin_client: APIClient,
+        library: dict,
+        text,
+    ) -> None:
+        assert len(by_path(admin_client, text)) == 4
+        assert by_path(
+            admin_client,
+            text,
+            source_drive__id__in=library["a"].pk,
+        ) == {library["in_a"].pk, library["in_both"].pk}
+
+    def test_path_and_source_match_in_the_same_location(
+        self,
+        admin_client: APIClient,
+    ) -> None:
+        a, b = SourceDriveFactory(), SourceDriveFactory()
+        split = at((a, "/Steuern/x.pdf"), (b, "/Other/x.pdf"))
+        both = at((a, "/Steuern/y.pdf"), (b, "/Steuern/y.pdf"))
+        at((a, "/Other/z.pdf"))
+        for mode in ("in", "all"):
+            key = f"source_drive__id__{mode}"
+            assert by_path(admin_client, "Steuern", **{key: a.pk}) == {
+                split.pk,
+                both.pk,
+            }
+            assert by_path(admin_client, "Steuern", **{key: b.pk}) == {both.pk}
+        pair = f"{a.pk},{b.pk}"
+        assert by_path(admin_client, "Steuern", source_drive__id__in=pair) == {
+            split.pk,
+            both.pk,
+        }
+        assert by_path(admin_client, "Steuern", source_drive__id__all=pair) == {
+            both.pk,
+        }
+
+    def test_excluded_source_and_not_indexed(self, admin_client: APIClient) -> None:
+        a, b = SourceDriveFactory(), SourceDriveFactory()
+        at((a, "/Steuern/x.pdf"))
+        in_b = at((b, "/Steuern/y.pdf"))
+        assert by_path(admin_client, "Steuern", source_drive__id__none=a.pk) == {
+            in_b.pk,
+        }
+        assert by_path(admin_client, "Steuern", is_indexed="false") == set()
+
+    def test_duplicates_are_listed_once(self, admin_client: APIClient) -> None:
+        drive = SourceDriveFactory()
+        at((drive, "/Steuern/x.pdf"), (drive, "/Steuern/copy.pdf"))
+        response = admin_client.get(f"{DOCS}?source_path=steuern")
+        assert response.json()["count"] == 1
+
+    def test_soft_deleted_locations_do_not_count(
+        self,
+        admin_client: APIClient,
+    ) -> None:
+        document = at((SourceDriveFactory(), "/Steuern/x.pdf"))
+        document.source_locations.all().delete()
+        assert by_path(admin_client, "Steuern") == set()
+
+    def test_combines_with_upstream_filters_and_permissions(
+        self,
+        rest_api_client: APIClient,
+    ) -> None:
+        drive = SourceDriveFactory()
+        user = grant_view(UserFactory())
+        mine = at((drive, "/Steuern/a.pdf"), title="alpha", owner=user)
+        at((drive, "/Steuern/b.pdf"), title="beta", owner=user)
+        at((drive, "/Steuern/c.pdf"), title="alpha", owner=UserFactory())
+        rest_api_client.force_authenticate(user)
+        assert by_path(rest_api_client, "steuern", title__icontains="alpha") == {
+            mine.pk,
+        }
+
+
 class TestFilterOptions:
     def test_lists_drives_with_counts(
         self,
@@ -321,6 +547,7 @@ class TestSavedViews:
             FILTER_SOURCE_DRIVE_ANY,
             FILTER_SOURCE_DRIVE_NONE,
             FILTER_IS_INDEXED,
+            FILTER_SOURCE_PATH,
         }
 
     def test_save_and_load(self, admin_client: APIClient) -> None:
@@ -329,6 +556,7 @@ class TestSavedViews:
             {"rule_type": FILTER_SOURCE_DRIVE_ALL, "value": "4"},
             {"rule_type": FILTER_SOURCE_DRIVE_NONE, "value": "5"},
             {"rule_type": FILTER_IS_INDEXED, "value": "false"},
+            {"rule_type": FILTER_SOURCE_PATH, "value": "/Steuern/"},
             {"rule_type": 0, "value": "invoice"},
         ]
         response = admin_client.post(
@@ -344,7 +572,7 @@ class TestSavedViews:
         )
         assert response.status_code == 201, response.content
         view = SavedView.objects.get(pk=response.json()["id"])
-        assert view.filter_rules.count() == 5
+        assert view.filter_rules.count() == 6
         loaded = admin_client.get(f"/api/saved_views/{view.pk}/").json()
         assert sorted(
             (r["rule_type"], r["value"]) for r in loaded["filter_rules"]

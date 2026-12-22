@@ -14,15 +14,22 @@ Current upstream base: **v3.6.2** (`dev` was rebuilt on top of it on 2026-12-20;
 
 ### Making a fork release
 
+Releases are published by `.github/workflows/fork-release.yml` from the version file [`_fork/RELEASE`](RELEASE) on `main`. Only the owner commissions a release; a merge into `main` without a new version releases nothing.
+
 ```bash
 git fetch origin
 git checkout -B main origin/main
 git merge --no-ff origin/dev -m "Release v3.6.2-fork.N"
-git tag -a v3.6.2-fork.N -m "Fork release v3.6.2-fork.N"
-git push origin main v3.6.2-fork.N
+echo v3.6.2-fork.N > _fork/RELEASE
+git add _fork/RELEASE && git commit --amend --no-edit   # the version change is part of the release merge
+git push origin main
 ```
 
-The tag push starts `.github/workflows/fork-docker-image.yml`, which pushes `ghcr.io/lauff/paperless-ngx:v3.6.2-fork.N` and `:latest`. The workflow can also be started manually (Actions → "Fork Docker image" → Run workflow) for any branch or tag, e.g. to test `dev`; manual runs never move `:latest`.
+The push changes `_fork/RELEASE`, so the workflow runs. It checks the format (`vX.Y.Z-fork.N`) and creates the tag and a GitHub pre-release with generated notes on the pushed commit. Then it calls `fork-docker-image.yml`, which pushes `ghcr.io/lauff/paperless-ngx:v3.6.2-fork.N`, `:latest` and `:sha-<short>`. If the tag already exists, the workflow stops without changing anything: an existing tag is never moved or overwritten. The version file only ever changes on `main`; `dev` keeps whatever value it had, so merging `dev` into `main` never touches it.
+
+**By hand (fallback):** a tag pushed or created in the GitHub UI (Releases → Draft a new release → tag `v3.6.2-fork.N`, target `main`) still builds the image through the tag trigger of `fork-docker-image.yml`. In that case also set `_fork/RELEASE` to that tag with the next release merge. The workflow then finds the tag and does nothing.
+
+The image workflow can also be started manually (Actions → "Fork Docker image" → Run workflow) for any branch or tag, e.g. to test `dev`; manual runs never move `:latest`.
 
 ## Process
 
@@ -85,7 +92,8 @@ Bug fixes that cannot wait for the next release may be cherry-picked from upstre
 - **CI load in the fork:** GitHub's runner pool is the bottleneck, so the fork trims upstream CI: push runs only on `dev`/`main` (feature branches are tested by their PR run), backend tests on one Python version (the Docker image's), no upstream Docker builds on PRs. Upstream's path filters stay, so a docs-only PR runs no backend or frontend tests.
 - **CI runners:** the backend test job (the longest job) runs on the owner's self-hosted runner (labels `self-hosted`, `paperless-ngx`; ephemeral Docker container without Docker access). Only pushes and pull requests from this repository use it; pull requests from other repositories always run on GitHub. The runner has no Docker, so the job skips the service containers and the `live` tests there; `.github/workflows/fork-live-tests.yml` runs those on a GitHub runner. All other jobs stay on GitHub, because one runner would run them one after another. **Path filters:** backend, frontend, documentation, static analysis, CodeQL and the upstream Docker build have path filters in their `on:` triggers (for pull requests and pushes to `dev`/`main`), so a documentation-only change (e.g. `_fork/*.md`) starts only Lint and Fork CI. The `changes` jobs inside those workflows stay as upstream has them. No branch protection requires these checks; if required checks are added later, a skipped workflow leaves them pending, so they would need an always-running gate job. **Fallback** when the server is down: set the repository variable `CI_RUNNER` to `github` (Settings → Secrets and variables → Actions → Variables); then the backend job runs on GitHub with the live tests as upstream, and the live-test workflow is skipped. Delete the variable to switch back. Jobs already queued for the self-hosted runner have to be cancelled and re-run. On the self-hosted runner pytest uses at most 3 workers per run (several memory-limited runners share one server); the repository variable `CI_PYTEST_WORKERS` changes that.
 - **Weekly release check** (`.github/workflows/fork-upstream-check.yml`, Mondays, or manually): if a newer upstream release exists than `dev` contains, it test-merges the release without pushing and opens an issue "Merge upstream release vX.Y.Z" with conflicting files and the touch-point check result.
-- **Docker image** (`.github/workflows/fork-docker-image.yml`): on a fork release tag `vX.Y.Z-fork.N` (pushes `:<tag>`, `:latest`, `:sha-<short>`, linux/amd64) or manually for any branch/tag and platform (pushes `:<input tag>`, `:sha-<short>`).
+- **Fork release** (`.github/workflows/fork-release.yml`): on a push to `main` that changes `_fork/RELEASE`, creates the tag and a pre-release (never over an existing tag) and calls the Docker image workflow.
+- **Docker image** (`.github/workflows/fork-docker-image.yml`): on a fork release tag pushed by hand, when called by the release workflow `vX.Y.Z-fork.N` (pushes `:<tag>`, `:latest`, `:sha-<short>`, linux/amd64) or manually for any branch/tag and platform (pushes `:<input tag>`, `:sha-<short>`).
 - Upstream bots and release jobs that need upstream secrets or would act on fork PRs (issue/PR bots incl. anti-slop auto-close, project labeling, translation string generation, releases) are guarded with `github.repository_owner == 'paperless-ngx'` and therefore skipped in the fork. Crowdin, tag cleanup and repo maintenance already have this guard upstream.
 
 ## Upstream touch points

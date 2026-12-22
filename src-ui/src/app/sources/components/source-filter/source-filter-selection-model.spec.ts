@@ -6,6 +6,7 @@ import {
   FILTER_SOURCE_DRIVE_ALL,
   FILTER_SOURCE_DRIVE_ANY,
   FILTER_SOURCE_DRIVE_NONE,
+  FILTER_SOURCE_PATH,
 } from '../../data/source-filter'
 import { SourceFilterSelectionModel } from './source-filter-selection-model'
 
@@ -100,6 +101,32 @@ describe('SourceFilterSelectionModel', () => {
     expect(model.toRules()).toEqual(rules)
   })
 
+  it('round-trips the path next to the sources', () => {
+    const rules = [
+      { rule_type: FILTER_SOURCE_DRIVE_ANY, value: '2' },
+      { rule_type: FILTER_SOURCE_PATH, value: '/Steuern/' },
+    ]
+    const early = new SourceFilterSelectionModel()
+    early.applyRules(rules)
+    expect(early.toRules()).toEqual(rules)
+    const model = loaded()
+    model.applyRules(rules)
+    expect(model.path()).toBe('/Steuern/')
+    expect(model.toRules()).toEqual(rules)
+    // clearing the source selection keeps the path
+    model.clear(false)
+    expect(model.toRules()).toEqual([rules[1]])
+    model.applyRules([])
+    expect(model.path()).toBe('')
+  })
+
+  it('keeps a space that is being typed', () => {
+    const model = loaded()
+    model.path.set('Steuern ')
+    model.applyRules(model.toRules())
+    expect(model.path()).toBe('Steuern ')
+  })
+
   it('clears earlier rules', () => {
     const model = loaded()
     model.applyRules([{ rule_type: FILTER_SOURCE_DRIVE_ANY, value: '2' }])
@@ -119,6 +146,7 @@ describe('source filter rules in query params', () => {
       { rule_type: FILTER_SOURCE_DRIVE_ALL, value: '3' },
       { rule_type: FILTER_SOURCE_DRIVE_NONE, value: '4' },
       { rule_type: FILTER_IS_INDEXED, value: 'false' },
+      { rule_type: FILTER_SOURCE_PATH, value: '/a, b/**/c/' },
     ]
     const params = queryParamsFromFilterRules(rules)
     expect(params).toEqual({
@@ -126,6 +154,7 @@ describe('source filter rules in query params', () => {
       source_drive__id__all: '3',
       source_drive__id__none: '4',
       is_indexed: 0,
+      source_path: '/a, b/**/c/',
     })
     const back = filterRulesFromQueryParams(
       convertToParamMap({ ...params, is_indexed: '0' })

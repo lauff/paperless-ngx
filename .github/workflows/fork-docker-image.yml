@@ -3,12 +3,21 @@
 #   for linux/amd64.
 # - Manual run (Actions -> "Fork Docker image" -> Run workflow) on any branch/tag pushes
 #   :<input tag> and :sha-<short>; it never moves :latest.
+# - Called by fork-release.yml (workflow_call) after it created a release tag: pushes
+#   :<tag>, :latest and :sha-<short>. (A tag created with GITHUB_TOKEN does not start
+#   the tag push trigger above.)
 # See _fork/UPSTREAM.md ("Making a fork release").
 name: Fork Docker image
 on:
   push:
     tags:
       - 'v*-fork.*'
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag (vX.Y.Z-fork.N) that was just created on the calling commit
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       tag:
@@ -45,11 +54,18 @@ jobs:
           EVENT: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.tag }}
           REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
           SHA: ${{ github.sha }}
         run: |
-          if [[ "${EVENT}" == "push" ]]; then
+          # release = tag push, or a call from fork-release.yml (its event is the push to main)
+          if [[ "${EVENT}" == "push" && "${REF_TYPE}" == "tag" ]]; then
+            RELEASE=true
             TAG="${REF_NAME}"
+          elif [[ "${EVENT}" == "push" ]]; then
+            RELEASE=true
+            TAG="${INPUT_TAG}"
           else
+            RELEASE=false
             TAG="${INPUT_TAG}"
           fi
           if ! [[ "${TAG}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
@@ -59,7 +75,7 @@ jobs:
           image="ghcr.io/${OWNER,,}/paperless-ngx"
           {
             echo "image=${image}"
-            if [[ "${EVENT}" == "push" ]]; then
+            if [[ "${RELEASE}" == "true" ]]; then
               echo "tags=${image}:${TAG},${image}:latest,${image}:sha-${SHA::7}"
               echo "version=${TAG}"
             else
