@@ -1,0 +1,87 @@
+<div class="modal-header">
+  <h4 class="modal-title" id="problemsTitle">
+    <ng-container i18n="@@sources.problems.title">Problems in {{ drive()?.name }}</ng-container>
+  </h4>
+  <button type="button" class="btn-close" aria-label="Close" i18n-aria-label="@@sources.close" (click)="activeModal.close()"></button>
+</div>
+<div class="modal-body">
+  <p class="small text-muted" i18n="@@sources.problems.help">These files could not be indexed. The files in the source are not touched. Ignored files no longer count as a problem and can be re-included under "Rules", tab "Ignored files".</p>
+
+  @if (error()) {
+    <div class="alert alert-danger problems-error">{{ error() }}</div>
+  }
+  @if (groups() === null && !error()) {
+    <output class="spinner-border spinner-border-sm" aria-hidden="true"></output>
+  }
+
+  <ul class="list-group problem-groups">
+    @for (group of groups() ?? []; track group.cause) {
+      <li class="list-group-item problem-group" [attr.data-cause]="group.cause">
+        <div class="d-flex align-items-center flex-wrap gap-2">
+          <button type="button" class="btn btn-link text-reset text-decoration-none text-start p-0 me-auto toggle-group" (click)="toggle(group)" [attr.aria-expanded]="openCause() === group.cause">
+            <pngx-bs-icon [name]="openCause() === group.cause ? 'chevron-down' : 'chevron-right'" class="me-1"></pngx-bs-icon>
+            <span class="fw-semibold">{{ causeLabel(group.cause) }}</span>
+            <span class="badge text-bg-secondary ms-2 group-count">{{ group.count }}</span>
+          </button>
+          @if (confirming() === group.cause) {
+            <span class="small confirm-question" i18n="@@sources.problems.confirmIgnore">Ignore all ({{ group.ignorable }})?</span>
+            <button type="button" class="btn btn-sm btn-primary confirm-ignore" (click)="ignoreGroup(group)" [disabled]="busy()" i18n="@@sources.problems.ignore">Ignore</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary cancel-ignore" (click)="confirming.set(null)" i18n="@@sources.cancel">Cancel</button>
+          } @else {
+            <button type="button" class="btn btn-sm btn-outline-secondary retry-group" (click)="retryGroup(group)" [disabled]="busy()" i18n="@@sources.problems.retryGroup">Retry all</button>
+            @if (group.ignorable) {
+              <button type="button" class="btn btn-sm btn-outline-secondary ignore-group" (click)="confirming.set(group.cause)" [disabled]="busy()" i18n="@@sources.problems.ignoreGroup">Ignore all</button>
+            }
+          }
+        </div>
+
+        @if (openCause() === group.cause) {
+          <div class="small text-muted mt-1 cause-hint">{{ causeHint(group.cause) }}</div>
+          @if (loadingFiles() && !files().length) {
+            <output class="spinner-border spinner-border-sm mt-2" aria-hidden="true"></output>
+          }
+          <ul class="list-group list-group-flush mt-2 problem-files" [class.opacity-50]="loadingFiles()">
+            @for (file of files(); track file.id) {
+              <li class="list-group-item px-0 d-flex align-items-start gap-2 problem-file">
+                <div class="me-auto text-break" style="min-width: 0">
+                  <div class="font-monospace small problem-path">{{ file.path }}</div>
+                  <div class="small text-muted problem-error">{{ file.last_error }}</div>
+                  @if (!file.ignorable) {
+                    <div class="small problem-version" i18n="@@sources.problems.newVersion">New version of a file that is already indexed. The previous version stays in Paperless, so this file cannot be ignored here.</div>
+                  }
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0 retry-file" (click)="retryFile(file)" [disabled]="busy()" title="Retry" i18n-title="@@sources.problems.retry" aria-label="Retry" i18n-aria-label="@@sources.problems.retry">
+                  <pngx-bs-icon name="arrow-repeat"></pngx-bs-icon>
+                </button>
+                @if (file.ignorable) {
+                  <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0 ignore-file" (click)="ignoreFile(file)" [disabled]="busy()" title="Ignore" i18n-title="@@sources.problems.ignore" aria-label="Ignore" i18n-aria-label="@@sources.problems.ignore">
+                    <pngx-bs-icon name="eye-slash"></pngx-bs-icon>
+                  </button>
+                }
+              </li>
+            }
+          </ul>
+          @if (pages() > 1) {
+            <div class="d-flex justify-content-end align-items-center gap-2 mt-2">
+              <button type="button" class="btn btn-sm btn-outline-secondary problems-prev" [disabled]="page() <= 1 || loadingFiles()" (click)="loadFiles(page() - 1)" aria-label="Previous page" i18n-aria-label="@@sources.problems.previousPage">&laquo;</button>
+              <span class="small problems-page">{{ page() }} / {{ pages() }}</span>
+              <button type="button" class="btn btn-sm btn-outline-secondary problems-next" [disabled]="page() >= pages() || loadingFiles()" (click)="loadFiles(page() + 1)" aria-label="Next page" i18n-aria-label="@@sources.problems.nextPage">&raquo;</button>
+            </div>
+          }
+        }
+      </li>
+    } @empty {
+      @if (groups() !== null) {
+        <li class="list-group-item text-muted no-problems" i18n="@@sources.problems.none">No problems.</li>
+      }
+    }
+  </ul>
+</div>
+<div class="modal-footer">
+  @if (total() > 0) {
+    <button type="button" class="btn btn-outline-secondary me-auto retry-all" (click)="retryAll()" [disabled]="busy()">
+      <pngx-bs-icon name="arrow-repeat" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.problems.retryEverything">Retry all ({{ total() }})</ng-container>
+    </button>
+  }
+  <button type="button" class="btn btn-primary close-problems" (click)="activeModal.close()" i18n="@@sources.close">Close</button>
+</div>

@@ -32,7 +32,9 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter
 from drf_spectacular.utils import extend_schema
 from drf_spectacular.utils import extend_schema_view
+from drf_spectacular.utils import inline_serializer
 from rest_framework import mixins
+from rest_framework import serializers
 from rest_framework import status
 from rest_framework import viewsets
 from rest_framework.decorators import action
@@ -52,6 +54,7 @@ from documents.permissions import permitted_document_ids
 from documents.permissions import user_is_unrestricted
 from sources import conf
 from sources import outbox
+from sources import problems
 from sources import removal
 from sources import services
 from sources.exceptions import AuthExpired
@@ -89,6 +92,9 @@ from sources.serialisers import IndexedDocumentsSerializer
 from sources.serialisers import PathRuleSerializer
 from sources.serialisers import PreviewRequestSerializer
 from sources.serialisers import PreviewSerializer
+from sources.serialisers import ProblemGroupSerializer
+from sources.serialisers import ProblemSelectionSerializer
+from sources.serialisers import ProblemSerializer
 from sources.serialisers import RemovalSummarySerializer
 from sources.serialisers import RulesReplaceSerializer
 from sources.serialisers import RuleTestRequestSerializer
@@ -628,6 +634,12 @@ class OAuthCallbackView(APIView):
 # --------------------------------------------------------------------------
 
 
+class FileListPagination(PageNumberPagination):
+    page_size = 50
+    page_size_query_param = "page_size"
+    max_page_size = 1000
+
+
 @extend_schema_view(
     list=extend_schema(
         parameters=[OpenApiParameter("account", OpenApiTypes.INT, required=False)],
@@ -689,6 +701,72 @@ class SourceDriveViewSet(RemovalMixin, viewsets.ModelViewSet):
         if count:
             services.queue_feed()
         return Response({"queued": count})
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter("cause", OpenApiTypes.STR, required=False),
+            OpenApiParameter("page", OpenApiTypes.INT, required=False),
+            OpenApiParameter("page_size", OpenApiTypes.INT, required=False),
+        ],
+        responses=inline_serializer(
+            "PaginatedProblemList",
+            {
+                "count": serializers.IntegerField(),
+                "next": serializers.URLField(allow_null=True),
+                "previous": serializers.URLField(allow_null=True),
+                "results": ProblemSerializer(many=True),
+            },
+        ),
+    )
+    @action(detail=True, methods=["get"])
+    def problems(self, request: Request, pk: str | None = None) -> Response:
+        """Files that could not be indexed, with cause and error (#175)."""
+        items = problems.failed_items(self.get_object())
+        cause = request.query_params.get("cause")
+        if cause:
+            items = items.filter(cause=cause)
+        paginator = FileListPagination()
+        page = paginator.paginate_queryset(
+            items.order_by("path", "pk"),
+            request,
+            view=self,
+        )
+        return paginator.get_paginated_response(
+            ProblemSerializer(page, many=True).data,
+        )
+
+    @extend_schema(responses=ProblemGroupSerializer(many=True))
+    @action(detail=True, methods=["get"], url_path="problems/summary")
+    def problems_summary(self, request: Request, pk: str | None = None) -> Response:
+        """Number of failed files per cause."""
+        groups = problems.summary(self.get_object())
+        return Response(ProblemGroupSerializer(groups, many=True).data)
+
+    def _selected_problems(self, request: Request):
+        serializer = ProblemSelectionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return problems.select(self.get_object(), **serializer.validated_data)
+
+    @extend_schema(
+        request=ProblemSelectionSerializer,
+        responses={200: OpenApiTypes.OBJECT},
+    )
+    @action(detail=True, methods=["post"], url_path="problems/retry")
+    def problems_retry(self, request: Request, pk: str | None = None) -> Response:
+        """Queue the selected failed files again."""
+        count = problems.retry(self._selected_problems(request))
+        if count:
+            services.queue_feed()
+        return Response({"queued": count})
+
+    @extend_schema(
+        request=ProblemSelectionSerializer,
+        responses={200: OpenApiTypes.OBJECT},
+    )
+    @action(detail=True, methods=["post"], url_path="problems/ignore")
+    def problems_ignore(self, request: Request, pk: str | None = None) -> Response:
+        """Put the selected failed files on the ignore list."""
+        return Response({"ignored": problems.ignore(self._selected_problems(request))})
 
     @extend_schema(
         methods=["get"],
@@ -808,12 +886,6 @@ class PathRuleViewSet(viewsets.ModelViewSet):
         return Response(RuleTestResultSerializer(result).data)
 
 
-class IgnoredPagination(PageNumberPagination):
-    page_size = 50
-    page_size_query_param = "page_size"
-    max_page_size = 1000
-
-
 @extend_schema_view(
     list=extend_schema(
         parameters=[
@@ -837,7 +909,7 @@ class IgnoredItemViewSet(
 
     serializer_class = IgnoredItemSerializer
     permission_classes = (IsSourcesAdmin,)
-    pagination_class = IgnoredPagination
+    pagination_class = FileListPagination
 
     def get_queryset(self):
         qs = IgnoredItem.objects.select_related("drive")
