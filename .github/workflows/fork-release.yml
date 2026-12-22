@@ -1,0 +1,76 @@
+# Publish a fork release from the version file _fork/RELEASE (see _fork/UPSTREAM.md,
+# "Making a fork release"). A push to main that changes the file:
+#   1. validates the version (vX.Y.Z-fork.N),
+#   2. creates the tag and a GitHub pre-release on the pushed commit, unless the tag
+#      already exists (an existing tag is never moved or overwritten),
+#   3. builds and pushes the image via fork-docker-image.yml (a tag created with
+#      GITHUB_TOKEN does not start that workflow's tag push trigger).
+# Pushes to main that do not change _fork/RELEASE do not run this workflow. Tags pushed
+# by hand keep working through fork-docker-image.yml's own trigger.
+name: Fork release
+on:
+  push:
+    branches: [main]
+    paths:
+      - '_fork/RELEASE'
+concurrency:
+  group: fork-release
+  cancel-in-progress: false
+permissions: {}
+jobs:
+  tag:
+    name: Create tag and release
+    runs-on: ubuntu-26.04
+    if: github.repository_owner == 'lauff'
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      created: ${{ steps.release.outputs.created }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create tag and pre-release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          TAG="$(tr -d '[:space:]' < _fork/RELEASE)"
+          if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-fork\.[0-9]+$ ]]; then
+            echo "::error::_fork/RELEASE must contain vX.Y.Z-fork.N, got '${TAG}'"
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          if gh api "repos/${REPO}/git/ref/tags/${TAG}" --silent 2>/dev/null; then
+            echo "::notice::Tag ${TAG} already exists; nothing to release"
+            echo "created=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # creates the lightweight tag on the pushed commit; fails if it appeared meanwhile
+          gh api "repos/${REPO}/releases" \
+            -f tag_name="${TAG}" \
+            -f target_commitish="${SHA}" \
+            -f name="${TAG}" \
+            -F prerelease=true \
+            -F generate_release_notes=true \
+            --silent
+          echo "created=true" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Released ${TAG}"
+            echo
+            echo "Commit \`${SHA::7}\`; image build follows."
+          } >> "$GITHUB_STEP_SUMMARY"
+  image:
+    name: Docker image
+    needs: tag
+    if: needs.tag.outputs.created == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/fork-docker-image.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
