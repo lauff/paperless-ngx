@@ -362,6 +362,18 @@
         <source>Not indexed</source>
         <target state="translated">Nicht indiziert</target>
       </trans-unit>
+      <trans-unit id="sources.filter.path.hint" datatype="html">
+        <source>Wildcards: <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>*<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> within a folder name, <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>**<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> across folders, e.g. <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>/source/**/folder/<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/></source>
+        <target state="translated">Platzhalter: <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>*<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> innerhalb eines Ordnernamens, <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>**<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> über mehrere Ordner, z. B. <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>/quelle/**/ordner/<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/></target>
+      </trans-unit>
+      <trans-unit id="sources.filter.path.placeholder" datatype="html">
+        <source>Path contains …</source>
+        <target state="translated">Pfad enthält …</target>
+      </trans-unit>
+      <trans-unit id="sources.filter.path.title" datatype="html">
+        <source>Source path</source>
+        <target state="translated">Quellpfad</target>
+      </trans-unit>
       <trans-unit id="sources.filter.placeholder" datatype="html">
         <source>Filter sources</source>
         <target state="translated">Quellen filtern</target>

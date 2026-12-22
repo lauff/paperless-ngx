@@ -12,4 +12,11 @@
     [allowSelectNone]="true"
     [disabled]="disabled"
   ></pngx-filterable-dropdown>
+  <pngx-source-path-filter
+    class="flex-fill fade"
+    [class.show]="show"
+    [selectionModel]="selectionModel"
+    (pathChange)="onChange()"
+    [disabled]="disabled"
+  ></pngx-source-path-filter>
 }

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-// The document list's "Source" filter (#142). The drive list is mocked; the
+// The document list's "Source" (#142) and "Source path" (#169) filters. The drive list is mocked; the
 // documents come from the seeded backend, which has no indexed documents, so
 // every drive filter matches nothing and "Not indexed" matches everything.
 
@@ -34,7 +34,7 @@ test('filters the document list by source', async ({ page }) => {
   const list = page.locator('pngx-document-list')
   await expect(list).toHaveText(/61 documents/)
 
-  await page.getByRole('button', { name: 'Source' }).click()
+  await page.getByRole('button', { name: 'Source', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Business OneDrive' }).click()
   await expect(page).toHaveURL(/source_drive__id__all=901/)
   await expect(list).toHaveText(/0 documents|no documents/i)
@@ -43,7 +43,7 @@ test('filters the document list by source', async ({ page }) => {
   await page.getByRole('menuitem', { name: 'Scans' }).click()
   await page
     .locator('pngx-filter-editor')
-    .getByTitle('Source')
+    .getByTitle('Source', { exact: true })
     .getByText('Any')
     .click()
   await expect(page).toHaveURL(/source_drive__id__in=(?:901,902|902,901)/)
@@ -51,7 +51,7 @@ test('filters the document list by source', async ({ page }) => {
   await page.getByRole('button', { name: 'Reset filters' }).first().click()
   await expect(list).toHaveText(/61 documents/)
 
-  await page.getByRole('button', { name: 'Source' }).click()
+  await page.getByRole('button', { name: 'Source', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Not indexed' }).click()
   await expect(page).toHaveURL(/is_indexed=0/)
   await expect(list).toHaveText(/61 documents/)
@@ -61,7 +61,7 @@ test('restores the source filter from the URL', async ({ page }) => {
   await page.goto('/documents?source_drive__id__none=902')
   await expect(page.locator('pngx-document-list')).toHaveText(/61 documents/)
   await expect(
-    page.locator('pngx-filter-editor').getByTitle('Source')
+    page.locator('pngx-filter-editor').getByTitle('Source', { exact: true })
   ).toContainText('1')
   await expect(page).toHaveURL(/source_drive__id__none=902/)
 })
@@ -73,5 +73,28 @@ test('hides the filter without sources', async ({ page }) => {
   )
   await page.goto('/documents')
   await expect(page.locator('pngx-document-list')).toHaveText(/61 documents/)
-  await expect(page.getByRole('button', { name: 'Source' })).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'Source', exact: true })
+  ).toHaveCount(0)
+})
+
+test('filters the document list by source path', async ({ page }) => {
+  await page.goto('/documents')
+  const list = page.locator('pngx-document-list')
+  await expect(list).toHaveText(/61 documents/)
+
+  await page.getByRole('button', { name: 'Source path' }).click()
+  const input = page.getByPlaceholder('Path contains')
+  await expect(input).toBeFocused()
+  await input.fill('/business/**/mz23/')
+  await expect(page).toHaveURL(/source_path=/)
+  await expect(list).toHaveText(/0 documents|no documents/i)
+
+  await page.reload()
+  await page.getByRole('button', { name: 'Source path' }).click()
+  await expect(input).toHaveValue('/business/**/mz23/')
+
+  await page.getByRole('button', { name: 'Reset filters' }).first().click()
+  await expect(list).toHaveText(/61 documents/)
+  await expect(page).not.toHaveURL(/source_path=/)
 })

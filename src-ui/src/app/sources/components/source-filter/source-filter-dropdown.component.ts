@@ -9,9 +9,11 @@ import {
 import { FilterableDropdownComponent } from 'src/app/components/common/filterable-dropdown/filterable-dropdown.component'
 import { SourcesService } from '../../services/sources.service'
 import { SourceFilterSelectionModel } from './source-filter-selection-model'
+import { SourcePathFilterComponent } from './source-path-filter.component'
 
 /**
- * "Source" dropdown in the document list's filter bar (#142). Loads the
+ * "Source" (#142) and "Source path" (#169) dropdowns in the document list's
+ * filter bar. Loads the
  * drives once and renders nothing while there are none (or sources are not
  * available to the user). The selection is turned into filter rules by the
  * filter editor through `SourceFilterSelectionModel.toRules()`.
@@ -19,7 +21,7 @@ import { SourceFilterSelectionModel } from './source-filter-selection-model'
 @Component({
   selector: 'pngx-sources-filter-dropdown',
   templateUrl: './source-filter-dropdown.component.html',
-  imports: [FilterableDropdownComponent],
+  imports: [FilterableDropdownComponent, SourcePathFilterComponent],
   // A flex item of the filter bar only while the dropdown is shown
   host: { style: 'display: contents' },
 })

@@ -90,7 +90,9 @@ def _translate(pattern: str) -> str:
             if "/" in body:
                 msg = f"'/' is not allowed in a character class: {pattern!r}"
                 raise InvalidRule(msg)
-            body = body.replace("\\", "\\\\")
+            # Escaped so that the database regex engines, too, read them
+            # literally (#169), e.g. "[[:" in PostgreSQL or "&&" in ICU.
+            body = re.sub(r"[\\\[\]&~|]", r"\\\g<0>", body)
             out.append(f"[^/{body}]" if negate else f"[{body}]")
             i = j
         elif c == "{":
