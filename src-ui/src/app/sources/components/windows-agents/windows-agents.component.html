@@ -20,6 +20,9 @@
             } @else {
               <div class="fw-semibold">
                 {{ device.name }}
+                @if (device.removing) {
+                  <span class="badge text-bg-warning ms-1 device-removing" i18n="@@sources.status.removing">Being removed</span>
+                }
                 <span class="badge ms-1 device-status {{ statusClass(device.status) }}">
                   @switch (device.status) {
                     @case ('online') { <ng-container i18n="@@sources.agent.status.online">Online</ng-container> }
@@ -58,7 +61,7 @@
                 <pngx-bs-icon name="pencil"></pngx-bs-icon>
               </button>
             }
-            @if (!device.revoked) {
+            @if (!device.revoked && !device.removing) {
               <button type="button" class="btn btn-sm btn-outline-warning revoke" (click)="revoke(device)" i18n="@@sources.agent.revoke">Revoke</button>
             }
             <button type="button" class="btn btn-sm btn-outline-danger remove-device" (click)="remove(device)" title="Remove PC" i18n-title="@@sources.agent.removeTitle">

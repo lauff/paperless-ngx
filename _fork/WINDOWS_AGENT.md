@@ -43,7 +43,7 @@ Documents added in Paperless (web, mobile apps, scanner, mail) can be written ba
 ## 5. Remove a PC
 
 - **Revoke** invalidates the device token at once and disconnects the agent. Its sources and documents stay; to use the PC again, pair it anew (the same PC gets its sources back).
-- **Remove** deletes the PC together with its account and sources, like removing any other account, and disconnects it.
+- **Remove** deletes the PC together with its account and sources, like removing any other account, and disconnects it. Its documents stay unless you choose to delete those that exist only there as well (they go to the trash).
 
 In both cases the files on the PC are not touched. The agent can also be uninstalled on the PC itself; Paperless then shows it as offline until it is revoked or removed here.
 

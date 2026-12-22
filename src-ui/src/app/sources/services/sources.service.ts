@@ -13,6 +13,8 @@ import {
   IndexedDocuments,
   Paginated,
   PathRule,
+  RemovalSummary,
+  RemovalTarget,
   RulePreview,
   RuleSpec,
   RuleTestResult,
@@ -63,10 +65,6 @@ export class SourcesService {
     return this.http.patch<SourceAccount>(this.url(`accounts/${id}/`), changes)
   }
 
-  deleteAccount(id: number): Observable<void> {
-    return this.http.delete<void>(this.url(`accounts/${id}/`))
-  }
-
   connect(
     adapterType: string,
     kind: string | null,
@@ -114,6 +112,27 @@ export class SourcesService {
     )
   }
 
+  // --- removing (drives and accounts) ---
+
+  private removalUrl(target: RemovalTarget): string {
+    return this.url(`${target.type}s/${target.id}/`)
+  }
+
+  /** How many documents removing the target affects. */
+  removalSummary(target: RemovalTarget): Observable<RemovalSummary> {
+    return this.http.get<RemovalSummary>(`${this.removalUrl(target)}removal/`)
+  }
+
+  /**
+   * Removes the target. With ``deleteDocuments`` the documents that exist only
+   * there go to the trash, and the removal continues in the background.
+   */
+  remove(target: RemovalTarget, deleteDocuments: boolean): Observable<unknown> {
+    let params = new HttpParams()
+    if (deleteDocuments) params = params.set('delete_documents', true)
+    return this.http.delete(this.removalUrl(target), { params })
+  }
+
   // --- drives ---
 
   listDrives(): Observable<SourceDrive[]> {
@@ -133,10 +152,6 @@ export class SourcesService {
     changes: Partial<SourceDrive>
   ): Observable<SourceDrive> {
     return this.http.patch<SourceDrive>(this.url(`drives/${id}/`), changes)
-  }
-
-  deleteDrive(id: number): Observable<void> {
-    return this.http.delete<void>(this.url(`drives/${id}/`))
   }
 
   syncDrive(id: number): Observable<{ task_id: string | null }> {

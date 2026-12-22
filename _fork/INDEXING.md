@@ -70,6 +70,17 @@ Consumption completes a row when the consumer stores the file's location; any ot
 - Metadata changes, `FILENAME_FORMAT` and storage paths never rename or move a file in a source: indexed documents have no stored original (`filename` is empty), so upstream's file mover skips them. The storage path stays as metadata.
 - Moving a document to the trash can be undone; the sync leaves its files alone (`trashed`). Emptying the trash deletes archive, thumbnail and index entry, never the file in the source, and puts the files that were still present on the drive's ignore list (reason "Document deleted"), so the next sync does not index them again. `PAPERLESS_SOURCES_IGNORE_DELETED=false` turns this off.
 
+## Removing a source
+
+Removing a drive or an account deletes paperless' records about it (rules, backlog, ignore list, locations), never a file in the source. By default the documents stay; those without another location have no original any more.
+
+With the option "also delete the documents" (`?delete_documents=true`, #163, `sources.removal`) the documents that exist only there go to the trash first:
+
+- **Which documents.** Those with a location in the removed drives, no location in another source (a file already deleted there does not count) and no file stored by paperless, neither the original nor a version. A document that exists only in two drives removed together is deleted too.
+- **In the background.** The request marks the drive (`removal_requested_at`) and deactivates it: nothing is synced, fed from the backlog or uploaded any more. The Celery task waits for a running sync, works in batches and queues itself again after 5 minutes. After a restart the next periodic sync run resumes it; with syncing switched off (`PAPERLESS_SOURCES_ENABLED=false`), removing the source again does.
+- **Files being consumed.** The final delete locks the drive and checks again for new documents. A consumption that ends later fails, because the drive is gone, and leaves no document; it shows up as a failed task.
+- **Restoring.** A document restored from the trash keeps its metadata, text and archive PDF, but has no original. Adding the source again reconnects unchanged files by their checksum, also with documents still in the trash (they are restored). Emptying the trash puts nothing on an ignore list then, because the drive no longer exists.
+
 ## Workflows
 
 Indexed files run through workflows like files from the consume folder (source "Consume folder"). Workflow path filters see `/<drive short name>/<path in the drive>`, e.g. `/nas/Taxes/2026/notice.pdf`, so a filter `*/Taxes/*` works for every drive. Barcode splitting and double-sided collation are skipped for indexed files.

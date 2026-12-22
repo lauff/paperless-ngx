@@ -57,6 +57,10 @@ class ShareMissing(Exception):
     """The agent no longer reports this share."""
 
 
+class BeingRemoved(Exception):
+    """The PC or the folder's source is being removed with its documents."""
+
+
 # --------------------------------------------------------------------------
 # Pairing codes
 # --------------------------------------------------------------------------
@@ -138,7 +142,8 @@ def pair(
 
     A device that was paired before (same ``device_id``) keeps its account,
     shares and drives and gets a new token; its old tokens stop working.
-    Raises :class:`PairingRateLimited` or :class:`PairingError`.
+    Raises :class:`PairingRateLimited`, :class:`PairingError` or
+    :class:`BeingRemoved`.
     """
     check_pair_rate_limit(ip)
     normalized = tokens.normalize_pairing_code(code)
@@ -162,6 +167,8 @@ def pair(
             .filter(device_id=device_id)
             .first()
         )
+        if device is not None and device.account.removing:
+            raise BeingRemoved(device_id)
         created = device is None
         if device is None:
             account = SourceAccount.objects.create(
@@ -384,6 +391,8 @@ def enable_share(
             .get(pk=share.pk)
         )
         drive = share.drive
+        if share.device.account.removing or (drive is not None and drive.removing):
+            raise BeingRemoved(share.share_id)
         if drive is None:
             drive_name = name or _drive_name(share)
             drive = source_services.create_drive(

@@ -25,9 +25,13 @@ import { WindowsAgentService } from '../../services/windows-agent.service'
 import { DriveRulesDialogComponent } from '../drive-rules-dialog/drive-rules-dialog.component'
 import { EnableShareDialogComponent } from '../enable-share-dialog/enable-share-dialog.component'
 import { PairWindowsPcDialogComponent } from '../pair-windows-pc-dialog/pair-windows-pc-dialog.component'
+import { RemoveSourceDialogComponent } from '../remove-source-dialog/remove-source-dialog.component'
 
 /** How often the device list refreshes its online status. */
 export const DEVICES_REFRESH_MS = 30000
+
+/** How often it refreshes while a PC is being removed with its documents. */
+export const DEVICE_REMOVAL_REFRESH_MS = 5000
 
 /**
  * Paired Windows PCs with their status and shared folders: pair new PCs,
@@ -60,6 +64,16 @@ export class WindowsAgentsComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
         if (!this.loading() && this.editing() === null) this.reload(true)
+      })
+    interval(DEVICE_REMOVAL_REFRESH_MS)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (
+          !this.loading() &&
+          this.editing() === null &&
+          this.devices().some((d) => d.removing)
+        )
+          this.reload(true)
       })
   }
 
@@ -156,37 +170,34 @@ export class WindowsAgentsComponent implements OnInit {
   }
 
   remove(device: AgentDevice) {
-    const modal = this.modalService.open(ConfirmDialogComponent, {
+    const modal = this.modalService.open(RemoveSourceDialogComponent, {
       backdrop: 'static',
     })
-    modal.componentInstance.title = $localize`:@@sources.agent.removeTitle:Remove PC`
-    modal.componentInstance.messageBold = $localize`:@@sources.agent.removeBold:Remove "${device.name}:name:" and all its sources from Paperless?`
-    modal.componentInstance.message = $localize`:@@sources.page.deleteKeepsFiles:The files in the source are not touched. Documents that are only indexed from there lose their original.`
-    modal.componentInstance.btnClass = 'btn-danger'
-    modal.componentInstance.btnCaption = $localize`:@@sources.page.remove:Remove`
-    modal.componentInstance.confirmClicked.subscribe(() => {
-      modal.componentInstance.buttonsEnabled.set(false)
-      this.sourcesService.deleteAccount(device.account).subscribe({
-        next: () => {
-          modal.close()
-          this.reload()
-          this.changed.emit()
-        },
-        error: (e) => {
-          modal.componentInstance.buttonsEnabled.set(true)
-          this.toastService.showError(
-            $localize`:@@sources.page.deleteFailed:Removing failed.`,
-            e
-          )
-        },
-      })
+    const dialog: RemoveSourceDialogComponent = modal.componentInstance
+    dialog.target.set({
+      type: 'account',
+      id: device.account,
+      name: device.name,
+    })
+    dialog.title.set($localize`:@@sources.agent.removeTitle:Remove PC`)
+    dialog.question.set(
+      $localize`:@@sources.agent.removeBold:Remove "${device.name}:name:" and all its sources from Paperless?`
+    )
+    dialog.removed.subscribe(() => {
+      this.reload()
+      this.changed.emit()
     })
   }
 
   // --- shares ---
 
   canEnable(device: AgentDevice, share: AgentShare): boolean {
-    return !device.revoked && share.present && share.state !== 'enabled'
+    return (
+      !device.revoked &&
+      !device.removing &&
+      share.present &&
+      share.state !== 'enabled'
+    )
   }
 
   /**

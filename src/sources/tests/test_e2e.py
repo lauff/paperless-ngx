@@ -454,6 +454,32 @@ def test_index_only_lifecycle(
     assert graph_writes(graph_httpx) == writes, "uploaded exactly once"
     response = admin_client.get(f"/api/documents/{letter.pk}/download/?original=true")
     assert body(response) == LETTER
+    ledger.assert_unchanged("a second sync after the upload")
+
+    # 9. The share is removed with its documents (#163): what exists only there
+    #    goes to the trash, files and documents of the OneDrive stay.
+    kept = set(
+        DocumentLocation.objects.filter(drive=onedrive_drive).values_list(
+            "document_id",
+            flat=True,
+        ),
+    )
+    with (
+        mock.patch.object(
+            sources_tasks.remove_drive,
+            "delay",
+            sources_tasks.remove_drive,
+        ),
+        django_capture_on_commit_callbacks(execute=True),
+    ):
+        response = admin_client.delete(
+            f"/api/sources/drives/{share_drive.pk}/?delete_documents=true",
+        )
+    assert response.status_code == 202, response.content
+    assert not SourceDrive.objects.filter(pk=share_drive.pk).exists()
+    assert set(Document.objects.values_list("pk", flat=True)) == kept
+    assert Document.deleted_objects.filter(pk=notice.pk).exists()
+    assert Document.deleted_objects.filter(pk=contract.pk).exists()
     ledger.assert_unchanged("end of the scenario")
 
 

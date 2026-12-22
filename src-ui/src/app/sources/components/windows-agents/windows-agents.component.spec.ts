@@ -14,8 +14,10 @@ import { WindowsAgentService } from '../../services/windows-agent.service'
 import { DriveRulesDialogComponent } from '../drive-rules-dialog/drive-rules-dialog.component'
 import { EnableShareDialogComponent } from '../enable-share-dialog/enable-share-dialog.component'
 import { PairWindowsPcDialogComponent } from '../pair-windows-pc-dialog/pair-windows-pc-dialog.component'
+import { RemoveSourceDialogComponent } from '../remove-source-dialog/remove-source-dialog.component'
 import {
   DEVICES_REFRESH_MS,
+  DEVICE_REMOVAL_REFRESH_MS,
   WindowsAgentsComponent,
 } from './windows-agents.component'
 
@@ -446,30 +448,44 @@ describe('WindowsAgentsComponent', () => {
     expect(dialog.buttonsEnabled()).toBe(true)
   })
 
-  it('removes a device with its sources after confirmation', () => {
+  it('removes a device with its sources through the dialog', () => {
     create()
     const changed = jest.fn()
     component.changed.subscribe(changed)
-    const del = jest
-      .spyOn(sourcesService, 'deleteAccount')
-      .mockReturnValue(of(undefined))
+    const remove = jest
+      .spyOn(sourcesService, 'remove')
+      .mockReturnValue(of(null))
     fixture.debugElement.query(By.css('.remove-device')).nativeElement.click()
-    expect(modal.componentInstance.message).toContain('not touched')
-    modal.componentInstance.confirmClicked.emit()
-    expect(del).toHaveBeenCalledWith(5)
+    const dialog: RemoveSourceDialogComponent = modal.componentInstance
+    expect(dialog).toBeInstanceOf(RemoveSourceDialogComponent)
+    dialog.deleteDocuments.set(true)
+    dialog.confirm()
+    expect(remove).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'account', id: 5 }),
+      true
+    )
     expect(changed).toHaveBeenCalled()
   })
 
-  it('keeps the remove dialog open on errors', () => {
-    create()
-    jest
-      .spyOn(sourcesService, 'deleteAccount')
-      .mockReturnValue(throwError(() => new Error('500')))
-    const error = jest.spyOn(toast, 'showError')
-    fixture.debugElement.query(By.css('.remove-device')).nativeElement.click()
-    const dialog = modal.componentInstance
-    dialog.confirmClicked.emit()
-    expect(error).toHaveBeenCalled()
-    expect(dialog.buttonsEnabled()).toBe(true)
+  it('refreshes a device that is being removed until it is gone', () => {
+    jest.useFakeTimers()
+    try {
+      const list = jest
+        .spyOn(agentService, 'listDevices')
+        .mockReturnValue(of([device({ removing: true })]))
+      create()
+      expect(
+        fixture.debugElement.query(By.css('.device-removing'))
+      ).not.toBeNull()
+      expect(fixture.debugElement.query(By.css('.revoke'))).toBeNull()
+      expect(fixture.debugElement.query(By.css('.enable-share'))).toBeNull()
+      list.mockReturnValue(of([]))
+      jest.advanceTimersByTime(DEVICE_REMOVAL_REFRESH_MS)
+      expect(component.devices()).toEqual([])
+      jest.advanceTimersByTime(2 * DEVICE_REMOVAL_REFRESH_MS)
+      expect(list).toHaveBeenCalledTimes(2)
+    } finally {
+      jest.useRealTimers()
+    }
   })
 })

@@ -70,6 +70,13 @@ class SourceAccount(models.Model):
     encrypted_credentials = models.TextField(blank=True, editable=False)
     created = models.DateTimeField(_("created"), auto_now_add=True)
     modified = models.DateTimeField(_("modified"), auto_now=True)
+    # Set while this is removed with its documents (sources.removal).
+    removal_requested_at = models.DateTimeField(
+        _("removal requested"),
+        null=True,
+        blank=True,
+        editable=False,
+    )
 
     class Meta:
         verbose_name = _("source account")
@@ -95,6 +102,11 @@ class SourceAccount(models.Model):
     @property
     def has_credentials(self) -> bool:
         return bool(self.encrypted_credentials)
+
+    @property
+    def removing(self) -> bool:
+        """Being removed together with its documents (see ``sources.removal``)."""
+        return self.removal_requested_at is not None
 
 
 class SourceDrive(models.Model):
@@ -131,6 +143,13 @@ class SourceDrive(models.Model):
     # Skip new images that look like photos (camera EXIF, no text), see #36.
     photo_heuristic = models.BooleanField(_("skip photos automatically"), default=False)
     created = models.DateTimeField(_("created"), auto_now_add=True)
+    # Set while this is removed with its documents (sources.removal).
+    removal_requested_at = models.DateTimeField(
+        _("removal requested"),
+        null=True,
+        blank=True,
+        editable=False,
+    )
 
     class Meta:
         verbose_name = _("source drive")
@@ -149,6 +168,11 @@ class SourceDrive(models.Model):
     @property
     def adapter_type(self) -> str:
         return self.account.adapter_type
+
+    @property
+    def removing(self) -> bool:
+        """Being removed together with its documents (see ``sources.removal``)."""
+        return self.removal_requested_at is not None
 
     def get_adapter(self):
         """Instantiate the registered adapter for this drive."""

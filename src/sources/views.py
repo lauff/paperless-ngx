@@ -7,7 +7,8 @@ by authenticated users (the latter only with view permission on the
 document).
 
 Nothing here moves, renames or deletes files in a source: deleting a drive
-or an account only removes paperless' own records.
+or an account only removes paperless' own records, and on request moves the
+documents that exist only there to the trash (``sources.removal``).
 """
 
 from __future__ import annotations
@@ -51,6 +52,7 @@ from documents.permissions import permitted_document_ids
 from documents.permissions import user_is_unrestricted
 from sources import conf
 from sources import outbox
+from sources import removal
 from sources import services
 from sources.exceptions import AuthExpired
 from sources.exceptions import ConnectNotSupported
@@ -87,6 +89,7 @@ from sources.serialisers import IndexedDocumentsSerializer
 from sources.serialisers import PathRuleSerializer
 from sources.serialisers import PreviewRequestSerializer
 from sources.serialisers import PreviewSerializer
+from sources.serialisers import RemovalSummarySerializer
 from sources.serialisers import RulesReplaceSerializer
 from sources.serialisers import RuleTestRequestSerializer
 from sources.serialisers import RuleTestResultSerializer
@@ -333,7 +336,90 @@ def _frontend_redirect(**params: Any) -> HttpResponseRedirect:
     return HttpResponseRedirect(f"{base}sources{'?' + query if query else ''}")
 
 
-class SourceAccountViewSet(viewsets.ModelViewSet):
+DELETE_DOCUMENTS_PARAMETER = OpenApiParameter(
+    "delete_documents",
+    OpenApiTypes.BOOL,
+    required=False,
+    description=(
+        "Also move the documents that exist only there to the trash. The "
+        "removal then runs in the background (202)."
+    ),
+)
+
+
+def _delete_documents_requested(request: Request) -> bool:
+    """The ``delete_documents`` parameter; a typo is an error, not a "no"."""
+    value = request.query_params.get("delete_documents")
+    if value is None:
+        return False
+    if value.lower() in {"true", "1"}:
+        return True
+    if value.lower() in {"false", "0"}:
+        return False
+    raise ValidationError({"delete_documents": _("Must be a valid boolean.")})
+
+
+def _being_removed() -> Conflict:
+    return Conflict(
+        detail={
+            "detail": _("The source is being removed."),
+            "code": "removing",
+        },
+    )
+
+
+class RemovalMixin:
+    """``DELETE`` with ``delete_documents`` and the numbers for it (#163)."""
+
+    def _drive_ids(self, instance) -> list[int]:
+        raise NotImplementedError
+
+    def _request_removal(self, instance) -> None:
+        raise NotImplementedError
+
+    @extend_schema(responses=RemovalSummarySerializer)
+    @action(detail=True, methods=["get"], url_path="removal")
+    def removal_summary(self, request: Request, pk: str | None = None) -> Response:
+        """How many documents a removal affects."""
+        drive_ids = self._drive_ids(self.get_object())
+        return Response(
+            RemovalSummarySerializer(removal.summary(drive_ids, request.user)).data,
+        )
+
+    def destroy(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        delete_documents = _delete_documents_requested(request)
+        instance = self.get_object()
+        if not instance.removing:
+            drive_ids = self._drive_ids(instance)
+            if not delete_documents:
+                if SourceDrive.objects.filter(
+                    pk__in=drive_ids,
+                    removal_requested_at__isnull=False,
+                ).exists():
+                    # would cut off a removal with documents halfway
+                    raise _being_removed()
+                return super().destroy(request, *args, **kwargs)
+            if not removal.may_delete_documents(request.user, drive_ids):
+                raise PermissionDenied(
+                    _("You may not delete all documents of this source."),
+                )
+        # Already requested: only make sure that it continues.
+        self._request_removal(instance)
+        return Response({"status": "removing"}, status=status.HTTP_202_ACCEPTED)
+
+    def perform_update(self, serializer) -> None:
+        if serializer.instance.removing:
+            raise _being_removed()
+        super().perform_update(serializer)
+
+
+@extend_schema_view(
+    destroy=extend_schema(
+        parameters=[DELETE_DOCUMENTS_PARAMETER],
+        responses={204: None, 202: OpenApiTypes.OBJECT},
+    ),
+)
+class SourceAccountViewSet(RemovalMixin, viewsets.ModelViewSet):
     """Connected accounts. Accounts of sign-in types (e.g. Microsoft) are
     created through ``connect/``, others (e.g. local folders) directly."""
 
@@ -341,6 +427,12 @@ class SourceAccountViewSet(viewsets.ModelViewSet):
     serializer_class = SourceAccountSerializer
     permission_classes = (IsSourcesAdmin,)
     pagination_class = None
+
+    def _drive_ids(self, instance: SourceAccount) -> list[int]:
+        return list(instance.drives.values_list("pk", flat=True))
+
+    def _request_removal(self, instance: SourceAccount) -> None:
+        removal.request_account_removal(instance)
 
     def _adapter_cls(self, account: SourceAccount):
         try:
@@ -504,12 +596,14 @@ class OAuthCallbackView(APIView):
                 account = SourceAccount.objects.filter(
                     pk=entry["account"],
                     adapter_type=entry["adapter_type"],
+                    removal_requested_at__isnull=True,
                 ).first()
             if account is None:
                 account = SourceAccount.objects.filter(
                     adapter_type=entry["adapter_type"],
                     tenant_id=info.tenant_id,
                     username=info.username,
+                    removal_requested_at__isnull=True,
                 ).first()
             if account is None:
                 account = SourceAccount(
@@ -538,10 +632,15 @@ class OAuthCallbackView(APIView):
     list=extend_schema(
         parameters=[OpenApiParameter("account", OpenApiTypes.INT, required=False)],
     ),
+    destroy=extend_schema(
+        parameters=[DELETE_DOCUMENTS_PARAMETER],
+        responses={204: None, 202: OpenApiTypes.OBJECT},
+    ),
 )
-class SourceDriveViewSet(viewsets.ModelViewSet):
+class SourceDriveViewSet(RemovalMixin, viewsets.ModelViewSet):
     """Indexed drives (sources). Deleting one removes only paperless'
-    records; the files in the source stay untouched."""
+    records (and its documents on request); the files in the source stay
+    untouched."""
 
     serializer_class = SourceDriveSerializer
     permission_classes = (IsSourcesAdmin,)
@@ -553,6 +652,12 @@ class SourceDriveViewSet(viewsets.ModelViewSet):
         if account:
             qs = qs.filter(account_id=account)
         return qs
+
+    def _drive_ids(self, instance: SourceDrive) -> list[int]:
+        return [instance.pk]
+
+    def _request_removal(self, instance: SourceDrive) -> None:
+        removal.request_drive_removal(instance)
 
     @extend_schema(request=None, responses={202: OpenApiTypes.OBJECT})
     @action(detail=True, methods=["post"])
