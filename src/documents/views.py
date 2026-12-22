@@ -198,7 +198,6 @@ from documents.permissions import restrict_queryset_to_visible
 from documents.permissions import set_permissions_for_objects
 from documents.permissions import user_is_unrestricted
 from documents.plugins.date_parsing import get_date_parser
-from documents.regex import safe_regex_fullmatch
 from documents.schema import generate_object_with_permissions_schema
 from documents.search import SearchHit
 from documents.serialisers import AcknowledgeTasksViewSerializer
@@ -6183,6 +6182,7 @@ class OcrTemplateViewSet(BulkPermissionMixin, PassUserMixin, ModelViewSet[OcrTem
     @action(detail=False, methods=["post"], url_path="test-zone")
     def test_zone(self, request: Request) -> HttpResponse:
         """Extract an ad-hoc zone without changing the document."""
+        from documents.zone_ocr import apply_validation_regex
         from documents.zone_ocr import extract_zone_preview
         from documents.zone_ocr import resolve_zone_source
 
@@ -6213,16 +6213,18 @@ class OcrTemplateViewSet(BulkPermissionMixin, PassUserMixin, ModelViewSet[OcrTem
             is_image=source.is_image,
         )
 
+        value = result.value
         regex_match = None
-        if zone.validation_regex and result.value is not None:
-            regex_match = (
-                safe_regex_fullmatch(zone.validation_regex, result.value) is not None
-            )
+        if zone.validation_regex and value is not None:
+            accepted = apply_validation_regex(zone, value)
+            regex_match = accepted is not None
+            if accepted is not None:
+                value = accepted or None
 
         return Response(
             {
                 "raw_text": result.raw_text,
-                "value": result.value,
+                "value": value,
                 "regex": zone.validation_regex,
                 "regex_match": regex_match,
             },

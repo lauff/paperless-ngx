@@ -1176,6 +1176,59 @@ class TestOcrTemplateValidation:
         if expected == status.HTTP_400_BAD_REQUEST:
             assert "validation_regex" in response.json()["zones"]["0"]
 
+    @pytest.mark.parametrize(
+        ("pattern", "replacement", "expected"),
+        [
+            pytest.param("", "", status.HTTP_201_CREATED, id="blank"),
+            pytest.param(r"(\d+)", "", status.HTTP_201_CREATED, id="regex-only"),
+            pytest.param(r"(\d+)", r"\1", status.HTTP_201_CREATED, id="valid"),
+            pytest.param("", r"\1", status.HTTP_400_BAD_REQUEST, id="without-regex"),
+            pytest.param(
+                r"(\d+)",
+                r"\2",
+                status.HTTP_400_BAD_REQUEST,
+                id="missing-group",
+            ),
+        ],
+    )
+    def test_validation_replacement_must_fit_the_regex(
+        self,
+        admin_client: APIClient,
+        text_zone_payload: Callable[..., dict[str, Any]],
+        pattern: str,
+        replacement: str,
+        expected: int,
+    ) -> None:
+        """
+        GIVEN:
+            - A zone with a blank, valid or invalid replacement for its
+              validation regex
+        WHEN:
+            - Create is attempted
+        THEN:
+            - Blank and valid replacements are stored, invalid ones are rejected
+              on the zone's validation_replacement field
+        """
+        response = admin_client.post(
+            ENDPOINT,
+            template_payload(
+                zones=[
+                    text_zone_payload(
+                        validation_regex=pattern,
+                        validation_replacement=replacement,
+                    ),
+                ],
+            ),
+            format="json",
+        )
+
+        assert response.status_code == expected
+        zone = response.json()["zones"][0 if expected == 201 else "0"]
+        if expected == status.HTTP_201_CREATED:
+            assert zone["validation_replacement"] == replacement
+        else:
+            assert "validation_replacement" in zone
+
     def test_zone_preview_rejects_an_invalid_validation_regex(
         self,
         admin_client: APIClient,
@@ -2314,6 +2367,50 @@ class TestZonePreview:
 
         assert response.status_code == status.HTTP_200_OK
         assert response.json()["regex_match"] == expected
+
+    @pytest.mark.parametrize(
+        ("text", "regex", "replacement", "value", "regex_match"),
+        [
+            pytest.param("12 34", r"(\d+) (\d+)", r"\1\2", "1234", True, id="match"),
+            pytest.param("12 34", r"(\d+)", r"\1", "12 34", False, id="no-match"),
+            pytest.param("12", r"(x)?\d+", r"\1", None, True, id="empty-result"),
+        ],
+    )
+    def test_value_includes_the_replacement(
+        self,
+        preview_client: APIClient,
+        preview_document: Document,
+        mock_preview: MagicMock,
+        text: str,
+        regex: str,
+        replacement: str,
+        value: str | None,
+        regex_match: bool,  # noqa: FBT001
+    ) -> None:
+        """
+        GIVEN:
+            - A zone preview with a validation regex and a replacement
+        WHEN:
+            - The preview is requested
+        THEN:
+            - A matching value is returned replaced, any other value unchanged
+        """
+        mock_preview.return_value = ZoneExtraction(raw_text=text, value=text)
+
+        response = preview_zone(
+            preview_client,
+            preview_document,
+            validation_regex=regex,
+            validation_replacement=replacement,
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json() == {
+            "raw_text": text,
+            "value": value,
+            "regex": regex,
+            "regex_match": regex_match,
+        }
 
     @pytest.mark.parametrize(
         "zone",

@@ -30,6 +30,28 @@ def validate_regex_pattern(pattern: str) -> None:
         raise ValueError(exc.msg) from exc
 
 
+def validate_regex_replacement(pattern: str, replacement: str) -> None:
+    """
+    Validate a replacement template for a valid pattern: its escapes and the
+    groups it refers to. Raises ValueError on validation failure.
+    """
+    compiled = regex.compile(pattern)
+    names = {index: name for name, index in compiled.groupindex.items()}
+    # Groups are only resolved on a match, so expand the template on a pattern
+    # with the same groups that always matches.
+    groups = "".join(
+        f"(?P<{names[index]}>)" if index in names else "()"
+        for index in range(1, compiled.groups + 1)
+    )
+    try:
+        expanded = regex.compile(groups).fullmatch("").expand(replacement)
+    except (regex.error, IndexError) as exc:
+        raise ValueError(str(exc)) from exc
+    if "\x00" in expanded:
+        # The database cannot store it. \0 is a null character, not the whole match.
+        raise ValueError("null character in replacement")
+
+
 def _shorten(pattern: str) -> str:
     return textwrap.shorten(pattern, width=80, placeholder="…")
 

@@ -104,6 +104,10 @@ interface ZoneTest {
 export const ZONE_TRANSFORM_OPTIONS = [
   { id: OcrZoneTransform.None, name: $localize`None` },
   { id: OcrZoneTransform.Strip, name: $localize`Strip whitespace` },
+  {
+    id: OcrZoneTransform.RemoveWhitespace,
+    name: $localize`Remove all whitespace`,
+  },
   { id: OcrZoneTransform.Uppercase, name: $localize`Uppercase` },
   { id: OcrZoneTransform.Lowercase, name: $localize`Lowercase` },
   { id: OcrZoneTransform.Numeric, name: $localize`Numeric only` },
@@ -603,6 +607,7 @@ export class OcrTemplateEditorComponent implements OnInit, OnDestroy {
       transform: OcrZoneTransform.Strip,
       date_format: '',
       validation_regex: '',
+      validation_replacement: '',
       order: this.template.zones.length,
       zone_source_width: imageSize.width,
       zone_source_height: imageSize.height,
@@ -801,6 +806,7 @@ export class OcrTemplateEditorComponent implements OnInit, OnDestroy {
       transform: zone.transform,
       date_format: zone.date_format,
       validation_regex: zone.validation_regex,
+      validation_replacement: zone.validation_replacement,
       zone_source_width: zone.zone_source_width,
       zone_source_height: zone.zone_source_height,
     }

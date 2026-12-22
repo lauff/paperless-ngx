@@ -90,6 +90,7 @@ from documents.permissions import permitted_object_ids
 from documents.permissions import restrict_queryset_to_visible
 from documents.permissions import set_permissions_for_objects
 from documents.regex import validate_regex_pattern
+from documents.regex import validate_regex_replacement
 from documents.templating.filepath import validate_filepath_template_and_render
 from documents.templating.utils import convert_format_str_to_template_format
 from documents.templating.workflows import validate_workflow_template
@@ -3812,6 +3813,7 @@ class ZoneData(TypedDict):
     zone_source_width: NotRequired[int | None]
     zone_source_height: NotRequired[int | None]
     validation_regex: NotRequired[str]
+    validation_replacement: NotRequired[str]
 
 
 class OcrTemplateZoneSerializer(serializers.ModelSerializer[OcrTemplateZone]):
@@ -3834,6 +3836,7 @@ class OcrTemplateZoneSerializer(serializers.ModelSerializer[OcrTemplateZone]):
             "zone_source_width",
             "zone_source_height",
             "validation_regex",
+            "validation_replacement",
         ]
 
     def validate_custom_field(
@@ -3925,6 +3928,26 @@ class OcrTemplateZoneSerializer(serializers.ModelSerializer[OcrTemplateZone]):
             raise serializers.ValidationError(
                 {"custom_field": "Only zones targeting a custom field can set one."},
             )
+        replacement = attrs.get("validation_replacement", "")
+        if replacement:
+            pattern = attrs.get("validation_regex", "")
+            if not pattern:
+                raise serializers.ValidationError(
+                    {
+                        "validation_replacement": "A replacement needs a validation regex.",
+                    },
+                )
+            try:
+                validate_regex_replacement(pattern, replacement)
+            except ValueError as e:
+                logger.debug(f"Invalid regular expression replacement: {e!s}")
+                raise serializers.ValidationError(
+                    {
+                        "validation_replacement": (
+                            "Invalid replacement, see log for details."
+                        ),
+                    },
+                ) from e
         return attrs
 
 
@@ -3947,6 +3970,7 @@ class OcrTemplateZoneTestSerializer(OcrTemplateZoneSerializer):
             "transform",
             "date_format",
             "validation_regex",
+            "validation_replacement",
             "zone_source_width",
             "zone_source_height",
         ]
