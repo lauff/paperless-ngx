@@ -162,7 +162,18 @@
                 ></pngx-input-text>
               }
 
-              <pngx-input-text [(ngModel)]="zone.validation_regex" title="Validation regex" i18n-title placeholder="\d{2}\.\d{2}\.\d{4}" hint="The value must match this pattern to be applied." i18n-hint></pngx-input-text>
+              <pngx-input-text [(ngModel)]="zone.validation_regex" (ngModelChange)="!$event && (zone.validation_replacement = '')" title="Validation regex" i18n-title placeholder="\d{2}\.\d{2}\.\d{4}" hint="The value must match this pattern to be applied." i18n-hint></pngx-input-text>
+
+              @if (zone.validation_regex) {
+                <pngx-input-text
+                  [(ngModel)]="zone.validation_replacement"
+                  title="Replacement"
+                  i18n-title
+                  placeholder="\1\2"
+                  hint="Replaces the matching value, \1 inserts the first group of the regex. Leave empty to keep the value."
+                  i18n-hint
+                ></pngx-input-text>
+              }
             } @else {
               <pngx-ocr-template-zone-list
                 [zones]="template.zones"

@@ -906,6 +906,34 @@ describe('OcrTemplateEditorComponent', () => {
     expect(component.selectedZone.date_format).toBe('')
   })
 
+  it('offers a replacement only with a validation regex and tests it', () => {
+    const selected = zone()
+    component.template.zones = [selected]
+    component.selectZone(0)
+    component.setSampleDocument([5])
+    fixture.detectChanges()
+    const input = (title: string) =>
+      fixture.debugElement.query(By.css(`pngx-input-text[title="${title}"]`))
+    expect(input('Replacement')).toBeNull()
+
+    input('Validation regex').triggerEventHandler('ngModelChange', '(a) (b)')
+    fixture.detectChanges()
+    input('Replacement').triggerEventHandler('ngModelChange', '\\1\\2')
+    const testSpy = jest
+      .spyOn(templateService, 'testZone')
+      .mockReturnValue(of({ value: 'ab' }))
+    component.testZone()
+    expect(testSpy.mock.calls[0][1]).toMatchObject({
+      validation_regex: '(a) (b)',
+      validation_replacement: '\\1\\2',
+    })
+
+    input('Validation regex').triggerEventHandler('ngModelChange', '')
+    fixture.detectChanges()
+    expect(selected.validation_replacement).toBe('')
+    expect(input('Replacement')).toBeNull()
+  })
+
   it('should hide a test result once the zone changes', () => {
     const selected = zone()
     component.template.zones = [selected]

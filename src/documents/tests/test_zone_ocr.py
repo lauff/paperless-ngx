@@ -1412,6 +1412,100 @@ class TestSavedZoneExtraction:
         assert document.title == "ACCOUNT ABC"
 
     @pytest.mark.parametrize(
+        ("zone_settings", "raw_text", "expected"),
+        [
+            pytest.param(
+                {"transform": "remove_whitespace"},
+                "DE89 3704 0044 0532 0130 00",
+                "DE89370400440532013000",
+                id="remove-all-whitespace",
+            ),
+            pytest.param(
+                {
+                    "validation_regex": r"IBAN: (\w{4}) (\w{4}) (\w{4})",
+                    "validation_replacement": r"\1\2\3",
+                },
+                "IBAN: DE89 3704 0044",
+                "DE8937040044",
+                id="replacement-joins-groups",
+            ),
+            pytest.param(
+                {
+                    "transform": "remove_whitespace",
+                    "validation_regex": r"IBAN:(?P<iban>[A-Z]{2}\d+)",
+                    "validation_replacement": r"\g<iban>",
+                },
+                "IBAN: DE89 3704\n0044",
+                "DE8937040044",
+                id="transform-runs-before-regex",
+            ),
+            pytest.param(
+                {
+                    "transform": "uppercase",
+                    "validation_regex": r"([A-Z]+) \d+",
+                    "validation_replacement": r"\1 no",
+                },
+                "account 12",
+                "ACCOUNT no",
+                id="replacement-is-not-transformed",
+            ),
+            pytest.param(
+                {
+                    "validation_regex": r"(\d+)(/\d+)?",
+                    "validation_replacement": r"\1\2",
+                },
+                "12",
+                "12",
+                id="unmatched-group-is-empty",
+            ),
+            pytest.param(
+                {
+                    "validation_regex": r"(\d+)",
+                    "validation_replacement": r"\1!",
+                },
+                "no. 12",
+                "original",
+                id="mismatch-is-not-replaced",
+            ),
+        ],
+    )
+    def test_replacement_and_whitespace_removal_are_saved(
+        self,
+        mock_zone_ocr_run: MagicMock,
+        paperless_dirs: PaperlessDirs,
+        page: Path,
+        document: Document,
+        template: OcrTemplate,
+        zone_settings: dict[str, Any],
+        raw_text: str,
+        expected: str,
+    ) -> None:
+        """
+        GIVEN:
+            - A title zone with a transform, validation regex or replacement
+        WHEN:
+            - The template is processed
+        THEN:
+            - The text is transformed, then validated, then replaced, and a value
+              that does not match leaves the title unchanged
+        """
+        Document.objects.filter(pk=document.pk).update(title="original")
+        document.refresh_from_db()
+        zone = make_zone(template, "Title", **zone_settings)
+        mock_zone_ocr_run.return_value.stdout = raw_text
+
+        plan_and_apply_template(
+            document,
+            {0: page},
+            template,
+            [zone],
+            paperless_dirs.scratch_dir,
+        )
+
+        document.refresh_from_db()
+        assert document.title == expected
+
+    @pytest.mark.parametrize(
         ("failing_zone", "first_text", "expected_failure"),
         [
             pytest.param(
@@ -1431,6 +1525,12 @@ class TestSavedZoneExtraction:
                 "not a date",
                 ZoneOcrReason.TRANSFORM_FAILED,
                 id="transform-failed",
+            ),
+            pytest.param(
+                {"validation_regex": "(y)?x", "validation_replacement": r"\1"},
+                "x",
+                ZoneOcrReason.TRANSFORM_FAILED,
+                id="empty-replacement-result",
             ),
         ],
     )
@@ -2011,6 +2111,20 @@ class TestApplyTransform:
                 "",
                 "hello",
                 id="strip",
+            ),
+            pytest.param(
+                " DE89 3704 ",
+                OcrTemplateZone.TransformType.STRIP,
+                "",
+                "DE89 3704",
+                id="strip-keeps-inner-whitespace",
+            ),
+            pytest.param(
+                " DE89 3704\u00a00044\t0532\n0130\u202f00 ",
+                OcrTemplateZone.TransformType.REMOVE_WHITESPACE,
+                "",
+                "DE89370400440532013000",
+                id="remove-whitespace",
             ),
             pytest.param(
                 "hello world",
