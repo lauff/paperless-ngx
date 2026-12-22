@@ -11,7 +11,6 @@ import {
 } from '@angular/router'
 import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap'
 import { Subject, of, throwError } from 'rxjs'
-import { ConfirmDialogComponent } from 'src/app/components/common/confirm-dialog/confirm-dialog.component'
 import { ToastService } from 'src/app/services/toast.service'
 import {
   SourceAccount,
@@ -23,9 +22,11 @@ import { SourcesService } from '../../services/sources.service'
 import { WindowsAgentService } from '../../services/windows-agent.service'
 import { AddSourceDialogComponent } from '../add-source-dialog/add-source-dialog.component'
 import { DriveRulesDialogComponent } from '../drive-rules-dialog/drive-rules-dialog.component'
+import { RemoveSourceDialogComponent } from '../remove-source-dialog/remove-source-dialog.component'
 import { WindowsAgentsComponent } from '../windows-agents/windows-agents.component'
 import {
   BACKLOG_REFRESH_MS,
+  REMOVAL_REFRESH_MS,
   SourcesPageComponent,
   browserNavigation,
 } from './sources-page.component'
@@ -456,41 +457,71 @@ describe('SourcesPageComponent', () => {
     })
   })
 
-  it('removes a source after confirmation, saying files stay untouched', () => {
+  it('removes a source through the dialog and reloads', () => {
     create()
-    const del = jest
-      .spyOn(service, 'deleteDrive')
-      .mockReturnValue(of(undefined))
+    const remove = jest.spyOn(service, 'remove').mockReturnValue(of(null))
     fixture.debugElement.query(By.css('.delete-drive')).nativeElement.click()
-    expect(modal.componentInstance).toBeInstanceOf(ConfirmDialogComponent)
-    expect(modal.componentInstance.message).toContain('not touched')
-    modal.componentInstance.confirmClicked.emit()
-    expect(del).toHaveBeenCalledWith(10)
+    const dialog: RemoveSourceDialogComponent = modal.componentInstance
+    expect(dialog).toBeInstanceOf(RemoveSourceDialogComponent)
+    expect(dialog.question()).toContain('Documents')
+    dialog.confirm()
+    expect(remove).toHaveBeenCalledWith(
+      { type: 'drive', id: 10, name: 'Documents' },
+      false
+    )
     expect(service.listDrives).toHaveBeenCalledTimes(2)
   })
 
-  it('keeps the confirm dialog open on delete errors', () => {
+  it('removes an account through the dialog', () => {
     create()
-    jest.spyOn(service, 'deleteDrive').mockReturnValue(throwError(() => ({})))
-    jest.spyOn(service, 'deleteAccount').mockReturnValue(throwError(() => ({})))
-    const error = jest.spyOn(toast, 'showError')
-    component.deleteDrive(drives[0])
-    modal.componentInstance.confirmClicked.emit()
-    expect(modal.componentInstance.buttonsEnabled()).toBe(true)
-    component.deleteAccount(accounts[0])
-    modal.componentInstance.confirmClicked.emit()
-    expect(error).toHaveBeenCalledTimes(2)
+    const remove = jest.spyOn(service, 'remove').mockReturnValue(of(null))
+    fixture.debugElement.query(By.css('.delete-account')).nativeElement.click()
+    const dialog: RemoveSourceDialogComponent = modal.componentInstance
+    expect(dialog.question()).toContain('Server')
+    dialog.confirm()
+    expect(remove).toHaveBeenCalledWith(
+      { type: 'account', id: 1, name: 'Server' },
+      false
+    )
   })
 
-  it('removes an account after confirmation', () => {
-    create()
-    const del = jest
-      .spyOn(service, 'deleteAccount')
-      .mockReturnValue(of(undefined))
-    fixture.debugElement.query(By.css('.delete-account')).nativeElement.click()
-    expect(modal.componentInstance.messageBold).toContain('Server')
-    modal.componentInstance.confirmClicked.emit()
-    expect(del).toHaveBeenCalledWith(1)
+  it('locks what is being removed and refreshes until it is gone', () => {
+    jest.useFakeTimers()
+    try {
+      const listDrives = jest
+        .spyOn(service, 'listDrives')
+        .mockReturnValue(
+          of([{ ...drives[0], active: false, health: 'removing' }, drives[1]])
+        )
+      const listAccounts = jest
+        .spyOn(service, 'listAccounts')
+        .mockReturnValue(of([{ ...accounts[1], removing: true }]))
+      create()
+      const row = fixture.debugElement.query(By.css('.drive'))
+      expect(row.nativeElement.textContent).toContain('Being removed')
+      for (const button of ['.edit-rules', '.sync-now', '.rename-drive']) {
+        expect(row.query(By.css(button)).nativeElement.disabled).toBe(true)
+      }
+      expect(row.query(By.css('.toggle-active')).nativeElement.disabled).toBe(
+        true
+      )
+      const account = fixture.debugElement.query(By.css('.accounts li'))
+      expect(account.query(By.css('.account-removing'))).not.toBeNull()
+      expect(account.query(By.css('.reauth'))).toBeNull()
+
+      listDrives.mockReturnValue(throwError(() => new Error('502')))
+      jest.advanceTimersByTime(REMOVAL_REFRESH_MS)
+      expect(component.drives()).toHaveLength(2)
+      listDrives.mockReturnValue(of([drives[1]]))
+      listAccounts.mockReturnValue(of([]))
+      jest.advanceTimersByTime(REMOVAL_REFRESH_MS)
+      expect(component.drives()).toEqual([drives[1]])
+      expect(component.accounts()).toEqual([])
+      jest.advanceTimersByTime(3 * REMOVAL_REFRESH_MS)
+      expect(listDrives).toHaveBeenCalledTimes(3)
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   it('opens the add-source dialog with accounts and adapters', () => {

@@ -65,9 +65,12 @@ def drive_backlog(drive: SourceDrive) -> dict[str, Any]:
 
 
 def drive_health(drive: SourceDrive) -> str:
-    """One word for the UI: inactive, reauth_required, error, never, offline, ok."""
+    """One word for the UI: removing, inactive, reauth_required, error, never,
+    offline, ok."""
     from sources.sync import OFFLINE_WARNING
 
+    if drive.removing:
+        return "removing"
     if not drive.active:
         return "inactive"
     if drive.account.status == SourceAccount.Status.REAUTH_REQUIRED:
@@ -108,6 +111,23 @@ class DriveStatusSerializer(serializers.Serializer):
 class SourcesStatusSerializer(serializers.Serializer):
     enabled = serializers.BooleanField(read_only=True)
     drives = DriveStatusSerializer(many=True, read_only=True)
+
+
+class RemovalSummarySerializer(serializers.Serializer):
+    """What removing a source or account means for its documents (#163)."""
+
+    documents_only_here = serializers.IntegerField(
+        help_text="Deleted with delete_documents=true, else left without original.",
+    )
+    documents_elsewhere = serializers.IntegerField(
+        help_text="Kept: also in another source.",
+    )
+    documents_stored = serializers.IntegerField(
+        help_text="Kept: Paperless stores the original itself.",
+    )
+    can_delete_documents = serializers.BooleanField(
+        help_text="Whether the user may delete all documents_only_here.",
+    )
 
 
 class DriveFilterOptionSerializer(serializers.Serializer):
@@ -160,6 +180,7 @@ def _adapter_cls(type_key: str):
 class SourceAccountSerializer(serializers.ModelSerializer):
     adapter_name = serializers.SerializerMethodField()
     has_credentials = serializers.BooleanField(read_only=True)
+    removing = serializers.BooleanField(read_only=True)
     drive_count = serializers.SerializerMethodField()
 
     class Meta:
@@ -175,6 +196,7 @@ class SourceAccountSerializer(serializers.ModelSerializer):
             "status",
             "status_message",
             "has_credentials",
+            "removing",
             "drive_count",
             "created",
             "modified",
@@ -224,7 +246,7 @@ class ConnectSerializer(serializers.Serializer):
     )
     # Re-authenticate this account instead of connecting a new one.
     account = serializers.PrimaryKeyRelatedField(
-        queryset=SourceAccount.objects.all(),
+        queryset=SourceAccount.objects.filter(removal_requested_at__isnull=True),
         required=False,
         allow_null=True,
         default=None,
@@ -646,6 +668,10 @@ class SourceDriveSerializer(serializers.ModelSerializer):
                 )
             return attrs
         account = attrs["account"]
+        if account.removing:
+            raise serializers.ValidationError(
+                {"account": _("The account is being removed.")},
+            )
         try:
             registry.get(account.adapter_type)
         except UnknownAdapter:

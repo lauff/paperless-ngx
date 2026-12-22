@@ -53,8 +53,21 @@ describe('SourcesService', () => {
     req = http.expectOne(`${base}accounts/3/`)
     expect(req.request.method).toBe('PATCH')
     req.flush({})
-    service.deleteAccount(3).subscribe()
-    expect(http.expectOne(`${base}accounts/3/`).request.method).toBe('DELETE')
+  })
+
+  it('removes drives and accounts, with their documents on request', () => {
+    const drive = { type: 'drive' as const, id: 4, name: 'Docs' }
+    const account = { type: 'account' as const, id: 3, name: 'Server' }
+    service.removalSummary(account).subscribe()
+    expect(http.expectOne(`${base}accounts/3/removal/`).request.method).toBe(
+      'GET'
+    )
+    service.remove(drive, false).subscribe()
+    expect(http.expectOne(`${base}drives/4/`).request.method).toBe('DELETE')
+    service.remove(account, true).subscribe()
+    expect(
+      http.expectOne(`${base}accounts/3/?delete_documents=true`).request.method
+    ).toBe('DELETE')
   })
 
   it('starts sign-ins and admin consent', () => {
@@ -101,8 +114,6 @@ describe('SourcesService', () => {
     expect(http.expectOne(`${base}drives/4/`).request.body).toEqual({
       active: false,
     })
-    service.deleteDrive(4).subscribe()
-    expect(http.expectOne(`${base}drives/4/`).request.method).toBe('DELETE')
     service.syncDrive(4).subscribe()
     expect(http.expectOne(`${base}drives/4/sync/`).request.method).toBe('POST')
     service.retryFailed(4).subscribe()

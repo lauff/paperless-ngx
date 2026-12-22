@@ -1,0 +1,48 @@
+<div class="modal-header">
+  <h4 class="modal-title">{{ title() }}</h4>
+  <button type="button" class="btn-close" aria-label="Close" i18n-aria-label="@@sources.close" (click)="activeModal.close()"></button>
+</div>
+<div class="modal-body">
+  <p class="text-break remove-question"><b>{{ question() }}</b></p>
+  <p i18n="@@sources.remove.keepsFiles">The files in the source are not touched.</p>
+  @if (summary(); as counts) {
+    <ul class="list-unstyled mb-0">
+      <li class="only-here" i18n="@@sources.remove.onlyHere">Documents that exist only there: <b>{{ counts.documents_only_here }}</b></li>
+      @if (kept()) {
+        <li class="kept" i18n="@@sources.remove.kept">Documents that stay in any case, because another source or Paperless itself has the original: <b>{{ kept() }}</b></li>
+      }
+    </ul>
+    @if (counts.documents_only_here) {
+      <div class="form-check mt-3">
+        <input type="checkbox" class="form-check-input delete-documents" id="removeDeleteDocuments" [checked]="deleteDocuments()" (change)="deleteDocuments.set($any($event.target).checked)" [disabled]="!counts.can_delete_documents || saving()">
+        <label class="form-check-label" for="removeDeleteDocuments" i18n="@@sources.remove.deleteDocuments">Also delete the documents that exist only there</label>
+      </div>
+      <div class="small text-muted mt-1 delete-hint">
+        @if (!counts.can_delete_documents) {
+          <ng-container i18n="@@sources.remove.notPermitted">You do not have permission to delete all of these documents.</ng-container>
+        } @else if (deleteDocuments()) {
+          <ng-container i18n="@@sources.remove.deleteHint">They are moved to the trash. Documents restored from there keep their text, tags and archive PDF, but no longer have an original.</ng-container>
+        } @else {
+          <ng-container i18n="@@sources.remove.keepHint">Without this option they stay in Paperless with text, tags and archive PDF, but without an original.</ng-container>
+        }
+      </div>
+    }
+  } @else if (summaryFailed()) {
+    <div class="alert alert-warning mb-0 summary-failed" i18n="@@sources.remove.summaryFailed">The affected documents could not be determined. If you continue, all documents stay in Paperless; those that exist only there lose their original.</div>
+  } @else {
+    <div class="text-muted summary-loading">
+      <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+      <ng-container i18n="@@sources.remove.loading">Counting the affected documents…</ng-container>
+    </div>
+  }
+</div>
+<div class="modal-footer">
+  <button type="button" class="btn btn-outline-secondary" (click)="activeModal.close()" [disabled]="saving()" i18n="@@sources.cancel">Cancel</button>
+  <button type="button" class="btn btn-danger confirm-remove" (click)="confirm()" [disabled]="saving() || (!summary() && !summaryFailed())">
+    @if (deleteDocuments()) {
+      <ng-container i18n="@@sources.remove.removeWithDocuments">Remove and delete documents</ng-container>
+    } @else {
+      <ng-container i18n="@@sources.page.remove">Remove</ng-container>
+    }
+  </button>
+</div>

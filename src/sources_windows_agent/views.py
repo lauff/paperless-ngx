@@ -77,6 +77,15 @@ def pair_url(request: Request, code: str) -> str:
     return f"{_base_url(request)}/#pair={tokens.format_pairing_code(code)}"
 
 
+def being_removed() -> Conflict:
+    return Conflict(
+        detail={
+            "detail": _("The PC or folder is being removed. Please try again later."),
+            "code": "removing",
+        },
+    )
+
+
 class PairingCodeViewSet(
     mixins.CreateModelMixin,
     mixins.RetrieveModelMixin,
@@ -129,6 +138,8 @@ class PairView(APIView):
             )
         except services.PairingRateLimited as exc:
             raise Throttled(wait=exc.retry_after) from exc
+        except services.BeingRemoved as exc:
+            raise being_removed() from exc
         except services.PairingError as exc:
             raise ValidationError(
                 {
@@ -229,6 +240,8 @@ class AgentShareViewSet(
                 short_name=data.get("short_name"),
                 rules=rules,
             )
+        except services.BeingRemoved as exc:
+            raise being_removed() from exc
         except services.ShareMissing as exc:
             raise Conflict(
                 detail={

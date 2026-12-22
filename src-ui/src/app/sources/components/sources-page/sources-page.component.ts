@@ -12,7 +12,6 @@ import { ActivatedRoute, Router } from '@angular/router'
 import { NgbDropdownModule, NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { forkJoin, interval } from 'rxjs'
 import { BootstrapIconComponent } from 'src/app/components/common/bootstrap-icon/bootstrap-icon.component'
-import { ConfirmDialogComponent } from 'src/app/components/common/confirm-dialog/confirm-dialog.component'
 import { PageHeaderComponent } from 'src/app/components/common/page-header/page-header.component'
 import { CustomDatePipe } from 'src/app/pipes/custom-date.pipe'
 import { ToastService } from 'src/app/services/toast.service'
@@ -20,6 +19,7 @@ import {
   AccountKind,
   BacklogProgress,
   DriveHealth,
+  RemovalTarget,
   SourceAccount,
   SourceAdapterType,
   SourceDrive,
@@ -33,10 +33,14 @@ import { WINDOWS_AGENT_ADAPTER } from '../../data/windows-agent'
 import { SourcesService } from '../../services/sources.service'
 import { AddSourceDialogComponent } from '../add-source-dialog/add-source-dialog.component'
 import { DriveRulesDialogComponent } from '../drive-rules-dialog/drive-rules-dialog.component'
+import { RemoveSourceDialogComponent } from '../remove-source-dialog/remove-source-dialog.component'
 import { WindowsAgentsComponent } from '../windows-agents/windows-agents.component'
 
 /** How often the page refreshes while a drive's backlog is being worked off. */
 export const BACKLOG_REFRESH_MS = 30000
+
+/** How often it refreshes while a source is being removed with its documents. */
+export const REMOVAL_REFRESH_MS = 5000
 
 /** Navigates the browser; replaced in tests. */
 export const browserNavigation = {
@@ -87,6 +91,13 @@ export class SourcesPageComponent implements OnInit {
     this.drives().some((d) => this.backlogActive(d.backlog))
   )
 
+  /** Some source or account is being removed in the background. */
+  readonly removalRunning = computed(
+    () =>
+      this.drives().some((d) => d.health === 'removing') ||
+      this.accounts().some((a) => a.removing)
+  )
+
   /** Windows PCs are listed in their own card, not as accounts. */
   readonly listedAccounts = computed(() =>
     this.accounts().filter((a) => a.adapter_type !== WINDOWS_AGENT_ADAPTER)
@@ -109,12 +120,31 @@ export class SourcesPageComponent implements OnInit {
       .subscribe(() => {
         if (!this.loading() && this.backlogRunning()) this.refreshDrives()
       })
+    interval(REMOVAL_REFRESH_MS)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (!this.loading() && this.removalRunning()) this.refreshRemoval()
+      })
   }
 
   /** Reloads only the drives, quietly (backlog progress). */
   refreshDrives() {
     this.sourcesService.listDrives().subscribe({
       next: (drives) => this.drives.set(drives),
+      error: () => {},
+    })
+  }
+
+  /** Reloads accounts and drives, quietly (removal in progress). */
+  private refreshRemoval() {
+    forkJoin({
+      accounts: this.sourcesService.listAccounts(),
+      drives: this.sourcesService.listDrives(),
+    }).subscribe({
+      next: ({ accounts, drives }) => {
+        this.accounts.set(accounts)
+        this.drives.set(drives)
+      },
       error: () => {},
     })
   }
@@ -200,30 +230,26 @@ export class SourcesPageComponent implements OnInit {
   }
 
   deleteAccount(account: SourceAccount) {
-    const modal = this.modalService.open(ConfirmDialogComponent, {
+    this.confirmRemoval(
+      { type: 'account', id: account.id, name: account.name },
+      $localize`:@@sources.page.deleteAccountTitle:Remove account`,
+      $localize`:@@sources.page.deleteAccountBold:Remove "${account.name}:name:" and all its sources from Paperless?`
+    )
+  }
+
+  private confirmRemoval(
+    target: RemovalTarget,
+    title: string,
+    question: string
+  ) {
+    const modal = this.modalService.open(RemoveSourceDialogComponent, {
       backdrop: 'static',
     })
-    modal.componentInstance.title = $localize`:@@sources.page.deleteAccountTitle:Remove account`
-    modal.componentInstance.messageBold = $localize`:@@sources.page.deleteAccountBold:Remove "${account.name}:name:" and all its sources from Paperless?`
-    modal.componentInstance.message = $localize`:@@sources.page.deleteKeepsFiles:The files in the source are not touched. Documents that are only indexed from there lose their original.`
-    modal.componentInstance.btnClass = 'btn-danger'
-    modal.componentInstance.btnCaption = $localize`:@@sources.page.remove:Remove`
-    modal.componentInstance.confirmClicked.subscribe(() => {
-      modal.componentInstance.buttonsEnabled.set(false)
-      this.sourcesService.deleteAccount(account.id).subscribe({
-        next: () => {
-          modal.close()
-          this.reload()
-        },
-        error: (e) => {
-          modal.componentInstance.buttonsEnabled.set(true)
-          this.toastService.showError(
-            $localize`:@@sources.page.deleteFailed:Removing failed.`,
-            e
-          )
-        },
-      })
-    })
+    const dialog: RemoveSourceDialogComponent = modal.componentInstance
+    dialog.target.set(target)
+    dialog.title.set(title)
+    dialog.question.set(question)
+    dialog.removed.subscribe(() => this.reload())
   }
 
   // --- drives ---
@@ -386,30 +412,11 @@ export class SourcesPageComponent implements OnInit {
   }
 
   deleteDrive(drive: SourceDrive) {
-    const modal = this.modalService.open(ConfirmDialogComponent, {
-      backdrop: 'static',
-    })
-    modal.componentInstance.title = $localize`:@@sources.page.deleteDriveTitle:Remove source`
-    modal.componentInstance.messageBold = $localize`:@@sources.page.deleteDriveBold:Remove "${drive.name}:name:" from Paperless?`
-    modal.componentInstance.message = $localize`:@@sources.page.deleteKeepsFiles:The files in the source are not touched. Documents that are only indexed from there lose their original.`
-    modal.componentInstance.btnClass = 'btn-danger'
-    modal.componentInstance.btnCaption = $localize`:@@sources.page.remove:Remove`
-    modal.componentInstance.confirmClicked.subscribe(() => {
-      modal.componentInstance.buttonsEnabled.set(false)
-      this.sourcesService.deleteDrive(drive.id).subscribe({
-        next: () => {
-          modal.close()
-          this.reload()
-        },
-        error: (e) => {
-          modal.componentInstance.buttonsEnabled.set(true)
-          this.toastService.showError(
-            $localize`:@@sources.page.deleteFailed:Removing failed.`,
-            e
-          )
-        },
-      })
-    })
+    this.confirmRemoval(
+      { type: 'drive', id: drive.id, name: drive.name },
+      $localize`:@@sources.page.deleteDriveTitle:Remove source`,
+      $localize`:@@sources.page.deleteDriveBold:Remove "${drive.name}:name:" from Paperless?`
+    )
   }
 
   // --- display helpers ---
@@ -422,6 +429,7 @@ export class SourcesPageComponent implements OnInit {
         return 'text-bg-danger'
       case 'reauth_required':
       case 'offline':
+      case 'removing':
         return 'text-bg-warning'
       default:
         return 'text-bg-secondary'
