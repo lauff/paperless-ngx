@@ -62,6 +62,7 @@ import { TasksService } from 'src/app/services/tasks.service'
 import { ToastService } from 'src/app/services/toast.service'
 import { UploadDocumentsService } from 'src/app/services/upload-documents.service'
 import { WebsocketStatusService } from 'src/app/services/websocket-status.service'
+import { forkVersionLabel } from 'src/app/sources/fork-version' // FORK(sources)
 import { environment } from 'src/environments/environment'
 import { ChatComponent } from '../chat/chat/chat.component'
 import { SwitchComponent } from '../common/input/switch/switch.component'
@@ -286,7 +287,8 @@ export class AppFrameComponent
   }
 
   get versionString(): string {
-    return `${environment.appTitle} v${this.versionSetting()}${environment.tag === 'prod' ? '' : ` #${environment.tag}`}`
+    // FORK(sources): show the fork release instead of the upstream version
+    return `${environment.appTitle} ${forkVersionLabel(this.versionSetting(), environment.tag)}`
   }
 
   get appTitle(): string {
