@@ -53,6 +53,8 @@ from sources.exceptions import Throttled
 from sources.models import PendingItem
 
 if TYPE_CHECKING:
+    from django.db.models import QuerySet
+
     from sources.consumer import LocationSpec
     from sources.indexer import IndexingHandler
     from sources.models import SourceDrive
@@ -270,10 +272,12 @@ def finished(token: str, *, error: str = "") -> None:
 
 def retry_failed(drive: SourceDrive) -> int:
     """Queue the failed files of a drive again. Returns how many."""
-    return PendingItem.objects.filter(
-        drive=drive,
-        status=PendingItem.Status.FAILED,
-    ).update(
+    return requeue(PendingItem.objects.filter(drive=drive))
+
+
+def requeue(items: QuerySet[PendingItem]) -> int:
+    """Queue the failed files among ``items`` again with fresh attempts."""
+    return items.filter(status=PendingItem.Status.FAILED).update(
         status=PendingItem.Status.PENDING,
         attempts=0,
         token=new_token(),

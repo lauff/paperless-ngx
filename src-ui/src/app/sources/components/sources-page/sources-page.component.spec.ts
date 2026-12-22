@@ -23,6 +23,7 @@ import { SourcesService } from '../../services/sources.service'
 import { WindowsAgentService } from '../../services/windows-agent.service'
 import { AddSourceDialogComponent } from '../add-source-dialog/add-source-dialog.component'
 import { DriveRulesDialogComponent } from '../drive-rules-dialog/drive-rules-dialog.component'
+import { ProblemsDialogComponent } from '../problems-dialog/problems-dialog.component'
 import { RemoveSourceDialogComponent } from '../remove-source-dialog/remove-source-dialog.component'
 import { WindowsAgentsComponent } from '../windows-agents/windows-agents.component'
 import {
@@ -744,45 +745,35 @@ describe('SourcesPageComponent', () => {
       const first = els[0].query(By.css('.drive-backlog')).nativeElement
       expect(first.textContent).toContain('120 waiting, 2 in progress')
       expect(first.textContent).toContain('about 3 h left')
-      expect(els[0].query(By.css('.retry-failed'))).toBeNull()
+      expect(els[0].query(By.css('.show-problems'))).toBeNull()
       expect(els[1].query(By.css('.drive-backlog'))).toBeNull()
     })
 
-    it('offers to retry failed files', () => {
+    it('links to the problems and refreshes when the dialog closes', () => {
       ;(service.listDrives as jest.Mock).mockReturnValue(
-        of(withBacklog({ failed: 4 }, {}))
+        of(withBacklog({ failed: 4 }, { failed: 1 }))
       )
       create()
-      const el = fixture.debugElement.query(By.css('.drive-backlog'))
-      expect(el.query(By.css('.backlog-progress'))).toBeNull()
-      expect(el.nativeElement.textContent).toContain('4 failed')
-      const retry = jest
-        .spyOn(service, 'retryFailed')
-        .mockReturnValue(of({ queued: 4 }))
-      const info = jest.spyOn(toast, 'showInfo')
-      el.query(By.css('.retry-failed')).nativeElement.click()
-      expect(retry).toHaveBeenCalledWith(10)
-      expect(info).toHaveBeenCalledWith(expect.stringContaining('4 failed'))
+      const links = fixture.debugElement.queryAll(By.css('.show-problems'))
+      expect(links.map((l) => l.nativeElement.textContent.trim())).toEqual([
+        '4 problems',
+        '1 problem',
+      ])
+      expect(fixture.debugElement.query(By.css('.backlog-progress'))).toBeNull()
+      const hidden = new Subject<void>()
+      const drive = { set: jest.fn() }
+      const open = jest
+        .spyOn(TestBed.inject(NgbModal), 'open')
+        .mockReturnValue({ componentInstance: { drive }, hidden } as any)
+      links[0].nativeElement.click()
+      expect(open).toHaveBeenCalledWith(
+        ProblemsDialogComponent,
+        expect.anything()
+      )
+      expect(drive.set).toHaveBeenCalledWith(component.drives()[0])
+      expect(service.listDrives).toHaveBeenCalledTimes(1)
+      hidden.next()
       expect(service.listDrives).toHaveBeenCalledTimes(2)
-      expect(component.retrying().size).toBe(0)
-    })
-
-    it('keeps the retry button disabled while the request runs and reports errors', () => {
-      ;(service.listDrives as jest.Mock).mockReturnValue(
-        of(withBacklog({ failed: 1 }, {}))
-      )
-      create()
-      const response = new Subject<{ queued: number }>()
-      jest.spyOn(service, 'retryFailed').mockReturnValue(response)
-      const error = jest.spyOn(toast, 'showError')
-      const button = fixture.debugElement.query(By.css('.retry-failed'))
-      button.nativeElement.click()
-      fixture.detectChanges()
-      expect(button.nativeElement.disabled).toBe(true)
-      response.error(new Error('500'))
-      fixture.detectChanges()
-      expect(error).toHaveBeenCalled()
-      expect(button.nativeElement.disabled).toBe(false)
     })
 
     it('refreshes the drives only while a backlog is running', () => {

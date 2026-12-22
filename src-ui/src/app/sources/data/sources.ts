@@ -65,6 +65,29 @@ export interface BacklogProgress {
   eta_seconds: number | null
 }
 
+/** Failed files of a source with the same cause. */
+export interface ProblemGroup {
+  cause: string
+  count: number
+  /** How many of them can be ignored */
+  ignorable: number
+}
+
+/** A file that could not be indexed. */
+export interface ProblemFile {
+  id: number
+  path: string
+  cause: string
+  last_error: string
+  attempts: number
+  finished_at: string | null
+  /** false: new version of a file that is already indexed */
+  ignorable: boolean
+}
+
+/** Failed files an action applies to. */
+export type ProblemSelection = { ids: number[] } | { cause: string }
+
 export interface RuleSpec {
   kind: RuleKind
   expression: string

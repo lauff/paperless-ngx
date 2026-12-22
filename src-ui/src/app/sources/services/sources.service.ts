@@ -13,6 +13,9 @@ import {
   IndexedDocuments,
   Paginated,
   PathRule,
+  ProblemFile,
+  ProblemGroup,
+  ProblemSelection,
   RemovalSummary,
   RemovalTarget,
   RulePreview,
@@ -166,6 +169,49 @@ export class SourcesService {
     return this.http.post<{ queued: number }>(
       this.url(`drives/${id}/retry-failed/`),
       {}
+    )
+  }
+
+  /** Failed files per cause. */
+  problemGroups(id: number): Observable<ProblemGroup[]> {
+    return this.http.get<ProblemGroup[]>(
+      this.url(`drives/${id}/problems/summary/`)
+    )
+  }
+
+  listProblems(
+    id: number,
+    cause: string,
+    page: number,
+    pageSize: number
+  ): Observable<Paginated<ProblemFile>> {
+    const params = new HttpParams()
+      .set('cause', cause)
+      .set('page', page)
+      .set('page_size', pageSize)
+    return this.http.get<Paginated<ProblemFile>>(
+      this.url(`drives/${id}/problems/`),
+      { params }
+    )
+  }
+
+  retryProblems(
+    id: number,
+    selection: ProblemSelection
+  ): Observable<{ queued: number }> {
+    return this.http.post<{ queued: number }>(
+      this.url(`drives/${id}/problems/retry/`),
+      selection
+    )
+  }
+
+  ignoreProblems(
+    id: number,
+    selection: ProblemSelection
+  ): Observable<{ ignored: number }> {
+    return this.http.post<{ ignored: number }>(
+      this.url(`drives/${id}/problems/ignore/`),
+      selection
     )
   }
 
