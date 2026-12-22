@@ -48,6 +48,10 @@ Photos are meant to be kept out with path rules (e.g. exclude `Camera Roll/`). F
 - A photo is put on the drive's ignore list with reason "heuristic" and is not downloaded again. Re-including it (`DELETE /api/sources/ignored/<id>/`, "Re-include" in the UI) records a `PhotoCheckExemption`, so the next sync indexes it and the heuristic never ignores it again.
 - Switching the heuristic off does not re-include files it ignored; they stay in the ignore list until re-included.
 
+## CMYK images
+
+OCRmyPDF rejects CMYK images (usually JPEGs from print or design software). They are parsed from a temporary sRGB copy (`src/sources/cmyk.py`), which is also used for the archive PDF and the thumbnail. An embedded color profile is applied; without one the colors are approximated. The original is only read.
+
 ## Backlog
 
 A sync run never downloads files. Files that have to be consumed (new files, new versions, split-off copies) are stored as `PendingItem` rows, and the feeder (`src/sources/backlog.py`) downloads and dispatches them a few at a time. This keeps the initial indexing of a large collection (#35) robust:
@@ -65,6 +69,17 @@ Consumption completes a row when the consumer stores the file's location; any ot
 
 - Metadata changes, `FILENAME_FORMAT` and storage paths never rename or move a file in a source: indexed documents have no stored original (`filename` is empty), so upstream's file mover skips them. The storage path stays as metadata.
 - Moving a document to the trash can be undone; the sync leaves its files alone (`trashed`). Emptying the trash deletes archive, thumbnail and index entry, never the file in the source, and puts the files that were still present on the drive's ignore list (reason "Document deleted"), so the next sync does not index them again. `PAPERLESS_SOURCES_IGNORE_DELETED=false` turns this off.
+
+## Removing a source
+
+Removing a drive or an account deletes paperless' records about it (rules, backlog, ignore list, locations), never a file in the source. By default the documents stay; those without another location have no original any more.
+
+With the option "also delete the documents" (`?delete_documents=true`, #163, `sources.removal`) the documents that exist only there go to the trash first:
+
+- **Which documents.** Those with a location in the removed drives, no location in another source (a file already deleted there does not count) and no file stored by paperless, neither the original nor a version. A document that exists only in two drives removed together is deleted too.
+- **In the background.** The request marks the drive (`removal_requested_at`) and deactivates it: nothing is synced, fed from the backlog or uploaded any more. The Celery task waits for a running sync, works in batches and queues itself again after 5 minutes. After a restart the next periodic sync run resumes it; with syncing switched off (`PAPERLESS_SOURCES_ENABLED=false`), removing the source again does.
+- **Files being consumed.** The final delete locks the drive and checks again for new documents. A consumption that ends later fails, because the drive is gone, and leaves no document; it shows up as a failed task.
+- **Restoring.** A document restored from the trash keeps its metadata, text and archive PDF, but has no original. Adding the source again reconnects unchanged files by their checksum, also with documents still in the trash (they are restored). Emptying the trash puts nothing on an ignore list then, because the drive no longer exists.
 
 ## Workflows
 

@@ -32,6 +32,7 @@ from paperless.parsers.utils import is_born_digital_text
 from paperless.parsers.utils import post_process_text
 from paperless.parsers.utils import read_file_handle_unicode_errors
 from paperless.version import __full_version_str__
+from sources.cmyk import rgb_working_copy  # FORK(sources)
 
 if TYPE_CHECKING:
     import datetime
@@ -161,7 +162,10 @@ class RasterisedDocumentParser:
     def get_thumbnail(self, document_path: Path, mime_type: str) -> Path:
         if self.archive_path is None and self.is_image(mime_type):
             thumbnail_path = self.tempdir / "convert.webp"
-            encode_thumbnail_webp(Path(document_path), thumbnail_path)
+            encode_thumbnail_webp(
+                rgb_working_copy(Path(document_path), self.tempdir),  # FORK(sources)
+                thumbnail_path,
+            )
             return thumbnail_path
         return make_thumbnail_from_pdf(
             self.archive_path or Path(document_path),
@@ -333,6 +337,12 @@ class RasterisedDocumentParser:
                 # Replace the input file with the non-alpha
                 ocrmypdf_args["input_file_or_options"] = self.remove_alpha(input_file)
 
+            # FORK(sources): OCRmyPDF rejects CMYK images
+            ocrmypdf_args["input_file_or_options"] = rgb_working_copy(
+                ocrmypdf_args["input_file_or_options"],
+                Path(self.tempdir),
+            )
+
             if dpi:
                 self.log.debug(f"Detected DPI for image {input_file}: {dpi}")
                 ocrmypdf_args["image_dpi"] = dpi
@@ -404,6 +414,8 @@ class RasterisedDocumentParser:
 
         plain_pdf_path = Path(self.tempdir) / "image_plain.pdf"
         try:
+            # FORK(sources): CMYK does not match the sRGB output intent below
+            document_path = rgb_working_copy(document_path, Path(self.tempdir))
             convert_kwargs: dict = {
                 # Ignore invalid EXIF orientation values (e.g. 0) instead of
                 # aborting the conversion; valid values are still applied

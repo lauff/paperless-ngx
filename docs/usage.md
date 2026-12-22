@@ -856,13 +856,20 @@ templates do not overwrite it.
 - **OCR language**: the Tesseract languages used to read the zone. Languages other than the defaults must be
   installed, see [`PAPERLESS_OCR_LANGUAGES`](configuration.md#PAPERLESS_OCR_LANGUAGES).
 - **Transform**: post-processing applied to the text, such as stripping whitespace, keeping only numbers,
-  parsing a date or reading a QR code or barcode instead of text.
+  parsing a date or reading a QR code or barcode instead of text. "Strip whitespace" removes whitespace at the
+  start and end only, "Remove all whitespace" also removes it between characters, e.g. in a printed IBAN.
 - **Date format**: for the "Parse date" transform, the format of the date using
   [Python date codes](https://docs.python.org/3/library/datetime.html#format-codes), e.g. `%d.%m.%Y`.
   Leave it empty to detect the format automatically. Numeric dates such as `08.06.2026` are then read in
   the order set by [`PAPERLESS_DATE_ORDER`](configuration.md#PAPERLESS_DATE_ORDER).
 - **Validation regex**: a regular expression the whole value must match. Values that do not match are not
   written.
+- **Replacement**: replaces a value that matches the validation regex. Use `\1`, `\2` or `\g<name>` to insert
+  the regex's groups: with the regex `(\d+) / (\d+)` and the replacement `\1-\2`, `123 / 45` becomes `123-45`.
+  Leave it empty to keep the value as it is.
+
+The text of a zone is processed in this order: transform, validation regex, replacement. The regex therefore
+sees the transformed text, and the replacement's result is what is written or combined with other zones.
 
 Zones can fill custom fields of type text, long text, URL, date, integer, number, monetary or boolean.
 Document link and select fields are not supported.

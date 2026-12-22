@@ -50,6 +50,8 @@ export interface AgentDevice {
   agent_version: string
   protocol_version: number | null
   update_required: boolean
+  /** Being removed with its documents in the background */
+  removing?: boolean
   status: AgentDeviceStatus
   online: boolean
   paused: boolean

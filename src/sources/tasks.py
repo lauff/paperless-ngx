@@ -9,6 +9,7 @@ from celery import shared_task
 from sources import conf
 from sources.exceptions import SourceError
 from sources.exceptions import Throttled
+from sources.models import SourceAccount
 from sources.models import SourceDrive
 from sources.sync import SyncRunner
 
@@ -53,6 +54,7 @@ def sync_all_drives() -> int:
     ids = list(SourceDrive.objects.filter(active=True).values_list("pk", flat=True))
     for drive_id in ids:
         sync_drive.delay(drive_id)
+    _resume_removals()
     # Picks up the backlog after a restart (and stale claims).
     feed_backlog.delay()
     return len(ids)
@@ -103,3 +105,45 @@ def feed_backlog() -> int:
     from sources import backlog
 
     return backlog.feed()
+
+
+# --- removal with documents (#163) --------------------------------------------
+
+#: Seconds between two attempts while a sync still holds a drive's lock, and
+#: how often that is tried before the periodic run takes over.
+REMOVAL_RETRY_SECONDS = 15
+REMOVAL_MAX_RETRIES = 20
+
+
+def _remove(task, model: type[SourceDrive | SourceAccount], pk: int) -> str:
+    from sources import removal
+
+    result = removal.run(model, pk)
+    if result == removal.CONTINUE:
+        task.delay(pk)
+    elif result == removal.BUSY and task.request.retries < task.max_retries:
+        raise task.retry(countdown=REMOVAL_RETRY_SECONDS)
+    return result
+
+
+@shared_task(bind=True, ignore_result=False, max_retries=REMOVAL_MAX_RETRIES)
+def remove_drive(self, drive_id: int) -> str:
+    """Remove a drive and the documents that exist only there."""
+    return _remove(self, SourceDrive, drive_id)
+
+
+@shared_task(bind=True, ignore_result=False, max_retries=REMOVAL_MAX_RETRIES)
+def remove_account(self, account_id: int) -> str:
+    """Remove an account, its drives and the documents that exist only there."""
+    return _remove(self, SourceAccount, account_id)
+
+
+def _resume_removals() -> None:
+    """Continue removals that were interrupted, e.g. by a restart."""
+    from sources import removal
+
+    accounts, drives = removal.pending_removals()
+    for account_id in accounts:
+        remove_account.delay(account_id)
+    for drive_id in drives:
+        remove_drive.delay(drive_id)

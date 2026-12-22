@@ -87,6 +87,7 @@ class AgentDeviceSerializer(serializers.ModelSerializer):
         read_only=True,
         allow_null=True,
     )
+    removing = serializers.BooleanField(source="account.removing", read_only=True)
     status = serializers.SerializerMethodField()
     online = serializers.SerializerMethodField()
     paused = serializers.SerializerMethodField()
@@ -106,6 +107,7 @@ class AgentDeviceSerializer(serializers.ModelSerializer):
             "agent_version",
             "protocol_version",
             "update_required",
+            "removing",
             "status",
             "online",
             "paused",

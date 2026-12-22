@@ -4,13 +4,13 @@ Additional endpoints of the fork under `/api/sources/`. They are purely additive
 
 Permissions: managing accounts, drives, rules and ignored files requires an admin (`is_staff` or superuser). `status/` and `filter-options/` are readable by every authenticated user, `documents/{id}/` by users who may view the document.
 
-No endpoint moves, renames or deletes files in a source. Deleting a drive or an account only removes paperless' own records.
+No endpoint moves, renames or deletes files in a source. Deleting a drive or an account only removes paperless' own records, on request including the documents that exist only there ([Removing a source with its documents](#removing-a-source-with-its-documents)).
 
 ## Endpoints
 
 | Endpoint                          | Methods                  | Purpose                                                                                                                                                                                                                                                                                                                                                                                             |
 | --------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `status/`                         | GET                      | `enabled` flag plus one entry per drive: `health` (`ok`, `error`, `never`, `inactive`, `reauth_required`) and the sync state.                                                                                                                                                                                                                                                                       |
+| `status/`                         | GET                      | `enabled` flag plus one entry per drive: `health` (`ok`, `error`, `never`, `inactive`, `reauth_required`, `offline`, `removing`) and the sync state.                                                                                                                                                                                                                                                |
 | `filter-options/`                 | GET                      | Drives for the document list's source filter: `id`, `name`, `short_name`, `kind`, `account_name` and `document_count` (documents the user may view with a location in the drive). Readable by every user with the `view_document` permission.                                                                                                                                                       |
 | `adapters/`                       | GET                      | Installed source types with `display_name` and `capabilities` (`preview`, `interactive_auth`, `upload` …).                                                                                                                                                                                                                                                                                          |
 | `accounts/`                       | GET, POST, PATCH, DELETE | Accounts. Types with `interactive_auth` are created via `connect/`, others (e.g. `local`) directly. Credentials are never returned.                                                                                                                                                                                                                                                                 |
@@ -39,6 +39,27 @@ No endpoint moves, renames or deletes files in a source. Deleting a drive or an 
 | `agent/shares/`                   | GET                      | Shared folders (`?device=`): `state` (`pending`, `enabled`, `disabled`), `uploads_allowed` (set on the PC, read-only), `present`, `drive`.                                                                                                                                                                                                                                                          |
 | `agent/shares/{id}/enable/`       | POST                     | `{name?, short_name?, rules?}` → the created (or reactivated) drive; queues a sync. A taken `name` is refused (`400`); without `name` a unique one is generated (`Folder (PC)`, `Folder (PC) (2)` …). Rules may use Windows paths of the folder (`D:\Documents\Scans\**`). `409 share_missing` if the PC no longer shares the folder. Re-enabling keeps the stored rules (`rules` is ignored then). |
 | `agent/shares/{id}/disable/`      | POST                     | Stop indexing the folder; the drive and its documents stay.                                                                                                                                                                                                                                                                                                                                         |
+
+## Removing a source with its documents
+
+`DELETE drives/{id}/` and `DELETE accounts/{id}/` keep all documents (`204`). With `?delete_documents=true` (#163) the documents that exist **only** in what is removed go to the trash as well:
+
+- The answer is `202 {"status": "removing"}`; a background task does the work in batches. Until it is done, the drive is inactive with `health: "removing"`, accounts and Windows PCs have `removing: true`, and changing, enabling or pairing them is refused (`409`, `code: "removing"`). A repeated `DELETE` only continues the removal.
+- Documents with a location in another source and documents of which paperless stores the original or a version are kept.
+- The user needs the delete permission for all documents that would be deleted, otherwise `403` and nothing is removed. A value other than `true`, `false`, `1` or `0` returns `400`.
+
+`GET drives/{id}/removal/` and `GET accounts/{id}/removal/` return the numbers beforehand:
+
+```json
+{
+  "documents_only_here": 128,
+  "documents_elsewhere": 3,
+  "documents_stored": 1,
+  "can_delete_documents": true
+}
+```
+
+How it works: [INDEXING.md](INDEXING.md#removing-a-source).
 
 ## Filter documents by source
 

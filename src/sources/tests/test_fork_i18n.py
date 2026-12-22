@@ -53,6 +53,11 @@ class TestUnits:
     def test_only_fork_units(self, extracted: Path) -> None:
         assert set(fi.fork_units(extracted)) == {"sources.a", "sources.b"}
 
+    def test_listed_generated_ids_are_included(self, extracted: Path) -> None:
+        units = fi.fork_units(extracted, {"1234567": "Text"})
+        assert units["1234567"] == "Upstream"
+        assert "upstream.c" not in units
+
 
 class TestTarget:
     def test_placeholders_and_code_tags(self, extracted: Path) -> None:
@@ -87,6 +92,7 @@ class TestBuildAndCheck:
         output = tmp_path / "messages.de_DE.xlf"
         monkeypatch.setattr(fi, "TRANSLATIONS", translations)
         monkeypatch.setattr(fi, "OUTPUT", output)
+        monkeypatch.setattr(fi, "UPSTREAM", tmp_path / "upstream.de_DE.xlf")
         monkeypatch.setattr(fi, "ROOT", tmp_path)
         return translations, output
 
@@ -133,12 +139,36 @@ class TestBuildAndCheck:
         assert fi.main(["check", str(extracted)]) == 1
         assert "outdated" in capsys.readouterr().err
 
+    def test_check_reports_strings_upstream_translates(
+        self,
+        extracted: Path,
+        paths,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        translations, _ = paths
+        translations.write_text(
+            json.dumps(
+                {
+                    "sources.a": "{INTERPOLATION}",
+                    "sources.b": "<code>x</code>",
+                    "1234567": "Text",
+                },
+            ),
+            encoding="utf-8",
+        )
+        assert fi.main(["build", str(extracted)]) == 0
+        assert fi.main(["check", str(extracted)]) == 0
+        fi.UPSTREAM.write_text(EXTRACTED, encoding="utf-8")
+        capsys.readouterr()
+        assert fi.main(["check", str(extracted)]) == 1
+        assert "remove it: 1234567" in capsys.readouterr().err
+
 
 class TestRepository:
     def test_committed_translations_compile(self) -> None:
         """The committed JSON compiles against the committed xlf sources."""
         translations = json.loads(fi.TRANSLATIONS.read_text(encoding="utf-8"))
         xlf = fi.OUTPUT.read_text(encoding="utf-8")
-        units = fi.fork_units_from_text(xlf)
+        units = fi.fork_units_from_text(xlf, translations)
         assert set(units) == set(translations)
         assert xlf == fi.build(units, translations)

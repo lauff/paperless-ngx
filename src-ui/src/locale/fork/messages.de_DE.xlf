@@ -2,6 +2,18 @@
 <xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">
   <file source-language="en-US" target-language="de-DE" datatype="plaintext" original="ng2.template">
     <body>
+      <trans-unit id="3152127312400083676" datatype="html">
+        <source>Replacement</source>
+        <target state="translated">Ersetzung</target>
+      </trans-unit>
+      <trans-unit id="7132745498598693531" datatype="html">
+        <source>Remove all whitespace</source>
+        <target state="translated">Alle Leerzeichen entfernen</target>
+      </trans-unit>
+      <trans-unit id="7584262180727202215" datatype="html">
+        <source>Replaces the matching value, \1 inserts the first group of the regex. Leave empty to keep the value.</source>
+        <target state="translated">Ersetzt den passenden Wert, \1 fügt die erste Gruppe des Regex ein. Leer lassen, um den Wert zu behalten.</target>
+      </trans-unit>
       <trans-unit id="sources.actions.blocked" datatype="html">
         <source>Not available: the original lives in a source and is never changed by Paperless.</source>
         <target state="translated">Nicht verfügbar: Das Original liegt in einer Quelle und wird von Paperless nie verändert.</target>
@@ -510,10 +522,6 @@
         <source>Removing failed.</source>
         <target state="translated">Entfernen fehlgeschlagen.</target>
       </trans-unit>
-      <trans-unit id="sources.page.deleteKeepsFiles" datatype="html">
-        <source>The files in the source are not touched. Documents that are only indexed from there lose their original.</source>
-        <target state="translated">Die Dateien in der Quelle bleiben unberührt. Dokumente, die nur von dort indiziert sind, verlieren ihr Original.</target>
-      </trans-unit>
       <trans-unit id="sources.page.disabled" datatype="html">
         <source>Syncing is switched off (<x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>PAPERLESS_SOURCES_ENABLED<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/>). Sources can be set up, but are not synced.</source>
         <target state="translated">Die Synchronisation ist ausgeschaltet (<x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/>PAPERLESS_SOURCES_ENABLED<x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/>). Quellen können eingerichtet, aber nicht synchronisiert werden.</target>
@@ -706,6 +714,50 @@
         <source>Only the first <x id="INTERPOLATION" equiv-text="{{ p.limit | number }}"/> files were checked.</source>
         <target state="translated">Nur die ersten <x id="INTERPOLATION" equiv-text="{{ p.limit | number }}"/> Dateien wurden geprüft.</target>
       </trans-unit>
+      <trans-unit id="sources.remove.deleteDocuments" datatype="html">
+        <source>Also delete the documents that exist only there</source>
+        <target state="translated">Auch die Dokumente löschen, die es nur dort gibt</target>
+      </trans-unit>
+      <trans-unit id="sources.remove.deleteHint" datatype="html">
+        <source>They are moved to the trash. Documents restored from there keep their text, tags and archive PDF, but no longer have an original.</source>
+        <target state="translated">Sie werden in den Papierkorb verschoben. Von dort wiederhergestellte Dokumente behalten Text, Tags und Archiv-PDF, haben aber kein Original mehr.</target>
+      </trans-unit>
+      <trans-unit id="sources.remove.keepHint" datatype="html">
+        <source>Without this option they stay in Paperless with text, tags and archive PDF, but without an original.</source>
+        <target state="translated">Ohne diese Option bleiben sie mit Text, Tags und Archiv-PDF in Paperless, aber ohne Original.</target>
+      </trans-unit>
+      <trans-unit id="sources.remove.keepsFiles" datatype="html">
+        <source>The files in the source are not touched.</source>
+        <target state="translated">Die Dateien in der Quelle werden nicht angetastet.</target>
+      </trans-unit>
+      <trans-unit id="sources.remove.kept" datatype="html">
+        <source>Documents that stay in any case, because another source or Paperless itself has the original: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ kept() }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/></source>
+        <target state="translated">Dokumente, die in jedem Fall bleiben, weil eine andere Quelle oder Paperless selbst das Original hat: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ kept() }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/></target>
+      </trans-unit>
+      <trans-unit id="sources.remove.loading" datatype="html">
+        <source>Counting the affected documents…</source>
+        <target state="translated">Betroffene Dokumente werden gezählt …</target>
+      </trans-unit>
+      <trans-unit id="sources.remove.notPermitted" datatype="html">
+        <source>You do not have permission to delete all of these documents.</source>
+        <target state="translated">Für einige dieser Dokumente fehlt die Berechtigung zum Löschen.</target>
+      </trans-unit>
+      <trans-unit id="sources.remove.onlyHere" datatype="html">
+        <source>Documents that exist only there: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ counts.documents_only_here }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/></source>
+        <target state="translated">Dokumente, die es nur dort gibt: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ counts.documents_only_here }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/></target>
+      </trans-unit>
+      <trans-unit id="sources.remove.removeWithDocuments" datatype="html">
+        <source>Remove and delete documents</source>
+        <target state="translated">Entfernen und Dokumente löschen</target>
+      </trans-unit>
+      <trans-unit id="sources.remove.started" datatype="html">
+        <source>&quot;<x id="name" equiv-text="name"/>&quot; and its documents are being removed in the background.</source>
+        <target state="translated">„<x id="name" equiv-text="name"/>“ und die zugehörigen Dokumente werden im Hintergrund entfernt.</target>
+      </trans-unit>
+      <trans-unit id="sources.remove.summaryFailed" datatype="html">
+        <source>The affected documents could not be determined. If you continue, all documents stay in Paperless; those that exist only there lose their original.</source>
+        <target state="translated">Die betroffenen Dokumente konnten nicht ermittelt werden. Beim Entfernen bleiben alle Dokumente in Paperless; diejenigen, die es nur dort gibt, verlieren ihr Original.</target>
+      </trans-unit>
       <trans-unit id="sources.rules.add" datatype="html">
         <source>Add rule</source>
         <target state="translated">Regel hinzufügen</target>
@@ -821,6 +873,10 @@
       <trans-unit id="sources.status.reauth" datatype="html">
         <source>Sign-in required</source>
         <target state="translated">Anmeldung nötig</target>
+      </trans-unit>
+      <trans-unit id="sources.status.removing" datatype="html">
+        <source>Being removed</source>
+        <target state="translated">Wird entfernt</target>
       </trans-unit>
       <trans-unit id="sources.test.button" datatype="html">
         <source>Test</source>

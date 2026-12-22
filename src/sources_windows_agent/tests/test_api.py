@@ -6,9 +6,11 @@ from typing import TYPE_CHECKING
 from unittest import mock
 
 import pytest
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
+from sources.models import SourceAccount
 from sources.models import SourceDrive
 from sources.testing.factories import SourceDriveFactory
 from sources_windows_agent import presence
@@ -283,6 +285,35 @@ class TestShares:
         assert listed["drive"] == drive.pk
         assert listed["drive_name"] == "Docs"
         assert listed["drive_active"] is True
+
+    def test_nothing_is_enabled_or_paired_while_being_removed(
+        self,
+        admin_client: APIClient,
+        device_with_shares: AgentDevice,
+    ) -> None:
+        """Removing a PC with its documents runs in the background (#163)."""
+        share = device_with_shares.shares.get(share_id="s-1")
+        url = f"{API}/shares/{share.pk}/enable/"
+        assert admin_client.post(url, {}, format="json").status_code == 200
+        SourceDrive.objects.update(removal_requested_at=timezone.now(), active=False)
+        response = admin_client.post(url, {}, format="json")
+        assert response.status_code == 409
+        assert response.json()["code"] == "removing"
+        assert not SourceDrive.objects.get().active
+
+        SourceAccount.objects.update(removal_requested_at=timezone.now())
+        other = device_with_shares.shares.get(share_id="s-2")
+        response = admin_client.post(
+            f"{API}/shares/{other.pk}/enable/",
+            {},
+            format="json",
+        )
+        assert response.status_code == 409
+        assert admin_client.get(f"{API}/devices/").json()[0]["removing"] is True
+        code = admin_client.post(f"{API}/pairing-codes/").json()["code"]
+        response = _pair(APIClient(), code, device_id=device_with_shares.device_id)
+        assert response.status_code == 409
+        assert response.json()["code"] == "removing"
 
     def test_enable_rejects_rules_outside_share(
         self,

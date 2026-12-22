@@ -8,6 +8,11 @@ and are never edited in the fork. Fork strings use explicit IDs
 ``src-ui/src/locale/fork/messages.de_DE.xlf``, which ``angular.json`` loads
 in addition to the upstream file for ``de-DE``.
 
+Strings of changes that are offered to upstream have no explicit ID. They are
+listed in the JSON by the numeric ID Angular generates (see the extracted
+file), until upstream's own translation covers them; ``check`` then reports
+them so they can be removed.
+
 In the JSON, placeholders are written as ``{ID}`` (e.g. ``{INTERPOLATION}``,
 ``{name}``) and ``<code>``/``</code>`` stand for the code tags.
 
@@ -28,10 +33,15 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Collection
 
 ROOT = Path(__file__).resolve().parents[2]
 TRANSLATIONS = ROOT / "src-ui/src/locale/fork/de_DE.json"
 OUTPUT = ROOT / "src-ui/src/locale/fork/messages.de_DE.xlf"
+UPSTREAM = ROOT / "src-ui/src/locale/messages.de_DE.xlf"
 PREFIX = "sources."
 
 UNIT_RE = re.compile(
@@ -42,15 +52,16 @@ X_RE = re.compile(r'<x id="(?P<id>[^"]+)"[^>]*/>')
 TOKEN_RE = re.compile(r"\{(?P<id>[A-Za-z0-9_]+)\}|<code>|</code>")
 
 
-def fork_units(extracted: Path) -> dict[str, str]:
-    return fork_units_from_text(extracted.read_text(encoding="utf-8"))
+def fork_units(extracted: Path, extra: Collection[str] = ()) -> dict[str, str]:
+    return fork_units_from_text(extracted.read_text(encoding="utf-8"), extra)
 
 
-def fork_units_from_text(text: str) -> dict[str, str]:
+def fork_units_from_text(text: str, extra: Collection[str] = ()) -> dict[str, str]:
+    """Units with a fork ID, plus those whose generated ID is in ``extra``."""
     return {
         m["id"]: m["source"]
         for m in UNIT_RE.finditer(text)
-        if m["id"].startswith(PREFIX)
+        if m["id"].startswith(PREFIX) or m["id"] in extra
     }
 
 
@@ -120,6 +131,14 @@ def check(units: dict[str, str], translations: dict[str, str]) -> list[str]:
     problems += [
         f"unused German text: {i}" for i in sorted(translations) if i not in units
     ]
+    if UPSTREAM.exists():
+        upstream = {
+            m["id"] for m in UNIT_RE.finditer(UPSTREAM.read_text(encoding="utf-8"))
+        }
+        problems += [
+            f"upstream has this string now, remove it: {i}"
+            for i in sorted(upstream & set(translations))
+        ]
     for unit_id in sorted(set(units) & set(translations)):
         try:
             to_target(unit_id, translations[unit_id], units[unit_id])
@@ -144,8 +163,8 @@ def main(argv: list[str] | None = None) -> int:
         help="messages.xlf from ng extract-i18n",
     )
     args = parser.parse_args(argv)
-    units = fork_units(args.extracted)
     translations = json.loads(TRANSLATIONS.read_text(encoding="utf-8"))
+    units = fork_units(args.extracted, translations)
     if args.command == "build":
         OUTPUT.write_text(build(units, translations), encoding="utf-8")
         sys.stdout.write(f"Wrote {len(units)} units to {OUTPUT.relative_to(ROOT)}\n")

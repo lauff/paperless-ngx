@@ -3,7 +3,13 @@
 export type RuleKind = 'include' | 'exclude'
 
 export type DriveHealth =
-  'ok' | 'error' | 'never' | 'inactive' | 'reauth_required' | 'offline'
+  | 'ok'
+  | 'error'
+  | 'never'
+  | 'inactive'
+  | 'reauth_required'
+  | 'offline'
+  | 'removing'
 
 export type AccountKind = 'personal' | 'business' | 'other'
 
@@ -35,6 +41,8 @@ export interface SourceAccount {
   status?: AccountStatus
   status_message?: string
   has_credentials?: boolean
+  /** Being removed with its documents in the background */
+  removing?: boolean
   drive_count?: number
 }
 
@@ -112,6 +120,21 @@ export interface DriveStatus {
 export interface SourcesStatus {
   enabled: boolean
   drives: DriveStatus[]
+}
+
+/** What is removed: one source, or an account with all its sources. */
+export interface RemovalTarget {
+  type: 'drive' | 'account'
+  id: number
+  name: string
+}
+
+/** Documents affected by a removal (#163). */
+export interface RemovalSummary {
+  documents_only_here: number
+  documents_elsewhere: number
+  documents_stored: number
+  can_delete_documents: boolean
 }
 
 export interface AvailableDrive {

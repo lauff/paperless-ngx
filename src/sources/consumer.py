@@ -185,8 +185,11 @@ def index_only_plugins(
 
     spec = LocationSpec.from_dict(input_doc.source_location)
     check_borrowed_copy(input_doc.original_file)
-    if not SourceDrive.objects.filter(pk=spec.drive_id).exists():
-        msg = f"Source drive {spec.drive_id} does not exist"
+    if not SourceDrive.objects.filter(
+        pk=spec.drive_id,
+        removal_requested_at__isnull=True,
+    ).exists():
+        msg = f"Source drive {spec.drive_id} does not exist or is being removed"
         raise IndexOnlyError(msg)
     skipped = (BarcodePlugin, CollatePlugin)
     return [plugin for plugin in plugins if plugin not in skipped]

@@ -9,6 +9,7 @@ from documents.regex import safe_regex_match
 from documents.regex import safe_regex_search
 from documents.regex import safe_regex_sub
 from documents.regex import validate_regex_pattern
+from documents.regex import validate_regex_replacement  # FORK(sources)
 
 
 def test_regex_timeout_uses_configured_setting() -> None:
@@ -113,6 +114,42 @@ class TestSafeRegexSearchAndMatch:
         mock_compile = mocker.patch("documents.regex.regex.compile")
         getattr(mock_compile.return_value, method_name).side_effect = TimeoutError
         assert func(r"\d+", "test") is None
+
+
+# FORK(sources): begin, OCR zone replacement (#162)
+class TestValidateRegexReplacement:
+    @pytest.mark.parametrize(
+        ("pattern", "replacement"),
+        [
+            pytest.param(r"\d+", "text", id="literal"),
+            pytest.param(r"(\d+) (\d+)", r"\2-\1", id="numbered-groups"),
+            pytest.param(r"(\d+) (?P<end>\d+)", r"\1\g<end>\g<2>", id="named-group"),
+            pytest.param(r"(a)|(b)", r"\1\2", id="alternative-groups"),
+            pytest.param(r"(?i)(?:x)(a)", r"\1", id="flags-and-non-capturing"),
+            pytest.param(r"\d+", r"\g<0>", id="whole-match"),
+        ],
+    )
+    def test_valid(self, pattern: str, replacement: str) -> None:
+        validate_regex_replacement(pattern, replacement)
+
+    @pytest.mark.parametrize(
+        ("pattern", "replacement"),
+        [
+            pytest.param(r"(\d+)", r"\2", id="missing-group"),
+            pytest.param(r"\d+", r"\1", id="no-groups"),
+            pytest.param(r"(\d+)", r"\g<name>", id="unknown-name"),
+            pytest.param(r"(\d+)", r"\g<", id="unterminated-name"),
+            pytest.param(r"(\d+)", r"\q", id="bad-escape"),
+            pytest.param(r"(\d+)", "\\", id="trailing-backslash"),
+            pytest.param(r"(\d+)", r"\0", id="null-character"),
+        ],
+    )
+    def test_invalid_raises_value_error(self, pattern: str, replacement: str) -> None:
+        with pytest.raises(ValueError):
+            validate_regex_replacement(pattern, replacement)
+
+
+# FORK(sources): end
 
 
 class TestSafeRegexSub:
