@@ -29,6 +29,8 @@ The push changes `_fork/RELEASE`, so the workflow runs. It checks the format (`v
 
 **By hand (fallback):** a tag pushed or created in the GitHub UI (Releases → Draft a new release → tag `v3.6.2-fork.N`, target `main`) still builds the image through the tag trigger of `fork-docker-image.yml`. In that case also set `_fork/RELEASE` to that tag with the next release merge. The workflow then finds the tag and does nothing.
 
+**Version in the UI:** the image workflow writes the build into `src-ui/src/app/sources/fork-build.ts` before it builds the image, so the sidebar shows the release tag (`v3.6.2-fork.N`) without a second place to maintain. Manually started builds show the upstream version plus the build (`v3.6.2 #dev-<short sha>`), local builds only the upstream version. The REST API (`X-Version`, `version`, `pngx_version`) and the update check keep the upstream version from `src/paperless/version.py`, because clients parse it.
+
 The image workflow can also be started manually (Actions → "Fork Docker image" → Run workflow) for any branch or tag, e.g. to test `dev`; manual runs never move `:latest`.
 
 ## Process
@@ -139,6 +141,7 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `.github/workflows/translate-strings.yml` | 1 | Skip translation string commits |
 | `src-ui/src/app/app-routing.module.ts` | 2 | Route `/sources` (import + spread of `SOURCES_ROUTES`) |
 | `src-ui/src/app/components/app-frame/app-frame.component.html` | 2 | Sidebar entry "Sources" for admins (begin/end comments) |
+| `src-ui/src/app/components/app-frame/app-frame.component.ts` | 2 | Sidebar shows the fork version (import, `versionString`) |
 | `src-ui/src/app/components/document-detail/document-detail.component.ts` | 5 | Import the embedded locations component; source state service (import, inject); delete dialog notes that the original stays in the source |
 | `src-ui/src/app/components/document-detail/document-detail.component.html` | 5 | Embed `pngx-sources-document-locations` in the details tab; disable PDF editor and remove password for indexed documents (two begin/end blocks) |
 | `src-ui/angular.json` | 0 | Load the fork's German strings (`src/locale/fork/messages.de_DE.xlf`) next to upstream's for `de-DE`; JSON has no comments |
