@@ -148,9 +148,13 @@
                   <span class="backlog-eta" [class.text-muted]="!drive.backlog.stalled_seconds" [class.text-warning]="drive.backlog.stalled_seconds">· {{ backlogText(drive.backlog) }}</span>
                 }
                 @if (drive.backlog.failed) {
-                  <span class="text-danger backlog-failed" i18n="@@sources.backlog.failed">{{ drive.backlog.failed }} failed</span>
-                  <button type="button" class="btn btn-sm btn-outline-danger py-0 retry-failed" (click)="retryFailed(drive)" [disabled]="retrying().has(drive.id)">
-                    <pngx-bs-icon name="arrow-repeat" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.backlog.retry">Retry failed</ng-container>
+                  <button type="button" class="btn btn-sm btn-link link-secondary p-0 show-problems" (click)="showProblems(drive)">
+                    <pngx-bs-icon name="exclamation-triangle" class="me-1"></pngx-bs-icon>
+                    @if (drive.backlog.failed === 1) {
+                      <ng-container i18n="@@sources.problems.countOne">1 problem</ng-container>
+                    } @else {
+                      <ng-container i18n="@@sources.problems.count">{{ drive.backlog.failed }} problems</ng-container>
+                    }
                   </button>
                 }
               </div>

@@ -122,6 +122,23 @@ describe('SourcesService', () => {
     )
   })
 
+  it('lists, retries and ignores problems', () => {
+    service.problemGroups(4).subscribe()
+    http.expectOne(`${base}drives/4/problems/summary/`).flush([])
+    service.listProblems(4, 'damaged', 2, 25).subscribe()
+    http.expectOne(
+      `${base}drives/4/problems/?cause=damaged&page=2&page_size=25`
+    )
+    service.retryProblems(4, { ids: [7] }).subscribe()
+    const retry = http.expectOne(`${base}drives/4/problems/retry/`)
+    expect(retry.request.method).toBe('POST')
+    expect(retry.request.body).toEqual({ ids: [7] })
+    service.ignoreProblems(4, { cause: 'damaged' }).subscribe()
+    const ignore = http.expectOne(`${base}drives/4/problems/ignore/`)
+    expect(ignore.request.method).toBe('POST')
+    expect(ignore.request.body).toEqual({ cause: 'damaged' })
+  })
+
   it('reads and replaces rules', () => {
     service.getRules(4).subscribe()
     http.expectOne(`${base}drives/4/rules/`).flush([])

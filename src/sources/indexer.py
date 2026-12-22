@@ -409,6 +409,16 @@ class IndexingHandler(EventHandler):
 
         spec = backlog.spec_from_json(pending.spec, token=pending.token)
         item = spec_item(spec)
+        if (
+            item.external_id
+            and IgnoredItem.objects.filter(
+                drive=self.drive,
+                external_id=item.external_id,
+            ).exists()
+        ):
+            # Ignored while a sync was running that still queued it (#175).
+            PendingItem.objects.filter(pk=pending.pk, token=pending.token).delete()
+            return
         document = None
         if pending.document_id is not None:
             document = Document.global_objects.filter(pk=pending.document_id).first()

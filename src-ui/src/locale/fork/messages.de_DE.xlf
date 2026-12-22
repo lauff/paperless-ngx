@@ -330,17 +330,9 @@
         <source>estimating time left</source>
         <target state="translated">Restzeit wird geschätzt</target>
       </trans-unit>
-      <trans-unit id="sources.backlog.failed" datatype="html">
-        <source><x id="INTERPOLATION" equiv-text="{{ drive.backlog.failed }}"/> failed</source>
-        <target state="translated"><x id="INTERPOLATION" equiv-text="{{ drive.backlog.failed }}"/> fehlgeschlagen</target>
-      </trans-unit>
       <trans-unit id="sources.backlog.progress" datatype="html">
         <source>Indexing: <x id="INTERPOLATION" equiv-text="{{ drive.backlog.pending }}"/> waiting, <x id="INTERPOLATION_1" equiv-text="{{ drive.backlog.processing }}"/> in progress</source>
         <target state="translated">Indizierung: <x id="INTERPOLATION" equiv-text="{{ drive.backlog.pending }}"/> wartend, <x id="INTERPOLATION_1" equiv-text="{{ drive.backlog.processing }}"/> in Arbeit</target>
-      </trans-unit>
-      <trans-unit id="sources.backlog.retry" datatype="html">
-        <source>Retry failed</source>
-        <target state="translated">Fehlgeschlagene erneut versuchen</target>
       </trans-unit>
       <trans-unit id="sources.backlog.stalledDays" datatype="html">
         <source>no file finished for <x id="count" equiv-text="days"/> days</source>
@@ -618,10 +610,6 @@
         <source>The failed files could not be queued again.</source>
         <target state="translated">Die fehlgeschlagenen Dateien konnten nicht erneut eingereiht werden.</target>
       </trans-unit>
-      <trans-unit id="sources.page.retryQueued" datatype="html">
-        <source><x id="count" equiv-text="queued"/> failed files of &quot;<x id="name" equiv-text="drive.name"/>&quot; queued again.</source>
-        <target state="translated"><x id="count" equiv-text="queued"/> fehlgeschlagene Dateien von „<x id="name" equiv-text="drive.name"/>“ erneut eingereiht.</target>
-      </trans-unit>
       <trans-unit id="sources.page.rules" datatype="html">
         <source>Rules</source>
         <target state="translated">Regeln</target>
@@ -757,6 +745,146 @@
       <trans-unit id="sources.preview.truncated" datatype="html">
         <source>Only the first <x id="INTERPOLATION" equiv-text="{{ p.limit | number }}"/> files were checked.</source>
         <target state="translated">Nur die ersten <x id="INTERPOLATION" equiv-text="{{ p.limit | number }}"/> Dateien wurden geprüft.</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.cause.conversionFailed" datatype="html">
+        <source>Conversion of an Office file or email failed</source>
+        <target state="translated">Umwandlung einer Office-Datei oder E-Mail fehlgeschlagen</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.cause.damaged" datatype="html">
+        <source>File damaged or not readable</source>
+        <target state="translated">Datei beschädigt oder nicht lesbar</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.cause.interrupted" datatype="html">
+        <source>Processing was interrupted</source>
+        <target state="translated">Verarbeitung wurde unterbrochen</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.cause.other" datatype="html">
+        <source>Other cause</source>
+        <target state="translated">Andere Ursache</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.cause.password" datatype="html">
+        <source>Password protected</source>
+        <target state="translated">Passwortgeschützt</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.cause.processingFailed" datatype="html">
+        <source>Text recognition or processing failed</source>
+        <target state="translated">Texterkennung oder Verarbeitung fehlgeschlagen</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.cause.serviceUnavailable" datatype="html">
+        <source>Conversion service not reachable</source>
+        <target state="translated">Umwandlungsdienst nicht erreichbar</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.cause.sourceError" datatype="html">
+        <source>File could not be fetched</source>
+        <target state="translated">Datei konnte nicht abgerufen werden</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.cause.unsupportedType" datatype="html">
+        <source>File type not supported</source>
+        <target state="translated">Dateityp nicht unterstützt</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.confirmIgnore" datatype="html">
+        <source>Ignore all (<x id="INTERPOLATION" equiv-text="{{ group.ignorable }}"/>)?</source>
+        <target state="translated">Alle ignorieren (<x id="INTERPOLATION" equiv-text="{{ group.ignorable }}"/>)?</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.count" datatype="html">
+        <source><x id="INTERPOLATION" equiv-text="{{ drive.backlog.failed }}"/> problems</source>
+        <target state="translated"><x id="INTERPOLATION" equiv-text="{{ drive.backlog.failed }}"/> Probleme</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.countOne" datatype="html">
+        <source>1 problem</source>
+        <target state="translated">1 Problem</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.help" datatype="html">
+        <source>These files could not be indexed. The files in the source are not touched. Ignored files no longer count as a problem and can be re-included under &quot;Rules&quot;, tab &quot;Ignored files&quot;.</source>
+        <target state="translated">Diese Dateien konnten nicht indiziert werden. Die Dateien in der Quelle bleiben unverändert. Ignorierte Dateien zählen nicht mehr als Problem und lassen sich unter „Regeln“ im Reiter „Ignorierte Dateien“ wieder aufnehmen.</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.hint.conversionFailed" datatype="html">
+        <source>Tika or Gotenberg could not process these files. They may be damaged or password protected.</source>
+        <target state="translated">Tika oder Gotenberg konnte diese Dateien nicht verarbeiten. Möglicherweise sind sie beschädigt oder passwortgeschützt.</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.hint.damaged" datatype="html">
+        <source>Check whether these files can still be opened. A corrected file is indexed automatically.</source>
+        <target state="translated">Prüfe, ob sich diese Dateien noch öffnen lassen. Eine korrigierte Datei wird automatisch indiziert.</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.hint.interrupted" datatype="html">
+        <source>For example by a restart or because it took too long. Retrying often helps.</source>
+        <target state="translated">Zum Beispiel durch einen Neustart oder weil sie zu lange dauerte. Ein erneuter Versuch hilft oft.</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.hint.other" datatype="html">
+        <source>The message of each file shows the details.</source>
+        <target state="translated">Details stehen in der Meldung der einzelnen Datei.</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.hint.password" datatype="html">
+        <source>Paperless can only read these files without a password.</source>
+        <target state="translated">Paperless kann diese Dateien nur ohne Passwort lesen.</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.hint.serviceUnavailable" datatype="html">
+        <source>Tika or Gotenberg did not answer. Check the services, then retry.</source>
+        <target state="translated">Tika oder Gotenberg hat nicht geantwortet. Prüfe die Dienste und versuche es dann erneut.</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.hint.sourceError" datatype="html">
+        <source>Downloading or temporarily storing the file failed. Retrying often helps.</source>
+        <target state="translated">Das Herunterladen oder Zwischenspeichern ist fehlgeschlagen. Ein erneuter Versuch hilft oft.</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.hint.unsupportedType" datatype="html">
+        <source>Paperless cannot read the content of these files. Often it does not match the file extension.</source>
+        <target state="translated">Den Inhalt dieser Dateien kann Paperless nicht lesen. Oft passt er nicht zur Dateiendung.</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.ignore" datatype="html">
+        <source>Ignore</source>
+        <target state="translated">Ignorieren</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.ignoreFailed" datatype="html">
+        <source>The files could not be ignored.</source>
+        <target state="translated">Die Dateien konnten nicht ignoriert werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.ignoreGroup" datatype="html">
+        <source>Ignore all</source>
+        <target state="translated">Alle ignorieren</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.ignored" datatype="html">
+        <source>Ignored from now on: <x id="count" equiv-text="ignored"/></source>
+        <target state="translated">Ab jetzt ignoriert: <x id="count" equiv-text="ignored"/></target>
+      </trans-unit>
+      <trans-unit id="sources.problems.loadFailed" datatype="html">
+        <source>The problems could not be loaded.</source>
+        <target state="translated">Die Probleme konnten nicht geladen werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.newVersion" datatype="html">
+        <source>New version of a file that is already indexed. The previous version stays in Paperless, so this file cannot be ignored here.</source>
+        <target state="translated">Neue Version einer bereits indizierten Datei. Die bisherige Version bleibt in Paperless, deshalb lässt sich diese Datei hier nicht ignorieren.</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.nextPage" datatype="html">
+        <source>Next page</source>
+        <target state="translated">Nächste Seite</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.none" datatype="html">
+        <source>No problems.</source>
+        <target state="translated">Keine Probleme.</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.previousPage" datatype="html">
+        <source>Previous page</source>
+        <target state="translated">Vorherige Seite</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.retried" datatype="html">
+        <source>Queued again: <x id="count" equiv-text="queued"/></source>
+        <target state="translated">Erneut eingereiht: <x id="count" equiv-text="queued"/></target>
+      </trans-unit>
+      <trans-unit id="sources.problems.retry" datatype="html">
+        <source>Retry</source>
+        <target state="translated">Erneut versuchen</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.retryEverything" datatype="html">
+        <source>Retry all (<x id="INTERPOLATION" equiv-text="{{ total() }}"/>)</source>
+        <target state="translated">Alle erneut versuchen (<x id="INTERPOLATION" equiv-text="{{ total() }}"/>)</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.retryGroup" datatype="html">
+        <source>Retry all</source>
+        <target state="translated">Alle erneut versuchen</target>
+      </trans-unit>
+      <trans-unit id="sources.problems.title" datatype="html">
+        <source>Problems in <x id="INTERPOLATION" equiv-text="{{ drive()?.name }}"/></source>
+        <target state="translated">Probleme in <x id="INTERPOLATION" equiv-text="{{ drive()?.name }}"/></target>
       </trans-unit>
       <trans-unit id="sources.remove.deleteDocuments" datatype="html">
         <source>Also delete the documents that exist only there</source>
