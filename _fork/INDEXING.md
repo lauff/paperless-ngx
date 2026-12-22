@@ -48,6 +48,10 @@ Photos are meant to be kept out with path rules (e.g. exclude `Camera Roll/`). F
 - A photo is put on the drive's ignore list with reason "heuristic" and is not downloaded again. Re-including it (`DELETE /api/sources/ignored/<id>/`, "Re-include" in the UI) records a `PhotoCheckExemption`, so the next sync indexes it and the heuristic never ignores it again.
 - Switching the heuristic off does not re-include files it ignored; they stay in the ignore list until re-included.
 
+## CMYK images
+
+OCRmyPDF rejects CMYK images (usually JPEGs from print or design software). They are parsed from a temporary sRGB copy (`src/sources/cmyk.py`), which is also used for the archive PDF and the thumbnail. An embedded color profile is applied; without one the colors are approximated. The original is only read.
+
 ## Backlog
 
 A sync run never downloads files. Files that have to be consumed (new files, new versions, split-off copies) are stored as `PendingItem` rows, and the feeder (`src/sources/backlog.py`) downloads and dispatches them a few at a time. This keeps the initial indexing of a large collection (#35) robust:
