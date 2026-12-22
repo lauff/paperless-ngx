@@ -3,7 +3,8 @@ import * as path from 'path'
 
 // All UI strings of the fork use explicit IDs "@@sources.*" and need a German
 // text in src/locale/fork/de_DE.json, compiled into messages.de_DE.xlf by
-// _fork/tools/fork_i18n.py (see _fork/CLAUDE.md).
+// _fork/tools/fork_i18n.py (see _fork/CLAUDE.md). Strings of changes offered to
+// upstream have no explicit ID; they are listed by Angular's numeric ID.
 
 const appDir = path.resolve(__dirname)
 const localeDir = path.resolve(__dirname, '../../locale/fork')
@@ -56,7 +57,26 @@ describe('fork translations', () => {
   })
 
   it('has no German texts for strings that no longer exist', () => {
-    const unused = Object.keys(german).filter((id) => !ids.has(id))
+    const unused = Object.keys(german).filter(
+      (id) => !ids.has(id) && !/^\d+$/.test(id)
+    )
+    expect(unused).toEqual([])
+  })
+
+  it('still uses the strings listed by their generated ID', () => {
+    const app = sourceFiles(path.resolve(appDir, '..'))
+      .map((file) => fs.readFileSync(file, 'utf-8'))
+      .join('\n')
+    const sources = new Map(
+      [
+        ...xlf.matchAll(
+          /<trans-unit id="(\d+)"[^>]*>\s*<source>(.*?)<\/source>/g
+        ),
+      ].map((m) => [m[1], m[2]])
+    )
+    const unused = Object.keys(german)
+      .filter((id) => /^\d+$/.test(id))
+      .filter((id) => !sources.has(id) || !app.includes(sources.get(id)))
     expect(unused).toEqual([])
   })
 

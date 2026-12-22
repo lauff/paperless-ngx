@@ -2423,6 +2423,10 @@ class OcrTemplateZone(models.Model):
     class TransformType(models.TextChoices):
         NONE = ("none", _("None"))
         STRIP = ("strip", _("Strip whitespace"))
+        REMOVE_WHITESPACE = (
+            "remove_whitespace",
+            _("Remove all whitespace"),
+        )  # FORK(sources)
         UPPERCASE = ("uppercase", _("Uppercase"))
         LOWERCASE = ("lowercase", _("Lowercase"))
         NUMERIC = ("numeric", _("Numeric only"))
@@ -2460,6 +2464,19 @@ class OcrTemplateZone(models.Model):
             "Optional regex pattern. Extracted text is only accepted if it fully matches.",
         ),
     )
+
+    # FORK(sources): begin, OCR zone replacement (#162)
+    validation_replacement = models.CharField(
+        _("validation replacement"),
+        max_length=256,
+        blank=True,
+        default="",
+        help_text=_(
+            "Optional text that replaces a value matching the validation regex. "
+            "Groups are inserted with \\1 or \\g<name>. Blank = keep the value.",
+        ),
+    )
+    # FORK(sources): end
 
     order = models.PositiveIntegerField(_("order"), default=0)
 
