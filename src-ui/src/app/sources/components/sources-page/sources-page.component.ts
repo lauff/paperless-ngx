@@ -1,3 +1,4 @@
+import { Clipboard } from '@angular/cdk/clipboard'
 import {
   Component,
   DestroyRef,
@@ -42,6 +43,9 @@ export const BACKLOG_REFRESH_MS = 30000
 /** How often it refreshes while a source is being removed with its documents. */
 export const REMOVAL_REFRESH_MS = 5000
 
+/** How long the confirmation next to a copied short name stays. */
+export const COPIED_MS = 3000
+
 /** Navigates the browser; replaced in tests. */
 export const browserNavigation = {
   assign(url: string) {
@@ -72,6 +76,7 @@ export class SourcesPageComponent implements OnInit {
   private readonly route = inject(ActivatedRoute)
   private readonly router = inject(Router)
   private readonly destroyRef = inject(DestroyRef)
+  private readonly clipboard = inject(Clipboard)
 
   readonly loading = signal(true)
   readonly enabled = signal(true)
@@ -85,6 +90,9 @@ export class SourcesPageComponent implements OnInit {
   readonly renameValue = signal('')
   readonly renameError = signal<string | null>(null)
   readonly renameSaving = signal(false)
+  /** Drive whose short name was just copied. */
+  readonly copiedShortName = signal<number | null>(null)
+  private copiedTimer: ReturnType<typeof setTimeout> | undefined
 
   /** Some drive still has files waiting or being consumed. */
   readonly backlogRunning = computed(() =>
@@ -111,7 +119,18 @@ export class SourcesPageComponent implements OnInit {
     this.adapters().filter((a) => a.capabilities.interactive_auth)
   )
 
+  /**
+   * Storage path that starts with a real short name, preferably of a source
+   * that accepts uploads.
+   */
+  readonly storagePathExample = computed(() => {
+    const drives = this.drives().filter((d) => d.short_name)
+    const drive = drives.find((d) => this.acceptsUploads(d)) ?? drives[0]
+    return drive ? `${drive.short_name}/{{ created_year }}/{{ title }}` : null
+  })
+
   ngOnInit() {
+    this.destroyRef.onDestroy(() => clearTimeout(this.copiedTimer))
     this.handleReturnFromSignIn()
     this.reload()
     // poll only while an initial indexing is running
@@ -335,6 +354,31 @@ export class SourcesPageComponent implements OnInit {
   driveAccountLabel(drive: SourceDrive): string {
     const account = this.accounts().find((a) => a.id === drive.account)
     return account ? accountLabel(account) : (drive.account_name ?? '')
+  }
+
+  private acceptsUploads(drive: SourceDrive): boolean {
+    const account = this.accounts().find((a) => a.id === drive.account)
+    return (
+      drive.active &&
+      !!account &&
+      !!this.adapterOf(account)?.capabilities.upload
+    )
+  }
+
+  copyShortName(drive: SourceDrive) {
+    clearTimeout(this.copiedTimer)
+    if (!this.clipboard.copy(drive.short_name)) {
+      this.copiedShortName.set(null)
+      this.toastService.showError(
+        $localize`:@@sources.page.copyFailed:Copying failed.`
+      )
+      return
+    }
+    this.copiedShortName.set(drive.id)
+    this.copiedTimer = setTimeout(
+      () => this.copiedShortName.set(null),
+      COPIED_MS
+    )
   }
 
   startRename(drive: SourceDrive) {
