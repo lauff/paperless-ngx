@@ -1,6 +1,6 @@
 # Sources REST API
 
-Additional endpoints of the fork under `/api/sources/`. They are purely additive. Upstream endpoints only gain optional query parameters and enum values ([Filter documents by source](#filter-documents-by-source)); nothing is removed or changed (checked by `src/sources/tests/test_api.py::TestOpenApi` and against the upstream release, see [Compatibility with upstream clients](#compatibility-with-upstream-clients)). The full schema is in `/api/schema/view/`.
+Additional endpoints of the fork under `/api/sources/`. They are purely additive. Upstream endpoints only gain optional query parameters and enum values ([Filter documents by source and path](#filter-documents-by-source-and-path)); nothing is removed or changed (checked by `src/sources/tests/test_api.py::TestOpenApi` and against the upstream release, see [Compatibility with upstream clients](#compatibility-with-upstream-clients)). The full schema is in `/api/schema/view/`.
 
 Permissions: managing accounts, drives, rules and ignored files requires an admin (`is_staff` or superuser). `status/` and `filter-options/` are readable by every authenticated user, `documents/{id}/` by users who may view the document.
 
@@ -61,9 +61,9 @@ No endpoint moves, renames or deletes files in a source. Deleting a drive or an 
 
 How it works: [INDEXING.md](INDEXING.md#removing-a-source).
 
-## Filter documents by source
+## Filter documents by source and path
 
-`GET /api/documents/` (and full-text search, saved views, "select all") accepts these optional parameters (#142):
+`GET /api/documents/` (and full-text search, saved views, "select all") accepts these optional parameters (#142, #169):
 
 | Parameter                    | Matches documents                                                                                  |
 | ---------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -71,8 +71,17 @@ How it works: [INDEXING.md](INDEXING.md#removing-a-source).
 | `source_drive__id__all=1,2`  | with locations in all of these drives (duplicates found in several places)                         |
 | `source_drive__id__none=1,2` | without a location in these drives                                                                 |
 | `is_indexed=true\|false`     | with at least one source location / without one (uploads that only live in paperless' own storage) |
+| `source_path=text`           | with a location whose source path contains the text or matches it as a pattern                     |
 
-Only live locations count; malformed ID lists are ignored like upstream's ID filters. Saved views store them as filter rules with the fork's rule types `1000` (all), `1001` (any), `1002` (none) and `1003` (`is_indexed`), so they never collide with upstream's numbers. The saved-view serializer accepts them without a change to the upstream model (no migration in `documents`). Clients that do not know these rule types (mobile apps) see them in the `rule_type` enum and can ignore such rules.
+`source_path` searches the path relative to the root of the source, including the file name (`/Finance/2024/invoice.pdf`), and ignores case. The configured root folder of a source is not part of the path.
+
+- **Text** without `*` and `?`: the path contains it. `/Finance/` finds only the folder, `finance` also parts of folder and file names.
+- **Pattern** with `*` (within a folder name), `**` (any number of folders) or `?` (one character): the whole path has to match, in the syntax of the [path rules](PATH_RULES.md#syntax). `mz*/` finds everything below folders that start with `mz`, `*.pdf` all PDFs. Invalid patterns and more than 10 wildcards are rejected with 400.
+- With a leading `/`, both may start with the short name of the source, as in workflow path filters: `/my-onedrive/**/mz23/` finds everything below any folder `mz23` in the source `my-onedrive`.
+
+Combined with `source_drive__id__in` or `source_drive__id__all`, the path must match in the selected drives (for `all`: in each of them), not in some other location of a duplicate.
+
+Only live locations count; malformed ID lists are ignored like upstream's ID filters. Saved views store them as filter rules with the fork's rule types `1000` (all), `1001` (any), `1002` (none), `1003` (`is_indexed`) and `1004` (`source_path`), so they never collide with upstream's numbers. The saved-view serializer accepts them without a change to the upstream model (no migration in `documents`). Clients that do not know these rule types (mobile apps) see them in the `rule_type` enum and can ignore such rules.
 
 The drive names for the filter come from `filter-options/`.
 

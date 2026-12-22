@@ -11,6 +11,7 @@ import {
   FILTER_SOURCE_DRIVE_ALL,
   FILTER_SOURCE_DRIVE_ANY,
   FILTER_SOURCE_DRIVE_NONE,
+  FILTER_SOURCE_PATH,
   SOURCES_FILTER_RULE_TYPE_IDS,
 } from '../../data/source-filter'
 
@@ -19,13 +20,17 @@ import {
  * filter: several sources combined with "all" or "any", excluded sources,
  * and a "Not indexed" entry (documents without a source, i.e. uploads that
  * only live in Paperless' own storage). Excluding that entry means "indexed
- * from any source".
+ * from any source". Also holds the text of the source path filter (#169),
+ * which the filter bar shows as its own dropdown.
  */
 export class SourceFilterSelectionModel extends FilterableDropdownSelectionModel {
   /** Rules applied before the drives were loaded, kept until then. */
   private pendingRules: FilterRule[] = []
   // A signal, so templates reading `hasDrives` update once drives arrive
   private readonly loaded = signal(false)
+
+  /** Text or pattern the source path has to match, as typed. */
+  readonly path = signal('')
 
   private renamedFrom: MatchingModel[] = null
   private renamed: MatchingModel[] = []
@@ -69,8 +74,14 @@ export class SourceFilterSelectionModel extends FilterableDropdownSelectionModel
   /** Take over the source rules of `rules`, ignore all others. */
   applyRules(rules: FilterRule[]) {
     this.clear(false)
-    const own = rules.filter((rule) =>
-      SOURCES_FILTER_RULE_TYPE_IDS.includes(rule.rule_type)
+    const path =
+      rules.find((rule) => rule.rule_type === FILTER_SOURCE_PATH)?.value ?? ''
+    // Keep what is being typed when only surrounding spaces differ
+    if (path !== this.path().trim()) this.path.set(path)
+    const own = rules.filter(
+      (rule) =>
+        rule.rule_type !== FILTER_SOURCE_PATH &&
+        SOURCES_FILTER_RULE_TYPE_IDS.includes(rule.rule_type)
     )
     if (!this.loaded()) this.pendingRules = own
     for (const rule of own) {
@@ -98,8 +109,15 @@ export class SourceFilterSelectionModel extends FilterableDropdownSelectionModel
     this.apply()
   }
 
-  /** The source rules for the current selection. */
+  /** The source rules for the current selection and path. */
   toRules(): FilterRule[] {
+    const path = this.path().trim()
+    return path
+      ? [...this.driveRules(), { rule_type: FILTER_SOURCE_PATH, value: path }]
+      : this.driveRules()
+  }
+
+  private driveRules(): FilterRule[] {
     if (!this.loaded()) return [...this.pendingRules]
     if (this.isNoneSelected()) {
       return [{ rule_type: FILTER_IS_INDEXED, value: 'false' }]

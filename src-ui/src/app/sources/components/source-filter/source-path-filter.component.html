@@ -1,0 +1,25 @@
+<div class="btn-group w-100" ngbDropdown role="group" (openChange)="onOpenChange($event)" [popperOptions]="popperOptions">
+  <button class="btn btn-sm" id="dropdown_source_path" ngbDropdownToggle [ngClass]="active ? 'btn-primary' : 'btn-outline-primary'" [disabled]="disabled" aria-label="Source path" i18n-aria-label="@@sources.filter.path.title">
+    <pngx-bs-icon name="folder"></pngx-bs-icon><div class="d-none d-sm-inline ms-1" i18n="@@sources.filter.path.title">Source path</div>
+    <pngx-clearable-badge [selected]="active" (cleared)="clear()"></pngx-clearable-badge>
+  </button>
+  <div class="dropdown-menu shadow p-3" ngbDropdownMenu aria-labelledby="dropdown_source_path">
+    <input
+      #pathInput
+      class="form-control form-control-sm"
+      type="text"
+      spellcheck="false"
+      autocomplete="off"
+      maxlength="255"
+      placeholder="Path contains …"
+      i18n-placeholder="@@sources.filter.path.placeholder"
+      aria-label="Path contains …"
+      i18n-aria-label="@@sources.filter.path.placeholder"
+      [disabled]="disabled"
+      [ngModel]="selectionModel.path()"
+      (ngModelChange)="onInput($event)"
+      (keydown.enter)="apply()"
+    >
+    <div class="form-text" i18n="@@sources.filter.path.hint">Wildcards: <code>*</code> within a folder name, <code>**</code> across folders, e.g. <code>/source/**/folder/</code></div>
+  </div>
+</div>

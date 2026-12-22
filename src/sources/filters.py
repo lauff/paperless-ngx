@@ -1,4 +1,4 @@
-"""Filter documents by the source they are indexed from (#142).
+"""Filter documents by the source they are indexed from (#142) and by path (#169).
 
 ``SourceDocumentFilterSet`` is a base class of upstream's
 ``documents.filters.DocumentFilterSet`` (one marked line there), so the
@@ -10,6 +10,10 @@ that filter set is used (full-text search, saved views, bulk selection).
 * ``source_drive__id__none=1,2`` - no location in these drives
 * ``is_indexed=true|false`` - any location at all / none (uploads that only
   live in paperless' own storage)
+* ``source_path=text`` - a location whose source path contains the text or
+  matches it as a pattern (``*``, ``**``, ``?``), see :func:`path_condition`.
+  Together with ``source_drive__id__in`` or ``__all`` the path has to match in
+  the selected drives, not in any other location of the document.
 
 Only live locations count: ``DocumentLocation.objects`` hides the
 soft-deleted locations of trashed documents. Malformed ID lists are ignored
@@ -23,20 +27,36 @@ model choices, and with them upstream's migrations, stay unchanged.
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from typing import TYPE_CHECKING
+from typing import Any
 
-from django.db.models import Exists
-from django.db.models import OuterRef
+from django.db import connection
+from django.db.models import F
+from django.db.models import Q
+from django.db.models import TextField
+from django.db.models import Value
+from django.db.models.functions import Concat
+from django.db.models.lookups import IContains
+from django.db.models.lookups import IExact
+from django.db.models.lookups import IRegex
+from django.db.models.lookups import IStartsWith
 from django.utils.translation import gettext_lazy as _
 from django_filters.rest_framework import BooleanFilter
+from django_filters.rest_framework import CharFilter
 from django_filters.rest_framework import Filter
 from django_filters.rest_framework import FilterSet
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from sources.models import DocumentLocation
+from sources.pathrules import InvalidRule
+from sources.pathrules import glob_to_regex
+from sources.pathrules import normalize
 
 if TYPE_CHECKING:
+    from django.db.models import Lookup
     from django.db.models import QuerySet
 
 #: Saved-view rule types of the fork, see the module docstring.
@@ -44,12 +64,17 @@ FILTER_SOURCE_DRIVE_ALL = 1000
 FILTER_SOURCE_DRIVE_ANY = 1001
 FILTER_SOURCE_DRIVE_NONE = 1002
 FILTER_IS_INDEXED = 1003
+FILTER_SOURCE_PATH = 1004
+
+#: Limit for one pattern; every wildcard multiplies the backtracking work.
+MAX_WILDCARDS = 10
 
 SOURCES_RULE_TYPES = [
     (FILTER_SOURCE_DRIVE_ALL, _("has source drives all")),
     (FILTER_SOURCE_DRIVE_ANY, _("has source drive in")),
     (FILTER_SOURCE_DRIVE_NONE, _("does not have source drive")),
     (FILTER_IS_INDEXED, _("is indexed from a source")),
+    (FILTER_SOURCE_PATH, _("source path contains")),
 ]
 
 
@@ -77,16 +102,100 @@ def parse_ids(value: str | None) -> list[int] | None:
         return None
 
 
-def has_location(**lookups) -> Exists:
-    """``Exists`` for a live location of the outer document."""
-    return Exists(
-        DocumentLocation.objects.filter(document=OuterRef("pk"), **lookups),
-    )
+def _folded(expression: Any, text: str, lookup: type[Lookup]) -> Lookup:
+    """``expression`` contains / starts with / equals ``text``, ignoring case.
+
+    SQLite's own functions fold ASCII only; its regex function is Python's
+    and knows umlauts.
+    """
+    if connection.vendor == "sqlite":
+        before = "" if lookup is IContains else "^"
+        after = r"\Z" if lookup is IExact else ""
+        return IRegex(expression, f"{before}{re.escape(text)}{after}")
+    return lookup(expression, text)
+
+
+def _contains(text: str) -> Q:
+    condition = Q(_folded(F("path"), text, IContains))
+    if text.startswith("/"):
+        # "/<short name>/<path>": only whole short names, so that "/Tax" does
+        # not match everything in a source named "tax-office"
+        first, slash, rest = text[1:].partition("/")
+        if first:
+            in_source = Q(_folded(F("drive__short_name"), first, IExact))
+            if slash and rest:
+                in_source &= Q(_folded(F("path"), f"/{rest}", IStartsWith))
+            condition |= in_source
+    return condition
+
+
+def _matches(pattern: str) -> Q:
+    try:
+        regex = f"^{glob_to_regex(normalize(None, pattern))}$"
+    except (InvalidRule, re.error) as exc:
+        raise serializers.ValidationError(
+            {"source_path": [_("Invalid path pattern.")]},
+        ) from exc
+    condition = Q(IRegex(F("path"), regex))
+    if pattern.startswith("/"):
+        full_path = Concat(
+            Value("/"),
+            F("drive__short_name"),
+            F("path"),
+            output_field=TextField(),
+        )
+        condition |= Q(IRegex(full_path, regex))
+    return condition
+
+
+def path_condition(text: str | None) -> Q:
+    """Condition on a location for the ``source_path`` parameter (#169).
+
+    * Without ``*`` and ``?``: the path contains the text.
+    * With them: the whole path matches the pattern, in the syntax of the path
+      rules (``_fork/PATH_RULES.md``).
+
+    A text or pattern with a leading ``/`` may also start with the short name
+    of the source, as in workflow path filters (``/<short name>/<path>``).
+    Case is ignored and backslashes count as ``/``. File systems may deliver
+    names with decomposed umlauts, so both Unicode forms are searched. Without
+    a text the result is an empty (falsy) ``Q``.
+    """
+    text = (text or "").strip().replace("\\", "/")
+    condition = Q()
+    if not text:
+        return condition
+    wildcards = len(re.findall(r"\*+|\?", text))
+    if wildcards > MAX_WILDCARDS:
+        raise serializers.ValidationError(
+            {"source_path": [_("Too many wildcards.")]},
+        )
+    build = _matches if wildcards else _contains
+    for form in dict.fromkeys(
+        (unicodedata.normalize("NFC", text), unicodedata.normalize("NFD", text)),
+    ):
+        condition |= build(form)
+    return condition
+
+
+def has_location(*conditions: Q, **lookups) -> Q:
+    """The document has a live location that meets all conditions.
+
+    An uncorrelated subquery, so paths are searched once per query. With
+    ``EXISTS``, SQLite without statistics scans the whole drive again for every
+    document.
+    """
+    locations = DocumentLocation.objects.filter(*conditions, **lookups)
+    return Q(pk__in=locations.order_by().values("document_id"))
 
 
 @extend_schema_field(serializers.CharField)
 class SourceDriveFilter(Filter):
-    """Filter by comma-separated drive IDs: ``any``, ``all`` or ``none``."""
+    """Filter by comma-separated drive IDs: ``any``, ``all`` or ``none``.
+
+    ``any`` and ``all`` also require the requested path (#169) in the same
+    location.
+    """
 
     def __init__(self, *, mode: str, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -98,12 +207,15 @@ class SourceDriveFilter(Filter):
         drive_ids = parse_ids(value)
         if drive_ids is None:
             return qs
-        if self.mode == "any":
-            return qs.filter(has_location(drive_id__in=drive_ids))
         if self.mode == "none":
             return qs.exclude(has_location(drive_id__in=drive_ids))
+        path = path_condition(
+            self.parent.form.cleaned_data.get("source_path"),
+        )
+        if self.mode == "any":
+            return qs.filter(has_location(path, drive_id__in=drive_ids))
         for drive_id in dict.fromkeys(drive_ids):
-            qs = qs.filter(has_location(drive_id=drive_id))
+            qs = qs.filter(has_location(path, drive_id=drive_id))
         return qs
 
 
@@ -126,9 +238,18 @@ class SourceDocumentFilterSet(FilterSet):
         method="filter_is_indexed",
         label="Is indexed from a source",
     )
+    source_path = CharFilter(
+        method="filter_source_path",
+        max_length=255,  # as the value of a saved-view rule
+        label="Has a location whose source path contains this text or matches this pattern",
+    )
 
     def filter_is_indexed(self, qs: QuerySet, name: str, value: bool | None):  # noqa: FBT001
         if value is None:
             return qs
         indexed = has_location()
         return qs.filter(indexed) if value else qs.exclude(indexed)
+
+    def filter_source_path(self, qs: QuerySet, name: str, value: str) -> QuerySet:
+        condition = path_condition(value)
+        return qs.filter(has_location(condition)) if condition else qs
