@@ -502,6 +502,14 @@
         <source>Account connected. You can now add its drives as sources.</source>
         <target state="translated">Konto verbunden. Du kannst jetzt seine Laufwerke als Quellen hinzufügen.</target>
       </trans-unit>
+      <trans-unit id="sources.page.copyFailed" datatype="html">
+        <source>Copying failed.</source>
+        <target state="translated">Kopieren fehlgeschlagen.</target>
+      </trans-unit>
+      <trans-unit id="sources.page.copyShortName" datatype="html">
+        <source>Copy short name</source>
+        <target state="translated">Kurznamen kopieren</target>
+      </trans-unit>
       <trans-unit id="sources.page.deleteAccountBold" datatype="html">
         <source>Remove &quot;<x id="name" equiv-text="account.name"/>&quot; and all its sources from Paperless?</source>
         <target state="translated">„<x id="name" equiv-text="account.name"/>“ und alle zugehörigen Quellen aus Paperless entfernen?</target>
@@ -593,6 +601,18 @@
       <trans-unit id="sources.page.rules" datatype="html">
         <source>Rules</source>
         <target state="translated">Regeln</target>
+      </trans-unit>
+      <trans-unit id="sources.page.shortName" datatype="html">
+        <source>Short name:</source>
+        <target state="translated">Kurzname:</target>
+      </trans-unit>
+      <trans-unit id="sources.page.shortNameCopied" datatype="html">
+        <source>Copied</source>
+        <target state="translated">Kopiert</target>
+      </trans-unit>
+      <trans-unit id="sources.page.shortNameHint" datatype="html">
+        <source>The short name tells Paperless which source is meant. Put it first in a storage path to store uploads there, for example <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ example }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/></source>
+        <target state="translated">Am Kurznamen erkennt Paperless, welche Quelle gemeint ist. Stelle ihn an den Anfang eines Speicherpfads, um Uploads dort abzulegen, zum Beispiel <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ example }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/></target>
       </trans-unit>
       <trans-unit id="sources.page.sources" datatype="html">
         <source>Sources</source>

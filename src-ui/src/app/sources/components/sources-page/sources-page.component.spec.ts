@@ -1,3 +1,4 @@
+import { Clipboard } from '@angular/cdk/clipboard'
 import { DatePipe } from '@angular/common'
 import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http'
 import { provideHttpClientTesting } from '@angular/common/http/testing'
@@ -26,6 +27,7 @@ import { RemoveSourceDialogComponent } from '../remove-source-dialog/remove-sour
 import { WindowsAgentsComponent } from '../windows-agents/windows-agents.component'
 import {
   BACKLOG_REFRESH_MS,
+  COPIED_MS,
   REMOVAL_REFRESH_MS,
   SourcesPageComponent,
   browserNavigation,
@@ -187,6 +189,90 @@ describe('SourcesPageComponent', () => {
       'onedrive',
     ])
     expect(fixture.debugElement.queryAll(By.css('.reauth'))).toHaveLength(1)
+  })
+
+  describe('short names', () => {
+    const named: SourceDrive[] = [
+      { ...drives[0], short_name: 'documents' },
+      { ...drives[1], short_name: 'finance-old' },
+    ]
+
+    beforeEach(() => {
+      jest.useFakeTimers()
+      ;(service.listDrives as jest.Mock).mockReturnValue(of(named))
+    })
+    afterEach(() => jest.useRealTimers())
+
+    const rows = () =>
+      fixture.debugElement.queryAll(By.css('.drive-short-name'))
+    const status = (row: number) =>
+      rows()[row].query(By.css('.short-name-copied')).nativeElement.textContent
+
+    it('shows the short name of every source, also inactive ones', () => {
+      create()
+      expect(
+        rows().map((r) => r.query(By.css('code')).nativeElement.textContent)
+      ).toEqual(['documents', 'finance-old'])
+    })
+
+    it('copies the short name and confirms it for a moment', () => {
+      create()
+      const copy = jest
+        .spyOn(TestBed.inject(Clipboard), 'copy')
+        .mockReturnValue(true)
+      const click = (row: number) => {
+        rows()[row].query(By.css('.copy-short-name')).nativeElement.click()
+        fixture.detectChanges()
+      }
+      click(0)
+      expect(copy).toHaveBeenCalledWith('documents')
+      expect(status(0)).toBe('Copied')
+      expect(status(1)).toBe('')
+      // a second copy restarts the time
+      jest.advanceTimersByTime(COPIED_MS - 1)
+      click(1)
+      expect(copy).toHaveBeenLastCalledWith('finance-old')
+      jest.advanceTimersByTime(COPIED_MS - 1)
+      fixture.detectChanges()
+      expect(status(0)).toBe('')
+      expect(status(1)).toBe('Copied')
+      jest.advanceTimersByTime(1)
+      fixture.detectChanges()
+      expect(status(1)).toBe('')
+    })
+
+    it('reports a failed copy', () => {
+      create()
+      jest.spyOn(TestBed.inject(Clipboard), 'copy').mockReturnValue(false)
+      const error = jest.spyOn(toast, 'showError')
+      component.copyShortName(named[0])
+      expect(error).toHaveBeenCalledWith('Copying failed.')
+      expect(component.copiedShortName()).toBeNull()
+    })
+
+    it('explains it with a storage path of a source that takes uploads', () => {
+      create()
+      const hint = () => fixture.debugElement.query(By.css('.short-name-hint'))
+      // no source takes uploads: any short name will do
+      expect(hint().nativeElement.textContent).toContain(
+        'documents/{{ created_year }}/{{ title }}'
+      )
+      component.adapters.set([
+        adapters[0],
+        {
+          ...adapters[1],
+          capabilities: { ...adapters[1].capabilities, upload: true },
+        },
+      ])
+      component.drives.set([named[0], { ...named[1], active: true }])
+      fixture.detectChanges()
+      expect(hint().nativeElement.textContent).toContain(
+        'finance-old/{{ created_year }}/{{ title }}'
+      )
+      component.drives.set([])
+      fixture.detectChanges()
+      expect(hint()).toBeNull()
+    })
   })
 
   it('warns when syncing is disabled and shows empty states', () => {
