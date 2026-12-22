@@ -79,6 +79,9 @@
 <div class="card">
   <div class="card-header">
     <h5 class="mb-0" i18n="@@sources.page.sources">Sources</h5>
+    @if (storagePathExample(); as example) {
+      <div class="small text-muted mt-1 short-name-hint" i18n="@@sources.page.shortNameHint">The short name tells Paperless which source is meant. Put it first in a storage path to store uploads there, for example <code>{{ example }}</code></div>
+    }
   </div>
   <ul class="list-group list-group-flush drives">
     @for (drive of drives(); track drive.id) {
@@ -119,6 +122,15 @@
                 · <a [href]="drive.web_url" target="_blank" rel="noopener noreferrer" i18n="@@sources.page.openSource">Open</a>
               }
             </div>
+            @if (drive.short_name) {
+              <div class="small text-muted drive-short-name">
+                <ng-container i18n="@@sources.page.shortName">Short name:</ng-container><code class="user-select-all ms-1">{{ drive.short_name }}</code>
+                <button type="button" class="btn btn-sm btn-link p-0 ms-1 align-baseline copy-short-name" (click)="copyShortName(drive)" title="Copy short name" i18n-title="@@sources.page.copyShortName" aria-label="Copy short name" i18n-aria-label="@@sources.page.copyShortName">
+                  <pngx-bs-icon [name]="copiedShortName() === drive.id ? 'clipboard-check' : 'clipboard'"></pngx-bs-icon>
+                </button>
+                <span class="text-success ms-1 short-name-copied" role="status">@if (copiedShortName() === drive.id) {<ng-container i18n="@@sources.page.shortNameCopied">Copied</ng-container>}</span>
+              </div>
+            }
             <div class="small mt-1 drive-stats">
               <ng-container i18n="@@sources.page.stats">{{ drive.sync_state?.items_total ?? 0 }} files indexed · {{ drive.rule_count ?? 0 }} rules · {{ drive.ignored_count ?? 0 }} ignored</ng-container>
               @if (drive.sync_state?.last_run) {
