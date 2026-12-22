@@ -342,6 +342,18 @@
         <source>Retry failed</source>
         <target state="translated">Fehlgeschlagene erneut versuchen</target>
       </trans-unit>
+      <trans-unit id="sources.backlog.stalledDays" datatype="html">
+        <source>no file finished for <x id="count" equiv-text="days"/> days</source>
+        <target state="translated">seit <x id="count" equiv-text="days"/> Tagen keine Datei fertig</target>
+      </trans-unit>
+      <trans-unit id="sources.backlog.stalledHours" datatype="html">
+        <source>no file finished for <x id="count" equiv-text="hours"/> h</source>
+        <target state="translated">seit <x id="count" equiv-text="hours"/> Std. keine Datei fertig</target>
+      </trans-unit>
+      <trans-unit id="sources.backlog.waiting" datatype="html">
+        <source>waiting for other sources</source>
+        <target state="translated">wartet auf andere Quellen</target>
+      </trans-unit>
       <trans-unit id="sources.bulk.blocked" datatype="html">
         <source>Not available: the selection contains documents indexed from a source. Paperless never changes their originals.</source>
         <target state="translated">Nicht verfügbar: Die Auswahl enthält Dokumente aus einer Quelle. Paperless verändert deren Originale nie.</target>

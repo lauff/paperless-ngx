@@ -490,6 +490,22 @@ export class SourcesPageComponent implements OnInit {
     return this.backlogActive(backlog) || (backlog?.failed ?? 0) > 0
   }
 
+  /** Time left, or why there is no estimate. */
+  backlogText(backlog: BacklogProgress): string {
+    if (backlog.waiting) {
+      return $localize`:@@sources.backlog.waiting:waiting for other sources`
+    }
+    if (backlog.stalled_seconds) {
+      const hours = Math.max(1, Math.floor(backlog.stalled_seconds / 3600))
+      if (hours < 48) {
+        return $localize`:@@sources.backlog.stalledHours:no file finished for ${hours}:count: h`
+      }
+      const days = Math.floor(hours / 24)
+      return $localize`:@@sources.backlog.stalledDays:no file finished for ${days}:count: days`
+    }
+    return this.etaText(backlog.eta_seconds)
+  }
+
   /** "about 3 h" style estimate of the time left. */
   etaText(seconds: number | null | undefined): string {
     if (seconds === null || seconds === undefined) {

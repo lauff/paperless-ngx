@@ -808,6 +808,29 @@ describe('SourcesPageComponent', () => {
       fixture.destroy()
     })
 
+    it('tells a standstill and waiting from a missing estimate', () => {
+      ;(service.listDrives as jest.Mock).mockReturnValue(
+        of(
+          withBacklog(
+            { pending: 3, processing: 4, stalled_seconds: 5100 },
+            { pending: 30, waiting: true }
+          )
+        )
+      )
+      create()
+      const [stalled, waiting] = fixture.debugElement
+        .queryAll(By.css('.backlog-eta'))
+        .map((el) => el.nativeElement)
+      expect(stalled.textContent).toContain('no file finished for 1 h')
+      expect(stalled.classList).toContain('text-warning')
+      expect(waiting.textContent).toContain('waiting for other sources')
+      expect(waiting.classList).toContain('text-muted')
+      expect(
+        component.backlogText(backlog({ stalled_seconds: 50 * 3600 }))
+      ).toBe('no file finished for 2 days')
+      expect(component.backlogText(backlog())).toBe('estimating time left')
+    })
+
     it('formats the time left', () => {
       create()
       expect(component.etaText(null)).toBe('estimating time left')

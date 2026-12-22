@@ -145,7 +145,7 @@
                 @if (backlogActive(drive.backlog)) {
                   <span class="spinner-border spinner-border-sm text-primary" role="status"></span>
                   <span class="backlog-progress" i18n="@@sources.backlog.progress">Indexing: {{ drive.backlog.pending }} waiting, {{ drive.backlog.processing }} in progress</span>
-                  <span class="text-muted backlog-eta">· {{ etaText(drive.backlog.eta_seconds) }}</span>
+                  <span class="backlog-eta" [class.text-muted]="!drive.backlog.stalled_seconds" [class.text-warning]="drive.backlog.stalled_seconds">· {{ backlogText(drive.backlog) }}</span>
                 }
                 @if (drive.backlog.failed) {
                   <span class="text-danger backlog-failed" i18n="@@sources.backlog.failed">{{ drive.backlog.failed }} failed</span>
