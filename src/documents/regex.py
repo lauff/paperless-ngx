@@ -30,6 +30,7 @@ def validate_regex_pattern(pattern: str) -> None:
         raise ValueError(exc.msg) from exc
 
 
+# FORK(sources): begin, OCR zone replacement (#162)
 def validate_regex_replacement(pattern: str, replacement: str) -> None:
     """
     Validate a replacement template for a valid pattern: its escapes and the
@@ -50,6 +51,9 @@ def validate_regex_replacement(pattern: str, replacement: str) -> None:
     if "\x00" in expanded:
         # The database cannot store it. \0 is a null character, not the whole match.
         raise ValueError("null character in replacement")
+
+
+# FORK(sources): end
 
 
 def _shorten(pattern: str) -> str:

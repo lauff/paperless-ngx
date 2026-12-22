@@ -1176,6 +1176,7 @@ class TestOcrTemplateValidation:
         if expected == status.HTTP_400_BAD_REQUEST:
             assert "validation_regex" in response.json()["zones"]["0"]
 
+    # FORK(sources): begin, OCR zone replacement (#162)
     @pytest.mark.parametrize(
         ("pattern", "replacement", "expected"),
         [
@@ -1228,6 +1229,8 @@ class TestOcrTemplateValidation:
             assert zone["validation_replacement"] == replacement
         else:
             assert "validation_replacement" in zone
+
+    # FORK(sources): end
 
     def test_zone_preview_rejects_an_invalid_validation_regex(
         self,
@@ -2368,6 +2371,7 @@ class TestZonePreview:
         assert response.status_code == status.HTTP_200_OK
         assert response.json()["regex_match"] == expected
 
+    # FORK(sources): begin, OCR zone replacement (#162)
     @pytest.mark.parametrize(
         ("text", "regex", "replacement", "value", "regex_match"),
         [
@@ -2411,6 +2415,8 @@ class TestZonePreview:
             "regex": regex,
             "regex_match": regex_match,
         }
+
+    # FORK(sources): end
 
     @pytest.mark.parametrize(
         "zone",

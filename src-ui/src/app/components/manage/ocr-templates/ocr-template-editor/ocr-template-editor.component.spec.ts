@@ -881,6 +881,7 @@ describe('OcrTemplateEditorComponent', () => {
     expect(component.selectedZone.date_format).toBe('')
   })
 
+  // FORK(sources): begin, OCR zone replacement (#162)
   it('offers a replacement only with a validation regex and tests it', () => {
     const selected = zone()
     component.template.zones = [selected]
@@ -908,6 +909,7 @@ describe('OcrTemplateEditorComponent', () => {
     expect(selected.validation_replacement).toBe('')
     expect(input('Replacement')).toBeNull()
   })
+  // FORK(sources): end
 
   it('should hide a test result once the zone changes', () => {
     const selected = zone()

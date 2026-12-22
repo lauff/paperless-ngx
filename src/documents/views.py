@@ -6182,7 +6182,7 @@ class OcrTemplateViewSet(BulkPermissionMixin, PassUserMixin, ModelViewSet[OcrTem
     @action(detail=False, methods=["post"], url_path="test-zone")
     def test_zone(self, request: Request) -> HttpResponse:
         """Extract an ad-hoc zone without changing the document."""
-        from documents.zone_ocr import apply_validation_regex
+        from documents.zone_ocr import apply_validation_regex  # FORK(sources)
         from documents.zone_ocr import extract_zone_preview
         from documents.zone_ocr import resolve_zone_source
 
@@ -6213,18 +6213,20 @@ class OcrTemplateViewSet(BulkPermissionMixin, PassUserMixin, ModelViewSet[OcrTem
             is_image=source.is_image,
         )
 
-        value = result.value
+        value = result.value  # FORK(sources)
         regex_match = None
+        # FORK(sources): begin, OCR zone replacement (#162)
         if zone.validation_regex and value is not None:
             accepted = apply_validation_regex(zone, value)
             regex_match = accepted is not None
             if accepted is not None:
                 value = accepted or None
+        # FORK(sources): end
 
         return Response(
             {
                 "raw_text": result.raw_text,
-                "value": value,
+                "value": value,  # FORK(sources)
                 "regex": zone.validation_regex,
                 "regex_match": regex_match,
             },

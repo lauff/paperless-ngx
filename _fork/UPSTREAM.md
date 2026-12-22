@@ -115,12 +115,12 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src/paperless/parsers/tesseract.py` | 4 | CMYK images are parsed from a temporary RGB copy (`sources.cmyk`), OCRmyPDF rejects them (#158) |
 | `src/documents/data_models.py` | 2 | `ConsumableDocument.source_location` for index-only consumption |
 | `src/documents/tasks.py` | 10 | Validate index-only requests, skip barcode splitting and collation; reprocess reads the original via `local_original` |
-| `src/documents/views.py` | 13 | Metadata, email and download/preview read originals of indexed documents from their source (`local_original`, `open_original`, `original_size`, `Content-Length`); page/file operations on indexed documents are rejected (`reject_file_operations`) |
+| `src/documents/views.py` | 18 | Metadata, email and download/preview read originals of indexed documents from their source (`local_original`, `open_original`, `original_size`, `Content-Length`); page/file operations on indexed documents are rejected (`reject_file_operations`); OCR zone replacement and "Remove all whitespace" (#162) |
 | `src/documents/bulk_download.py` | 4 | Bulk download reads originals via `local_original` |
 | `src/documents/management/commands/document_thumbnails.py` | 5 | Thumbnail regeneration reads originals via `local_original`, releases them per document |
 | `src/documents/workflows/actions.py` | 5 | Email and webhook actions attach the original of indexed documents |
 | `src/paperless_testing/migrations.py` | 2 | Test infrastructure: migration tests recreate the `ApplicationConfiguration` singleton after their flush, so later tests on the same worker find it (#145) |
-| `src/documents/zone_ocr.py` | 2 | Zone OCR falls back to the original of indexed documents |
+| `src/documents/zone_ocr.py` | 8 | Zone OCR falls back to the original of indexed documents; OCR zone replacement and "Remove all whitespace" (#162) |
 | `src/documents/sanity_checker.py` | 4 | Check the source locations of indexed documents instead of a stored original; location/trash consistency |
 | `src/documents/signals/handlers.py` | 5 | Do not move a (non-existent) original to `EMPTY_TRASH_DIR` for indexed documents; never move or delete a file inside a source folder (safety net) |
 | `src/documents/file_handling.py` | 3 | Safety net: never create or remove directories inside a source folder |
@@ -137,12 +137,37 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.ts` | 2 | Selection check service (import, inject) |
 | `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.html` | 3 | Check the selection when the actions menu opens; disable rotate, merge and merge as versions for indexed documents (begin/end block) |
 | `src/documents/filters.py` | 2 | Source filters on `/api/documents/` (`SourceDocumentFilterSet` as base class, #142) |
-| `src/documents/serialisers.py` | 4 | Saved views accept the fork's source filter rule types (`add_source_rule_types`, no model change) |
+| `src/documents/serialisers.py` | 10 | Saved views accept the fork's source filter rule types (`add_source_rule_types`, no model change); OCR zone replacement and "Remove all whitespace" (#162) |
 | `src-ui/src/app/data/filter-rule-type.ts` | 2 | Append the fork's source filter rule types (`SOURCES_FILTER_RULE_TYPES`) |
 | `src-ui/src/app/components/document-list/filter-editor/filter-editor.component.ts` | 6 | Source filter dropdown (imports, component, selection model, rules from/to the model) |
 | `src-ui/src/app/components/document-list/filter-editor/filter-editor.component.html` | 1 | Embed `pngx-sources-filter-dropdown` in the filter bar |
 | `src/documents/management/commands/document_exporter.py` | 15 | Export the sources tables (without credentials and sync cursors); indexed documents get a reference instead of an original, `--include-external-originals` fetches them (`sources.export`) |
 | `src/documents/management/commands/document_importer.py` | 15 | Accept indexed documents without original; `--store-external-originals`; list accounts that must sign in again |
+| `docs/usage.md` | 0 | Document the OCR zone replacement and "Remove all whitespace" (#162); no marker, it would show up in the docs source |
+| `src-ui/src/app/components/manage/ocr-templates/ocr-template-editor/ocr-template-editor.component.html` | 2 | OCR zone replacement and "Remove all whitespace" (#162) |
+| `src-ui/src/app/components/manage/ocr-templates/ocr-template-editor/ocr-template-editor.component.spec.ts` | 2 | Tests: OCR zone replacement and "Remove all whitespace" (#162) |
+| `src-ui/src/app/components/manage/ocr-templates/ocr-template-editor/ocr-template-editor.component.ts` | 4 | OCR zone replacement and "Remove all whitespace" (#162) |
+| `src-ui/src/app/data/ocr-template.ts` | 3 | OCR zone replacement and "Remove all whitespace" (#162) |
+| `src/documents/migrations/0032_ocrtemplatezone_validation_replacement_and_more.py` | 1 | Migration for the OCR zone replacement and "Remove all whitespace" (#162); see [below](#changes-offered-to-upstream) if upstream releases another `0032` |
+| `src/documents/models.py` | 3 | OCR zone replacement and "Remove all whitespace" (#162) |
+| `src/documents/regex.py` | 2 | OCR zone replacement and "Remove all whitespace" (#162) |
+| `src/documents/tests/test_api_ocr_templates.py` | 4 | Tests: OCR zone replacement and "Remove all whitespace" (#162) |
+| `src/documents/tests/test_regex.py` | 3 | Tests: OCR zone replacement and "Remove all whitespace" (#162) |
+| `src/documents/tests/test_zone_ocr.py` | 6 | Tests: OCR zone replacement and "Remove all whitespace" (#162) |
 
 <!-- prettier-ignore-end -->
 <!-- fork-changes:end -->
+
+## Changes offered to upstream
+
+Some fork features are generic and written so that upstream can take them: one self-contained commit without fork code, followed by a separate commit with the fork's parts (markers, German texts, this table).
+
+| Change                                                  | Clean commit                                                                   | When upstream releases it                                                                                                                                       |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OCR zone replacement and "Remove all whitespace" (#162) | "Enhancement: regex replacement and whitespace removal for OCR template zones" | Take upstream's version of every file marked with `#162`, delete the numeric IDs from `src-ui/src/locale/fork/de_DE.json` and rebuild it, remove the rows above |
+
+The change adds a migration to the `documents` app (`0032_ocrtemplatezone_validation_replacement_and_more`). Installations of the fork have applied it, so never rename or renumber it:
+
+- Upstream releases the change under the same migration name: keep upstream's file, nothing else to do.
+- Upstream releases a different `0032`: keep both and add a merge migration (`manage.py makemigrations --merge documents`).
+- Upstream releases the change under another name: keep the fork's migration and turn the duplicate operations of upstream's into `SeparateDatabaseAndState` (state only) in the merge PR.

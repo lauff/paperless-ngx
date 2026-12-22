@@ -162,6 +162,7 @@
                 ></pngx-input-text>
               }
 
+              <!-- FORK(sources): begin, OCR zone replacement (#162) -->
               <pngx-input-text [(ngModel)]="zone.validation_regex" (ngModelChange)="!$event && (zone.validation_replacement = '')" title="Validation regex" i18n-title placeholder="\d{2}\.\d{2}\.\d{4}" hint="The value must match this pattern to be applied." i18n-hint></pngx-input-text>
 
               @if (zone.validation_regex) {
@@ -174,6 +175,7 @@
                   i18n-hint
                 ></pngx-input-text>
               }
+              <!-- FORK(sources): end -->
             } @else {
               <pngx-ocr-template-zone-list
                 [zones]="template.zones"

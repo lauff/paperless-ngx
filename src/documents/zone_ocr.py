@@ -558,6 +558,7 @@ def _plan_template(
                 reason = ZoneOcrReason.TRANSFORM_FAILED
             else:
                 reason = ZoneOcrReason.NO_VALUE
+        # FORK(sources): begin, OCR zone replacement (#162)
         if extracted is not None:
             extracted = apply_validation_regex(zone, extracted)
             if extracted is None:
@@ -565,6 +566,7 @@ def _plan_template(
             elif not extracted:
                 # The replacement left nothing of the text.
                 reason = ZoneOcrReason.TRANSFORM_FAILED
+        # FORK(sources): end
         result = _zone_result(template, zone, reason=reason)
         results.append(result)
         key = _zone_key(zone)
@@ -910,6 +912,7 @@ def _extract_zone(
     )
 
 
+# FORK(sources): begin, OCR zone replacement (#162)
 def apply_validation_regex(zone: OcrTemplateZone, value: str) -> str | None:
     """
     Check a transformed value against the zone's validation regex and apply its
@@ -924,6 +927,9 @@ def apply_validation_regex(zone: OcrTemplateZone, value: str) -> str | None:
     if not zone.validation_replacement:
         return value
     return match.expand(zone.validation_replacement).strip()
+
+
+# FORK(sources): end
 
 
 def extract_zone_preview(
@@ -1076,8 +1082,10 @@ def _apply_transform(
             | OcrTemplateZone.TransformType.QR_CODE
         ):
             return text
+        # FORK(sources): begin, OCR zone replacement (#162)
         case OcrTemplateZone.TransformType.REMOVE_WHITESPACE:
             return "".join(text.split())
+        # FORK(sources): end
         case OcrTemplateZone.TransformType.DATE:
             parsed = _parse_date(text, dates)
             return parsed.isoformat() if parsed else ""

@@ -9,7 +9,7 @@ from documents.regex import safe_regex_match
 from documents.regex import safe_regex_search
 from documents.regex import safe_regex_sub
 from documents.regex import validate_regex_pattern
-from documents.regex import validate_regex_replacement
+from documents.regex import validate_regex_replacement  # FORK(sources)
 
 
 def test_regex_timeout_uses_configured_setting() -> None:
@@ -116,6 +116,7 @@ class TestSafeRegexSearchAndMatch:
         assert func(r"\d+", "test") is None
 
 
+# FORK(sources): begin, OCR zone replacement (#162)
 class TestValidateRegexReplacement:
     @pytest.mark.parametrize(
         ("pattern", "replacement"),
@@ -146,6 +147,9 @@ class TestValidateRegexReplacement:
     def test_invalid_raises_value_error(self, pattern: str, replacement: str) -> None:
         with pytest.raises(ValueError):
             validate_regex_replacement(pattern, replacement)
+
+
+# FORK(sources): end
 
 
 class TestSafeRegexSub:

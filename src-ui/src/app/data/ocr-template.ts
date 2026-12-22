@@ -12,7 +12,7 @@ export enum OcrZoneTarget {
 export enum OcrZoneTransform {
   None = 'none',
   Strip = 'strip',
-  RemoveWhitespace = 'remove_whitespace',
+  RemoveWhitespace = 'remove_whitespace', // FORK(sources)
   Uppercase = 'uppercase',
   Lowercase = 'lowercase',
   Numeric = 'numeric',
@@ -61,7 +61,7 @@ export interface OcrTemplateZone {
   transform: OcrZoneTransform
   date_format?: string
   validation_regex: string
-  validation_replacement?: string
+  validation_replacement?: string // FORK(sources)
   order: number
   zone_source_width?: number
   zone_source_height?: number
@@ -90,7 +90,7 @@ export interface ZoneTestRequest {
   transform: OcrZoneTransform
   date_format?: string
   validation_regex: string
-  validation_replacement?: string
+  validation_replacement?: string // FORK(sources)
   zone_source_width?: number
   zone_source_height?: number
 }

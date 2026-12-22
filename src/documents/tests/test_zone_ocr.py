@@ -1411,6 +1411,7 @@ class TestSavedZoneExtraction:
         preview_and_save("invalid")
         assert document.title == "ACCOUNT ABC"
 
+    # FORK(sources): begin, OCR zone replacement (#162)
     @pytest.mark.parametrize(
         ("zone_settings", "raw_text", "expected"),
         [
@@ -1505,6 +1506,8 @@ class TestSavedZoneExtraction:
         document.refresh_from_db()
         assert document.title == expected
 
+    # FORK(sources): end
+
     @pytest.mark.parametrize(
         ("failing_zone", "first_text", "expected_failure"),
         [
@@ -1526,12 +1529,14 @@ class TestSavedZoneExtraction:
                 ZoneOcrReason.TRANSFORM_FAILED,
                 id="transform-failed",
             ),
+            # FORK(sources): begin, OCR zone replacement (#162)
             pytest.param(
                 {"validation_regex": "(y)?x", "validation_replacement": r"\1"},
                 "x",
                 ZoneOcrReason.TRANSFORM_FAILED,
                 id="empty-replacement-result",
             ),
+            # FORK(sources): end
         ],
     )
     def test_failed_zone_blocks_combined_field(
@@ -2112,6 +2117,7 @@ class TestApplyTransform:
                 "hello",
                 id="strip",
             ),
+            # FORK(sources): begin, OCR zone replacement (#162)
             pytest.param(
                 " DE89 3704 ",
                 OcrTemplateZone.TransformType.STRIP,
@@ -2126,6 +2132,7 @@ class TestApplyTransform:
                 "DE89370400440532013000",
                 id="remove-whitespace",
             ),
+            # FORK(sources): end
             pytest.param(
                 "hello world",
                 OcrTemplateZone.TransformType.UPPERCASE,
