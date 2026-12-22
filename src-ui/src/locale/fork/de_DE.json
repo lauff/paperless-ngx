@@ -224,5 +224,8 @@
   "sources.page.driveName": "Bezeichnung",
   "sources.page.renameHint": "Der Kurzname <code>{INTERPOLATION}</code> in Workflow- und Speicherpfaden bleibt gleich.",
   "sources.page.nameRequired": "Bitte eine Bezeichnung eingeben.",
-  "sources.page.nameTaken": "Eine Quelle mit dieser Bezeichnung gibt es bereits."
+  "sources.page.nameTaken": "Eine Quelle mit dieser Bezeichnung gibt es bereits.",
+  "7132745498598693531": "Alle Leerzeichen entfernen",
+  "3152127312400083676": "Ersetzung",
+  "7584262180727202215": "Ersetzt den passenden Wert, \\1 fügt die erste Gruppe des Regex ein. Leer lassen, um den Wert zu behalten."
 }

@@ -2,6 +2,18 @@
 <xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">
   <file source-language="en-US" target-language="de-DE" datatype="plaintext" original="ng2.template">
     <body>
+      <trans-unit id="3152127312400083676" datatype="html">
+        <source>Replacement</source>
+        <target state="translated">Ersetzung</target>
+      </trans-unit>
+      <trans-unit id="7132745498598693531" datatype="html">
+        <source>Remove all whitespace</source>
+        <target state="translated">Alle Leerzeichen entfernen</target>
+      </trans-unit>
+      <trans-unit id="7584262180727202215" datatype="html">
+        <source>Replaces the matching value, \1 inserts the first group of the regex. Leave empty to keep the value.</source>
+        <target state="translated">Ersetzt den passenden Wert, \1 fügt die erste Gruppe des Regex ein. Leer lassen, um den Wert zu behalten.</target>
+      </trans-unit>
       <trans-unit id="sources.actions.blocked" datatype="html">
         <source>Not available: the original lives in a source and is never changed by Paperless.</source>
         <target state="translated">Nicht verfügbar: Das Original liegt in einer Quelle und wird von Paperless nie verändert.</target>
