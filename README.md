@@ -1,16 +1,25 @@
 <!-- FORK(sources): fork preface, the upstream README follows unchanged below -->
 
 > [!IMPORTANT]
-> **This is an index-only fork of paperless-ngx: work in progress, not ready for production.**
+> **This is an index-only fork of paperless-ngx. Status: beta, not yet ready for production.** It is running in a beta test; all [releases](https://github.com/lauff/paperless-ngx/releases) so far are pre-releases. Expect bugs and changes, and keep backups.
 >
-> Upstream paperless-ngx imports documents and takes ownership of the files. This fork instead **indexes documents where they already are** (local folders, network shares, OneDrive and SharePoint via Microsoft Graph) and keeps your existing folder structure:
+> Upstream paperless-ngx imports documents and takes ownership of the files. This fork instead **indexes documents where they already are** and keeps your existing folder structure:
 >
-> - **Originals stay untouched.** paperless never moves, renames or deletes original files; you keep managing them as before. OCR archive, thumbnails and search index are stored separately.
-> - **OneDrive and SharePoint** (personal and business accounts) are read online through the Graph API, without a local copy. Uploads from the apps can be written back once.
+> - **Originals stay untouched.** Paperless never moves, renames or deletes the original files in your sources; you keep managing them as before. OCR archive, thumbnails and search index are stored separately.
 > - **REST API compatible** with upstream, so mobile apps and AI tools such as paperless-ai and paperless-gpt keep working.
 > - Follows upstream **releases**; fork changes are kept small and isolated in their own Django apps.
 >
-> Goals, architecture and status: [`_fork/`](_fork/) ([FORK.md](_fork/FORK.md), [ARCHITECTURE.md](_fork/ARCHITECTURE.md)). Issues and milestones: [lauff/paperless-ngx](https://github.com/lauff/paperless-ngx/issues). The fork is not affiliated with the paperless-ngx project; please do not report fork issues upstream.
+> Available in the beta:
+>
+> | Source                               | How it is read                                                                                                                                                                                                                                             | Uploads back to the source |
+> | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+> | **Local folders and network shares** | Mounted read-only on the server                                                                                                                                                                                                                            | no                         |
+> | **OneDrive and SharePoint**          | Online through the Microsoft Graph API (personal and business accounts), without a local copy of the library                                                                                                                                               | optional                   |
+> | **Folders on Windows PCs**           | Through the [Windows agent](https://github.com/lauff/paperless-windows-agent), a tray app that connects to Paperless (beta, [installer](https://github.com/lauff/paperless-windows-agent/releases) not code-signed; [setup guide](_fork/WINDOWS_AGENT.md)) | optional, per folder       |
+>
+> [Uploads](_fork/UPLOADS.md) (mobile app, scan, web) are off by default. When enabled, a new document is written to the source once as a new file and never overwrites an existing one.
+>
+> Install with Docker: [DEPLOYMENT.md](_fork/DEPLOYMENT.md) (image `ghcr.io/lauff/paperless-ngx`); the installation steps further down are for upstream. Goals and architecture: [FORK.md](_fork/FORK.md), [ARCHITECTURE.md](_fork/ARCHITECTURE.md). Bugs and plans: [issues](https://github.com/lauff/paperless-ngx/issues). The fork is not affiliated with the paperless-ngx project; please do not report fork issues upstream.
 
 ---
 
