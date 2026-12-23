@@ -955,6 +955,18 @@ class NotesSerializer(serializers.ModelSerializer[Note]):
         fields = ["id", "note", "format", "created", "user"]
         ordering = ["-created"]
 
+    def to_representation(self, instance: Note) -> dict[str, Any]:
+        data = super().to_representation(instance)
+        viewer = getattr(self.context.get("request"), "user", None)
+        if data["user"] is None or (viewer and viewer.has_perm("auth.view_user")):
+            return data
+
+        if viewer and instance.user_id == viewer.pk:
+            data["user"] = {"id": viewer.pk, "username": viewer.username}
+        else:
+            data["user"] = None
+        return data
+
 
 class NoteCreateSerializer(serializers.Serializer[dict[str, Any]]):
     note = serializers.CharField()
@@ -4070,6 +4082,19 @@ class OcrTemplateSerializer(MatchRuleSerializer, OwnedObjectSerializer):
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         attrs = super().validate(attrs)
+        owner = attrs.get("owner", getattr(self.instance, "owner", self.user))
+        if (
+            owner is not None
+            and owner != self.user
+            and not (self.user and self.user.is_superuser)
+        ):
+            if self.instance is None or owner != self.instance.owner:
+                # Disable if changing owner
+                attrs["enabled"] = False
+            else:
+                # Shared editors can change rules but cannot toggle automatic OCR.
+                attrs.pop("enabled", None)
+
         zones: list[ZoneData] | None = attrs.get("zones")
         if zones is not None:
             names = [zone["name"] for zone in zones]

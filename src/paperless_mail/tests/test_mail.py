@@ -380,9 +380,10 @@ class TestMail(
 
     def test_handle_empty_message(self) -> None:
         message = self.mailMocker.messageBuilder.create_message(
-            subject="No attachments here",
+            subject="=?utf-8?b?UGFwZXJsZXNzIE5VTC1UZXN0AA==?=",
             attachments=[],
         )
+        self.assertEqual(message.subject, "Paperless NUL-Test\x00")
 
         account = MailAccount.objects.create()
         owner = UserFactory()
@@ -403,6 +404,7 @@ class TestMail(
             folder=rule.folder,
         )
         self.assertEqual(processed.status, "PROCESSED_WO_CONSUMPTION")
+        self.assertEqual(processed.subject, "Paperless NUL-Test")
         self.assertEqual(processed.owner, owner)
 
         # Calling it again must not create a second row
@@ -940,6 +942,43 @@ class TestMail(
         self.mailMocker.apply_mail_actions()
 
         self.assertEqual(self.mailMocker._queue_consumption_tasks_mock.call_count, 1)
+
+    def test_handle_mail_account_skips_fetched_item_without_uid(self) -> None:
+        """
+        GIVEN:
+            - A fetched item without a UID (e.g. an unsolicited flag update
+              from another IMAP session desyncing the bulk fetch response)
+        WHEN:
+            - Mail account is processed
+        THEN:
+            - The item is skipped, no ProcessedMail row is written and no error occurs
+        """
+        account = MailAccountFactory(username="admin", password="secret")
+        MailRuleFactory(account=account, filter_subject="No uid mail")
+
+        message = self.mailMocker.messageBuilder.create_message(
+            subject="No uid mail",
+        )
+        self.mailMocker.bogus_mailbox.messages = [message]
+        self.mailMocker.bogus_mailbox.updateClient()
+
+        # The search still reports a real UID, only the fetched item lacks one
+        uidless = self.mailMocker.messageBuilder.create_message(
+            subject="No uid mail",
+        )
+        uidless.uid = None
+
+        with (
+            mock.patch.object(
+                self.mailMocker.bogus_mailbox,
+                "fetch",
+                return_value=iter([uidless]),
+            ),
+            self.assertNoLogs("paperless_mail", level="ERROR"),
+        ):
+            self.mail_account_handler.handle_mail_account(account)
+
+        self.assertEqual(ProcessedMail.objects.count(), 0)
 
     def test_handle_mail_account_skips_mail_already_processed_in_same_uidvalidity(
         self,
