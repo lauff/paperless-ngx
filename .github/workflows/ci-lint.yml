@@ -1,7 +1,6 @@
 name: Lint
 on:
-  push:
-    branches: [dev, main] # FORK(sources): feature branches are covered by their PR runs
+  workflow_call: # FORK(sources): no push runs; PRs test every change, fork-release.yml calls this before a release
   pull_request:
     branches-ignore:
       - 'translations**'

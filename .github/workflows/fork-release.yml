@@ -1,44 +1,50 @@
-# Publish a fork release from the version file _fork/RELEASE (see _fork/UPSTREAM.md,
-# "Making a fork release"). A push to main that changes the file:
-#   1. validates the version (vX.Y.Z-fork.N),
-#   2. creates the tag and a GitHub pre-release on the pushed commit, unless the tag
-#      already exists (an existing tag is never moved or overwritten),
-#   3. builds and pushes the image via fork-docker-image.yml (a tag created with
+# Test and publish a fork release from the version file _fork/RELEASE (see
+# _fork/UPSTREAM.md, "Making a fork release"). On a push to main:
+#   1. validates the version (vX.Y.Z-fork.N); if its tag already exists, nothing else runs,
+#   2. runs all tests once on the pushed commit, without path filters,
+#   3. only if they are green: creates the tag and a GitHub pre-release on that commit
+#      (an existing tag is never moved or overwritten),
+#   4. builds and pushes the image via fork-docker-image.yml (a tag created with
 #      GITHUB_TOKEN does not start that workflow's tag push trigger).
-# Pushes to main that do not change _fork/RELEASE do not run this workflow. Tags pushed
-# by hand keep working through fork-docker-image.yml's own trigger.
+# There is no path filter on _fork/RELEASE: after red tests, the fix is merged into main
+# with the version unchanged, and that push has to start the release again.
+# A manual run only executes the tests (step 2) on the chosen branch, it never publishes.
+# Tags pushed by hand keep working through fork-docker-image.yml's own trigger, untested.
 name: Fork release
 on:
   push:
     branches: [main]
-    paths:
-      - '_fork/RELEASE'
+  workflow_dispatch:
 concurrency:
-  group: fork-release
+  group: fork-release-${{ github.event_name }}
   cancel-in-progress: false
 permissions: {}
 jobs:
-  tag:
-    name: Create tag and release
+  version:
+    name: Check version
     runs-on: ubuntu-26.04
     if: github.repository_owner == 'lauff'
     permissions:
-      contents: write
+      contents: read
     outputs:
-      tag: ${{ steps.release.outputs.tag }}
-      created: ${{ steps.release.outputs.created }}
+      tag: ${{ steps.version.outputs.tag }}
+      release: ${{ steps.version.outputs.release }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Create tag and pre-release
-        id: release
+      - name: Read _fork/RELEASE
+        id: version
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
         run: |
+          if [[ "${GITHUB_EVENT_NAME}" != "push" ]]; then
+            echo "::notice::Manual run: tests only, nothing is published"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           TAG="$(tr -d '[:space:]' < _fork/RELEASE)"
           if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-fork\.[0-9]+$ ]]; then
             echo "::error::_fork/RELEASE must contain vX.Y.Z-fork.N, got '${TAG}'"
@@ -47,9 +53,66 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           if gh api "repos/${REPO}/git/ref/tags/${TAG}" --silent 2>/dev/null; then
             echo "::notice::Tag ${TAG} already exists; nothing to release"
-            echo "created=false" >> "$GITHUB_OUTPUT"
-            exit 0
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
           fi
+  # The called workflows see this run's event (push to main or manual run), for which
+  # their "changes" jobs select everything.
+  backend:
+    name: Backend
+    needs: version
+    if: needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci-backend.yml
+  live:
+    name: Live
+    needs: version
+    if: needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/fork-live-tests.yml
+  frontend:
+    name: Frontend
+    needs: version
+    if: needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci-frontend.yml
+  lint:
+    name: Lint
+    needs: version
+    if: needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci-lint.yml
+  fork-ci:
+    name: Fork CI
+    needs: version
+    if: needs.version.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/fork-ci.yml
+  tag:
+    name: Create tag and release
+    needs: [version, backend, live, frontend, lint, fork-ci]
+    # Every suite has to be green. Only the live tests may be skipped, when the backend
+    # job runs them itself (vars.CI_RUNNER == 'github'). "!cancelled()" replaces the
+    # implicit success(), which would not accept that skip.
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.version.outputs.release == 'true' && needs.backend.result == 'success' && (needs.live.result == 'success' || (needs.live.result == 'skipped' && vars.CI_RUNNER == 'github')) && needs.frontend.result == 'success' && needs.lint.result == 'success' && needs.fork-ci.result == 'success'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - name: Create tag and pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
           # creates the lightweight tag on the pushed commit; fails if it appeared meanwhile
           gh api "repos/${REPO}/releases" \
             -f tag_name="${TAG}" \
@@ -58,7 +121,6 @@ jobs:
             -F prerelease=true \
             -F generate_release_notes=true \
             --silent
-          echo "created=true" >> "$GITHUB_OUTPUT"
           {
             echo "### Released ${TAG}"
             echo
@@ -66,11 +128,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
   image:
     name: Docker image
-    needs: tag
-    if: needs.tag.outputs.created == 'true'
+    needs: [version, tag]
+    if: ${{ !cancelled() && needs.tag.result == 'success' }} # not success(): live may be skipped, see above
     permissions:
       contents: read
       packages: write
     uses: ./.github/workflows/fork-docker-image.yml
     with:
-      tag: ${{ needs.tag.outputs.tag }}
+      tag: ${{ needs.version.outputs.tag }}
