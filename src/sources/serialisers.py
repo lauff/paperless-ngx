@@ -16,6 +16,7 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from sources import naming
+from sources import problems
 from sources import services
 from sources.adapters import normalize_path
 from sources.exceptions import UnknownAdapter
@@ -23,6 +24,7 @@ from sources.models import DocumentLocation
 from sources.models import IgnoredItem
 from sources.models import OutboxItem
 from sources.models import PathRule
+from sources.models import PendingItem
 from sources.models import SourceAccount
 from sources.models import SourceDrive
 from sources.models import SyncState
@@ -56,6 +58,8 @@ class BacklogSerializer(serializers.Serializer):
     failed = serializers.IntegerField()
     done_last_hour = serializers.IntegerField()
     eta_seconds = serializers.IntegerField(allow_null=True)
+    waiting = serializers.BooleanField()
+    stalled_seconds = serializers.IntegerField(allow_null=True)
 
 
 def drive_backlog(drive: SourceDrive) -> dict[str, Any]:
@@ -711,6 +715,64 @@ class SourceDriveSerializer(serializers.ModelSerializer):
 # --------------------------------------------------------------------------
 # Ignored files
 # --------------------------------------------------------------------------
+
+
+class ProblemSerializer(serializers.ModelSerializer):
+    """A file that could not be indexed (#175)."""
+
+    cause = serializers.CharField(
+        read_only=True,
+        help_text="Derived from last_error: " + ", ".join(problems.Cause.values),
+    )
+    ignorable = serializers.SerializerMethodField(
+        help_text="False for a new version of a file that is already indexed.",
+    )
+
+    class Meta:
+        model = PendingItem
+        fields = (
+            "id",
+            "path",
+            "cause",
+            "last_error",
+            "attempts",
+            "finished_at",
+            "ignorable",
+        )
+        read_only_fields = fields
+
+    def get_ignorable(self, item: PendingItem) -> bool:
+        return item.kind == PendingItem.Kind.NEW
+
+
+class ProblemGroupSerializer(serializers.Serializer):
+    cause = serializers.CharField()
+    count = serializers.IntegerField()
+    ignorable = serializers.IntegerField(
+        help_text="How many of them can be ignored.",
+    )
+
+
+class ProblemSelectionSerializer(serializers.Serializer):
+    """Which failed files an action applies to: ``ids`` or ``cause``."""
+
+    ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1),
+        required=False,
+        allow_empty=False,
+        max_length=500,
+    )
+    cause = serializers.CharField(required=False)
+
+    def validate_cause(self, value: str) -> str:
+        if value not in problems.Cause.values:
+            raise serializers.ValidationError(_("Unknown cause."))
+        return value
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if ("ids" in attrs) == ("cause" in attrs):
+            raise serializers.ValidationError(_("Give either ids or cause."))
+        return attrs
 
 
 class IgnoredItemSerializer(serializers.ModelSerializer):

@@ -38,6 +38,11 @@ from typing import Any
 
 from django.conf import settings
 
+from documents.plugins.base import AlwaysRunPluginMixin
+from documents.plugins.base import ConsumeTaskPlugin
+from documents.plugins.base import NoCleanupPluginMixin
+from documents.plugins.base import NoSetupPluginMixin
+from documents.plugins.base import StopConsumeTaskError
 from sources import conf
 from sources.exceptions import SourceError
 
@@ -169,6 +174,34 @@ def check_borrowed_copy(path: Path) -> None:
     raise IndexOnlyError(msg)
 
 
+def _worker_name() -> str:
+    """Node name of the Celery worker running the current task."""
+    from celery import current_task
+
+    request = getattr(current_task, "request", None)
+    return getattr(request, "hostname", None) or ""
+
+
+class OutdatedPlugin(
+    AlwaysRunPluginMixin,
+    NoSetupPluginMixin,
+    NoCleanupPluginMixin,
+    ConsumeTaskPlugin,
+):
+    """Ends a consumption whose backlog row was queued again meanwhile (#176)."""
+
+    NAME = "OutdatedPlugin"
+
+    def run(self) -> str | None:
+        from sources.duplicates import discard_borrowed_copy
+
+        discard_borrowed_copy(Path(self.input_doc.original_file))
+        raise StopConsumeTaskError(
+            f"{self.input_doc.source_location['path']} was queued again, "
+            "skipping this outdated consumption",
+        )
+
+
 def index_only_plugins(
     input_doc: ConsumableDocument,
     plugins: Sequence[type],
@@ -178,13 +211,19 @@ def index_only_plugins(
     Barcode splitting and double-sided collation are skipped: one file in a
     source is exactly one document, and both plugins would consume or replace
     the input file.
+
+    A backlog consumption that is outdated (see :func:`sources.backlog.start`)
+    only runs :class:`OutdatedPlugin`.
     """
     from documents.barcodes import BarcodePlugin
     from documents.double_sided import CollatePlugin
+    from sources import backlog
     from sources.models import SourceDrive
 
     spec = LocationSpec.from_dict(input_doc.source_location)
     check_borrowed_copy(input_doc.original_file)
+    if spec.pending and not backlog.start(spec.pending, _worker_name()):
+        return [OutdatedPlugin]
     if not SourceDrive.objects.filter(
         pk=spec.drive_id,
         removal_requested_at__isnull=True,

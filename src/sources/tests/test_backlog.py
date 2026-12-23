@@ -11,6 +11,8 @@ from typing import Any
 from unittest import mock
 
 import pytest
+from billiard.exceptions import TimeLimitExceeded
+from billiard.exceptions import WorkerLostError
 from django.utils import timezone
 
 from documents.models import Document
@@ -652,6 +654,8 @@ class TestProgress:
             "failed": 1,
             "done_last_hour": 0,
             "eta_seconds": None,
+            "waiting": False,
+            "stalled_seconds": None,
         }
         status = admin_client.get("/api/sources/status/").json()
         (entry,) = [d for d in status["drives"] if d["id"] == drive.pk]
@@ -667,6 +671,290 @@ class TestProgress:
         assert response.json() == {"queued": 1}
         assert PendingItem.objects.get().status == Status.PENDING
         assert feed.called
+
+
+class TestRestart:
+    """A worker starts after files were interrupted (#176)."""
+
+    WORKER = "celery@new"
+
+    @pytest.fixture(autouse=True)
+    def ping(self, monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
+        """No other worker answers unless a test says so."""
+        from celery import current_app
+
+        ping = mock.Mock(return_value=[])
+        monkeypatch.setattr(current_app.control, "ping", ping)
+        monkeypatch.setattr(signals, "_close_main_process_connection", mock.Mock())
+        return ping
+
+    @pytest.fixture
+    def claimed(self, consumer: Consumer) -> list[PendingItem]:
+        """Both slots are taken, a third file waits."""
+        drive, backend = make_drive()
+        for name in "abc":
+            backend.create(f"/{name}.pdf", name.encode())
+        sync(drive)
+        items = rows(status=Status.PROCESSING)
+        assert len(items) == 2
+        return items
+
+    def test_everything_continues_after_a_restart(
+        self,
+        claimed: list[PendingItem],
+        consumer: Consumer,
+    ) -> None:
+        running, queued = claimed
+        assert backlog.start(running.token, "celery@old")
+        assert backlog.feed() == 0  # all slots taken
+        with mock.patch.object(tasks.feed_backlog, "delay") as feed:
+            signals.release_interrupted_consumptions(
+                sender=mock.Mock(hostname=self.WORKER),
+            )
+        feed.assert_called_once_with()
+        for item in rows():
+            assert item.status == Status.PENDING
+            assert item.attempts == 0
+            assert item.started_at is None
+            assert item.worker is None
+        # the old deliveries of both tasks are outdated now
+        assert not backlog.start(running.token)
+        assert not backlog.start(queued.token)
+        consumer.synchronous = True
+        assert backlog.feed() == 3
+        assert set(statuses().values()) == {Status.DONE}
+
+    def test_files_of_live_workers_are_left_alone(
+        self,
+        claimed: list[PendingItem],
+        ping: mock.Mock,
+    ) -> None:
+        alive, gone = claimed
+        backlog.start(alive.token, "celery@alive")
+        backlog.start(gone.token, "celery@gone")
+        ping.return_value = [{"celery@alive": {"ok": "pong"}}]
+        assert backlog.release_interrupted(self.WORKER) == 1
+        assert ping.call_args.kwargs["destination"] == ["celery@alive", "celery@gone"]
+        alive.refresh_from_db()
+        gone.refresh_from_db()
+        assert alive.status == Status.PROCESSING
+        assert gone.status == Status.PENDING
+        assert backlog.complete(alive.token)
+
+    def test_same_host_name_after_the_restart(
+        self,
+        claimed: list[PendingItem],
+        ping: mock.Mock,
+    ) -> None:
+        for item in claimed:
+            backlog.start(item.token, self.WORKER)
+        assert backlog.release_interrupted(self.WORKER) == 2
+        ping.assert_not_called()
+
+    def test_unknown_liveness_keeps_started_files(
+        self,
+        claimed: list[PendingItem],
+        ping: mock.Mock,
+    ) -> None:
+        backlog.start(claimed[0].token, "celery@other")
+        ping.side_effect = OSError("no broker")
+        assert backlog.release_interrupted(self.WORKER) == 1
+        claimed[0].refresh_from_db()
+        assert claimed[0].status == Status.PROCESSING
+
+    def test_interruptions_are_bounded(self, claimed: list[PendingItem]) -> None:
+        pk = claimed[0].pk
+        PendingItem.objects.exclude(pk=pk).delete()
+        for _ in range(backlog.MAX_INTERRUPTIONS):
+            backlog.release_interrupted(self.WORKER)
+            assert PendingItem.objects.get(pk=pk).attempts == 0
+            backlog.claim_next()
+        for _ in range(3):
+            assert PendingItem.objects.get(pk=pk).status == Status.PROCESSING
+            backlog.release_interrupted(self.WORKER)
+            backlog.claim_next()
+        item = PendingItem.objects.get(pk=pk)
+        assert item.status == Status.FAILED
+        assert item.interruptions is None
+
+    def test_worker_start_never_fails(self, claimed: list[PendingItem]) -> None:
+        with mock.patch.object(backlog, "release_interrupted", side_effect=OSError):
+            signals.release_interrupted_consumptions(sender=mock.Mock())
+
+    def test_worker_start_respects_switch(self, settings: Settings) -> None:
+        settings.SOURCES_ENABLED = False
+        with mock.patch.object(backlog, "release_interrupted") as release:
+            signals.release_interrupted_consumptions(sender=mock.Mock())
+        release.assert_not_called()
+
+    def test_a_task_starts_only_once(self, claimed: list[PendingItem]) -> None:
+        assert backlog.start(claimed[0].token, "celery@a")
+        assert not backlog.start(claimed[0].token, "celery@b")
+        assert PendingItem.objects.get(pk=claimed[0].pk).worker == "celery@a"
+
+    def test_outdated_task_consumes_nothing(
+        self,
+        claimed: list[PendingItem],
+        settings: Settings,
+    ) -> None:
+        from documents.data_models import ConsumableDocument
+        from documents.data_models import ConsumeFileStoppedResult
+        from documents.data_models import DocumentSource
+        from documents.tasks import consume_file
+
+        copy = settings.SCRATCH_DIR / "copy.pdf"
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_bytes(b"%PDF-1.4")
+        item = claimed[0]
+        input_doc = ConsumableDocument(
+            source=DocumentSource.ConsumeFolder,
+            original_file=copy,
+            source_location=backlog.spec_from_json(
+                item.spec,
+                token=item.token,
+            ).as_dict(),
+        )
+        backlog.release_interrupted(self.WORKER)
+        with mock.patch("documents.tasks.ProgressManager"):
+            result = consume_file(input_doc)
+        assert result == ConsumeFileStoppedResult(reason=result["reason"])
+        assert "queued again" in result["reason"]
+        assert not copy.exists()
+        assert Document.objects.count() == 0
+        item.refresh_from_db()
+        assert item.status == Status.PENDING
+
+    @pytest.mark.parametrize("error", [TimeLimitExceeded(1800), WorkerLostError("9")])
+    def test_killed_process_frees_its_slot(
+        self,
+        claimed: list[PendingItem],
+        error: Exception,
+    ) -> None:
+        item = claimed[0]
+        backlog.start(item.token, "celery@a")
+        task = mock.Mock()
+        task.name = "documents.tasks.consume_file"
+        args = [mock.Mock(source_location={"pending": item.token})]
+        with mock.patch.object(tasks.feed_backlog, "delay") as feed:
+            signals.backlog_process_lost(sender=task, exception=error, args=args)
+        item.refresh_from_db()
+        assert item.status == Status.PENDING
+        assert item.attempts == 1
+        assert type(error).__name__ in item.last_error
+        feed.assert_called_once_with()
+
+    def test_ordinary_failures_are_left_to_postrun(self) -> None:
+        with mock.patch.object(signals, "backlog_consumption_finished") as finished:
+            signals.backlog_process_lost(exception=ValueError("x"))
+        finished.assert_not_called()
+
+    def test_started_files_are_stale_after_the_time_limit(
+        self,
+        claimed: list[PendingItem],
+        settings: Settings,
+    ) -> None:
+        settings.CELERY_TASK_TIME_LIMIT = 4 * 3600
+        now = timezone.now()
+        hours = datetime.timedelta(hours=1)
+        # started 3 h ago: may still run
+        PendingItem.objects.filter(pk=claimed[0].pk).update(
+            claimed_at=now - 3 * hours,
+            started_at=now - 3 * hours,
+        )
+        PendingItem.objects.filter(pk=claimed[1].pk).update(
+            claimed_at=now - 5 * hours,
+            started_at=now - 5 * hours,
+        )
+        assert backlog.reclaim_stale() == 1
+        assert PendingItem.objects.get(pk=claimed[0].pk).status == Status.PROCESSING
+
+    def test_long_feeder_runs_continue_in_a_new_task(
+        self,
+        consumer: Consumer,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        drive, _ = make_drive()
+        backlog.enqueue(drive, spec(drive, "/a.pdf"))
+        monkeypatch.setattr(backlog, "FEED_SECONDS", 0)
+        with mock.patch.object(tasks.feed_backlog, "delay") as feed:
+            assert backlog.feed() == 0
+        feed.assert_called_once_with()
+        assert statuses() == {"/a.pdf": Status.PENDING}
+
+
+class TestStandstill:
+    HOUR = datetime.timedelta(hours=1)
+
+    def _item(self, drive: SourceDrive, path: str, **fields) -> PendingItem:
+        item = backlog.enqueue(drive, spec(drive, path))
+        PendingItem.objects.filter(pk=item.pk).update(**fields)
+        return item
+
+    def test_nothing_finished_since_the_last_file(self) -> None:
+        drive, _ = make_drive()
+        now = timezone.now()
+        self._item(
+            drive,
+            "/done.pdf",
+            status=Status.DONE,
+            finished_at=now - self.HOUR * 2,
+        )
+        self._item(
+            drive,
+            "/a.pdf",
+            status=Status.PROCESSING,
+            created=now - self.HOUR * 9,
+            first_claimed_at=now - self.HOUR * 3,
+        )
+        progress = backlog.progress(drive)
+        assert progress.eta_seconds is None
+        assert progress.stalled_seconds == pytest.approx(7200, abs=5)
+        assert not progress.waiting
+
+    def test_just_started_is_no_standstill(self) -> None:
+        drive, _ = make_drive()
+        now = timezone.now()
+        # an old finished file and hours of waiting do not count
+        self._item(
+            drive,
+            "/done.pdf",
+            status=Status.DONE,
+            finished_at=now - self.HOUR * 9,
+        )
+        self._item(
+            drive,
+            "/a.pdf",
+            status=Status.PROCESSING,
+            created=now - self.HOUR * 5,
+            first_claimed_at=now,
+        )
+        self._item(drive, "/b.pdf", created=now - self.HOUR * 5)
+        assert backlog.progress(drive).stalled_seconds is None
+
+    def test_waiting_behind_another_drive(self) -> None:
+        busy, _ = make_drive()
+        waiting, _ = make_drive()
+        now = timezone.now()
+        self._item(busy, "/a.pdf", status=Status.PROCESSING, first_claimed_at=now)
+        self._item(waiting, "/b.pdf", created=now - self.HOUR * 5)
+        progress = backlog.progress(waiting)
+        assert progress.waiting
+        assert progress.stalled_seconds is None
+        assert not backlog.progress(busy).waiting
+
+    def test_nobody_works_at_all(self) -> None:
+        drive, _ = make_drive()
+        self._item(drive, "/a.pdf", created=timezone.now() - self.HOUR * 5)
+        progress = backlog.progress(drive)
+        assert not progress.waiting
+        assert progress.stalled_seconds == pytest.approx(5 * 3600, abs=5)
+
+    def test_retrying_failed_files_starts_the_clock_again(self) -> None:
+        drive, _ = make_drive()
+        long_ago = timezone.now() - self.HOUR * 5
+        self._item(drive, "/a.pdf", status=Status.FAILED, created=long_ago)
+        backlog.retry_failed(drive)
+        assert backlog.progress(drive).stalled_seconds is None
 
 
 class TestLoad:

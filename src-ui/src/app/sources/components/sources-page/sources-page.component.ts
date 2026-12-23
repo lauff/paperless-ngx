@@ -34,6 +34,7 @@ import { WINDOWS_AGENT_ADAPTER } from '../../data/windows-agent'
 import { SourcesService } from '../../services/sources.service'
 import { AddSourceDialogComponent } from '../add-source-dialog/add-source-dialog.component'
 import { DriveRulesDialogComponent } from '../drive-rules-dialog/drive-rules-dialog.component'
+import { ProblemsDialogComponent } from '../problems-dialog/problems-dialog.component'
 import { RemoveSourceDialogComponent } from '../remove-source-dialog/remove-source-dialog.component'
 import { WindowsAgentsComponent } from '../windows-agents/windows-agents.component'
 
@@ -84,7 +85,6 @@ export class SourcesPageComponent implements OnInit {
   readonly drives = signal<SourceDrive[]>([])
   readonly adapters = signal<SourceAdapterType[]>([])
   readonly syncing = signal<Set<number>>(new Set())
-  readonly retrying = signal<Set<number>>(new Set())
   /** Drive whose name is being edited, its draft and error. */
   readonly renaming = signal<number | null>(null)
   readonly renameValue = signal('')
@@ -327,24 +327,14 @@ export class SourcesPageComponent implements OnInit {
     this.syncing.set(toggled(this.syncing(), id, value))
   }
 
-  retryFailed(drive: SourceDrive) {
-    this.retrying.set(toggled(this.retrying(), drive.id, true))
-    this.sourcesService.retryFailed(drive.id).subscribe({
-      next: ({ queued }) => {
-        this.retrying.set(toggled(this.retrying(), drive.id, false))
-        this.toastService.showInfo(
-          $localize`:@@sources.page.retryQueued:${queued}:count: failed files of "${drive.name}:name:" queued again.`
-        )
-        this.refreshDrives()
-      },
-      error: (e) => {
-        this.retrying.set(toggled(this.retrying(), drive.id, false))
-        this.toastService.showError(
-          $localize`:@@sources.page.retryFailedError:The failed files could not be queued again.`,
-          e
-        )
-      },
+  /** Failed files by cause, with retry and ignore. */
+  showProblems(drive: SourceDrive) {
+    const modal = this.modalService.open(ProblemsDialogComponent, {
+      size: 'xl',
+      scrollable: true,
     })
+    modal.componentInstance.drive.set(drive)
+    modal.hidden.subscribe(() => this.refreshDrives())
   }
 
   readonly accountLabel = accountLabel
@@ -488,6 +478,22 @@ export class SourcesPageComponent implements OnInit {
   /** Anything to show: work left or failed files. */
   hasBacklog(backlog: BacklogProgress | undefined): boolean {
     return this.backlogActive(backlog) || (backlog?.failed ?? 0) > 0
+  }
+
+  /** Time left, or why there is no estimate. */
+  backlogText(backlog: BacklogProgress): string {
+    if (backlog.waiting) {
+      return $localize`:@@sources.backlog.waiting:waiting for other sources`
+    }
+    if (backlog.stalled_seconds) {
+      const hours = Math.max(1, Math.floor(backlog.stalled_seconds / 3600))
+      if (hours < 48) {
+        return $localize`:@@sources.backlog.stalledHours:no file finished for ${hours}:count: h`
+      }
+      const days = Math.floor(hours / 24)
+      return $localize`:@@sources.backlog.stalledDays:no file finished for ${days}:count: days`
+    }
+    return this.etaText(backlog.eta_seconds)
   }
 
   /** "about 3 h" style estimate of the time left. */

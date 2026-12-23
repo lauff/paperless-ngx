@@ -5,8 +5,13 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from billiard.exceptions import TimeLimitExceeded
+from billiard.exceptions import WorkerLostError
+from celery.signals import task_failure
 from celery.signals import task_postrun
+from celery.signals import worker_init
 from django.core.signals import request_finished
+from django.db import connection
 from django.db import transaction
 from django.db.models.signals import m2m_changed
 from django.db.models.signals import post_delete
@@ -173,3 +178,59 @@ def backlog_consumption_finished(
         from sources.tasks import feed_backlog
 
         feed_backlog.delay()
+
+
+@receiver(task_failure, dispatch_uid="sources_backlog_process_lost")
+def backlog_process_lost(
+    sender: Any = None,
+    exception: BaseException | None = None,
+    args: Any = None,
+    kwargs: Any = None,
+    **extra: Any,
+) -> None:
+    """The process of a consumption was killed (time limit, out of memory).
+
+    ``task_postrun`` never runs then; Celery reports the loss from the
+    worker's main process instead (#176).
+    """
+    if isinstance(exception, TimeLimitExceeded | WorkerLostError):
+        try:
+            backlog_consumption_finished(
+                task=sender,
+                args=args,
+                kwargs=kwargs,
+                retval=f"{type(exception).__name__}: {exception}",
+                state="FAILURE",
+            )
+        finally:
+            _close_main_process_connection()
+
+
+@receiver(worker_init, dispatch_uid="sources_backlog_worker_init")
+def release_interrupted_consumptions(sender: Any = None, **kwargs: Any) -> None:
+    """A Celery worker starts: continue the backlog right away (#176).
+
+    ``worker_init`` is sent before the worker takes its first task.
+    """
+    if not conf.enabled():
+        return
+    from sources import backlog
+    from sources.tasks import feed_backlog
+
+    try:
+        released = backlog.release_interrupted(
+            str(getattr(sender, "hostname", "") or ""),
+        )
+        if released:
+            logger.info("Queued %s interrupted file(s) again", released)
+        if backlog.has_work():
+            feed_backlog.delay()
+    except Exception:  # never keep the worker from starting
+        logger.exception("Could not resume the backlog")
+    finally:
+        _close_main_process_connection()
+
+
+def _close_main_process_connection() -> None:
+    """The main process forks the pool processes: don't hand them a connection."""
+    connection.close()
