@@ -44,6 +44,10 @@ export interface SourceAccount {
   /** Being removed with its documents in the background */
   removing?: boolean
   drive_count?: number
+  owner?: number | null
+  owner_name?: string | null
+  /** false: nothing is passed on to documents until saved once (#179) */
+  permissions_confirmed?: boolean
 }
 
 export interface SyncState {
@@ -128,6 +132,12 @@ export interface SourceDrive {
   rules?: RuleSpec[] | null
   sync_task_id?: string | null
   backlog?: BacklogProgress
+  /** Uses the owner and permissions of its account (#179) */
+  inherit_permissions?: boolean
+  /** Those that apply: the account's or its own */
+  owner?: number | null
+  owner_name?: string | null
+  permissions_confirmed?: boolean
 }
 
 export interface DriveStatus {
@@ -146,7 +156,43 @@ export interface DriveStatus {
 
 export interface SourcesStatus {
   enabled: boolean
+  /** The user owns an account or source, or is an admin */
+  has_sources?: boolean
   drives: DriveStatus[]
+}
+
+/** Whose permissions are edited: an account (or Windows PC) or one source. */
+export interface PermissionsTarget {
+  type: 'drive' | 'account'
+  id: number
+  name: string
+}
+
+/** Users and groups, in the format of upstream's permissions form. */
+export interface PermissionSet {
+  view: { users: number[]; groups: number[] }
+  change: { users: number[]; groups: number[] }
+}
+
+/** Owner and permissions of a source or account (#179). */
+export interface SourcePermissions {
+  owner: number | null
+  permissions: PermissionSet
+  /** Sources only */
+  inherit?: boolean
+  confirmed: boolean
+  can_change_owner: boolean
+  can_apply: boolean
+  /** Existing documents that ``apply_to_documents`` would affect */
+  documents: number
+  documents_without_owner: number
+}
+
+export interface SourcePermissionsUpdate {
+  owner?: number | null
+  set_permissions?: PermissionSet
+  inherit?: boolean
+  apply_to_documents?: boolean
 }
 
 /** What is removed: one source, or an account with all its sources. */

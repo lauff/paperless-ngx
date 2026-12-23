@@ -19,7 +19,8 @@ A matching document in the trash is restored. Splitting a modified copy off
 its group is done by the event handling: it consumes the new content with
 ``LocationSpec.location_id`` set (the location moves to the new document) and
 ``DocumentMetadataOverrides.from_document(old)`` (the new document starts
-with the old document's metadata).
+with the old document's metadata, but with the owner and permissions of the
+changed file's source).
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ from sources.consumer import LocationSpec
 from sources.consumer import check_borrowed_copy
 from sources.consumer import is_index_only
 from sources.models import DocumentLocation
+from sources.ownership import share_with_source
 
 if TYPE_CHECKING:
     from documents.data_models import ConsumableDocument
@@ -104,12 +106,18 @@ def store_location(
     spec: LocationSpec,
     *,
     sha256: str = "",
+    share: bool = True,
 ) -> DocumentLocation:
     """Attach the file described by ``spec`` to ``document``.
 
     Moves the location ``spec.location_id`` or the existing row of the same
     (drive, external ID), restoring it if it was soft-deleted; otherwise a new
     row is created. A trashed document is restored first.
+
+    A document that gets a file of another source is shared with the people of
+    that source (#179), once: not again for a file it already had. ``share``
+    is off for a freshly consumed document, which starts with the owner and
+    permissions of its source and may have been changed by workflows since.
     """
     document = _root(document)
     with transaction.atomic():
@@ -128,6 +136,7 @@ def store_location(
             ).first()
         if location is None:
             location = DocumentLocation(drive_id=spec.drive_id)
+        newly_attached = location.document_id != document.pk
         location.document = document
         location.drive_id = spec.drive_id
         location.external_id = spec.external_id
@@ -143,6 +152,8 @@ def store_location(
         location.last_seen = datetime.datetime.now(tz=datetime.UTC)
         location.deleted_at = None
         location.save()
+        if share and newly_attached:
+            share_with_source(document, spec.drive_id)
     if spec.pending:
         from sources import backlog
 

@@ -192,6 +192,34 @@ describe('SourcesPageComponent', () => {
     expect(fixture.debugElement.queryAll(By.css('.reauth'))).toHaveLength(1)
   })
 
+  it('shows owners and opens the permissions', () => {
+    jest.spyOn(service, 'listAccounts').mockReturnValue(
+      of([
+        { ...accounts[0], owner_name: 'markus', permissions_confirmed: true },
+        { ...accounts[1], owner_name: 'markus', permissions_confirmed: false },
+      ])
+    )
+    create()
+    const rows = fixture.debugElement.queryAll(By.css('.accounts li'))
+    expect(rows[0].nativeElement.textContent).toContain('Owner: markus')
+    expect(rows[1].nativeElement.textContent).toContain('not confirmed yet')
+    rows[1].query(By.css('.account-permissions')).nativeElement.click()
+    expect(modal.componentInstance.target()).toMatchObject({
+      type: 'account',
+      id: 2,
+    })
+    modal.componentInstance.saved.emit()
+    expect(service.listDrives).toHaveBeenCalledTimes(2)
+    fixture.debugElement
+      .query(By.css('.drive-permissions'))
+      .nativeElement.click()
+    expect(modal.componentInstance.target()).toEqual({
+      type: 'drive',
+      id: 10,
+      name: 'Documents',
+    })
+  })
+
   describe('short names', () => {
     const named: SourceDrive[] = [
       { ...drives[0], short_name: 'documents' },

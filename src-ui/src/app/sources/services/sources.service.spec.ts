@@ -200,6 +200,18 @@ describe('SourcesService', () => {
     req.flush({})
   })
 
+  it('reads and changes the permissions of accounts and sources', () => {
+    service.getPermissions({ type: 'account', id: 2, name: 'A' }).subscribe()
+    http.expectOne(`${base}accounts/2/permissions/`).flush({})
+    service
+      .updatePermissions({ type: 'drive', id: 4, name: 'D' }, { inherit: true })
+      .subscribe()
+    const req = http.expectOne(`${base}drives/4/permissions/`)
+    expect(req.request.method).toBe('PATCH')
+    expect(req.request.body).toEqual({ inherit: true })
+    req.flush({})
+  })
+
   it('manages ignored files and reads document sources', () => {
     service.listIgnored(4, 2, 10).subscribe()
     http.expectOne(`${base}ignored/?drive=4&page=2&page_size=10`).flush({})

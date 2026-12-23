@@ -87,6 +87,16 @@ class AgentDeviceSerializer(serializers.ModelSerializer):
         read_only=True,
         allow_null=True,
     )
+    owner_name = serializers.CharField(
+        source="account.owner.username",
+        read_only=True,
+        allow_null=True,
+        default=None,
+    )
+    permissions_confirmed = serializers.BooleanField(
+        source="account.permissions_confirmed",
+        read_only=True,
+    )
     removing = serializers.BooleanField(source="account.removing", read_only=True)
     status = serializers.SerializerMethodField()
     online = serializers.SerializerMethodField()
@@ -100,6 +110,8 @@ class AgentDeviceSerializer(serializers.ModelSerializer):
             "id",
             "account",
             "owner",
+            "owner_name",
+            "permissions_confirmed",
             "name",
             "device_id",
             "hostname",

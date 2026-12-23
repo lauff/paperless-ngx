@@ -2,7 +2,7 @@
 
 Additional endpoints of the fork under `/api/sources/`. They are purely additive. Upstream endpoints only gain optional query parameters and enum values ([Filter documents by source and path](#filter-documents-by-source-and-path)); nothing is removed or changed (checked by `src/sources/tests/test_api.py::TestOpenApi` and against the upstream release, see [Compatibility with upstream clients](#compatibility-with-upstream-clients)). The full schema is in `/api/schema/view/`.
 
-Permissions: managing accounts, drives, rules and ignored files requires an admin (`is_staff` or superuser). `status/` and `filter-options/` are readable by every authenticated user, `documents/{id}/` by users who may view the document.
+Permissions: managing accounts, drives, rules and ignored files requires an admin (`is_staff` or superuser). The owner of an account or drive may also read it and change its permissions, see [Owner and permissions](#owner-and-permissions). `status/` and `filter-options/` are readable by every authenticated user, limited to what concerns them, `documents/{id}/` by users who may view the document.
 
 No endpoint moves, renames or deletes files in a source. Deleting a drive or an account only removes paperless' own records, on request including the documents that exist only there ([Removing a source with its documents](#removing-a-source-with-its-documents)).
 
@@ -20,6 +20,8 @@ No endpoint moves, renames or deletes files in a source. Deleting a drive or an 
 | `accounts/{id}/available-drives/` | GET                      | Drives and libraries that can be added (`?search=` for SharePoint sites).                                                                                                                                                                                                                                                                                                                           |
 | `accounts/{id}/folders/`          | GET                      | `?drive=<external_id>&path=/` → sub folders, to choose the root folder.                                                                                                                                                                                                                                                                                                                             |
 | `drives/`                         | GET, POST, PATCH, DELETE | Sources. `POST` takes optional `rules` (omit = default rules, `[]` = everything) and queues the first sync. `account`, `external_id`, `root_path` and `short_name` cannot be changed later. `PATCH {name}` renames a source; see _Source names_ below. `?account=` filters.                                                                                                                         |
+| `accounts/{id}/permissions/`      | GET, PATCH               | Owner, users and groups of an account, see [Owner and permissions](#owner-and-permissions).                                                                                                                                                                                                                                                                                                         |
+| `drives/{id}/permissions/`        | GET, PATCH               | The same for a single source, which can also use those of its account (`inherit`).                                                                                                                                                                                                                                                                                                                  |
 | `drives/default-rules/`           | GET                      | Rules a new source starts with.                                                                                                                                                                                                                                                                                                                                                                     |
 | `drives/preview/`                 | POST                     | Dry run for an unsaved source: `{account, external_id, root_path?, kind?, case_sensitive?, rules?, limit?}`.                                                                                                                                                                                                                                                                                        |
 | `drives/{id}/rules/`              | GET, PUT                 | Rules of a source; `PUT {rules: [...]}` replaces all of them and queues a sync.                                                                                                                                                                                                                                                                                                                     |
@@ -73,6 +75,20 @@ No endpoint moves, renames or deletes files in a source. Deleting a drive or an 
 ```
 
 How it works: [INDEXING.md](INDEXING.md#removing-a-source).
+
+## Owner and permissions
+
+`accounts/{id}/permissions/` and `drives/{id}/permissions/` hold what new documents of the source get (#179, rules in [INDEXING.md](INDEXING.md#owner-and-permissions)):
+
+- `owner` and `permissions` (`{"view": {"users": [], "groups": []}, "change": {...}}`) in upstream's format. `PATCH` takes `owner` and `set_permissions`; what is not given stays.
+- `inherit` (drives only): `true` uses the account's settings and drops the drive's own. With `inherit: false` the drive starts from the account's settings. Setting `owner` or `set_permissions` while inheriting is an error (`400`).
+- `confirmed: false`: the account was connected before this feature. Nothing is passed on to documents until the permissions are saved once.
+- `documents`, `documents_without_owner`: existing documents that `apply_to_documents: true` in the `PATCH` would affect. It runs in the background and requires the permission to change documents (`can_apply`).
+- `can_change_owner`: only admins may change the owner (`403` otherwise).
+
+`accounts/` and `drives/` also return `owner`, `owner_name` and `permissions_confirmed`, and drives `inherit_permissions`; for a drive these are the values that apply.
+
+**Users without admin rights** see only the accounts they own and the drives of those accounts, plus single drives they own, in a reduced form without paths, external IDs or errors. They can `GET` lists, single entries and `permissions/`, and `PATCH` `permissions/`. Everything else answers `403`, sources of other users `404`. In `status/` they see only their own drives (`has_sources` tells whether the user has any), and in `filter-options/` only their own and those with documents they may view. View or change permission on a source gives access to its documents, not to the source.
 
 ## Filter documents by source and path
 

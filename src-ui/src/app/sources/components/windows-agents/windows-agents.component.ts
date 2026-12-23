@@ -26,6 +26,8 @@ import { DriveRulesDialogComponent } from '../drive-rules-dialog/drive-rules-dia
 import { EnableShareDialogComponent } from '../enable-share-dialog/enable-share-dialog.component'
 import { PairWindowsPcDialogComponent } from '../pair-windows-pc-dialog/pair-windows-pc-dialog.component'
 import { RemoveSourceDialogComponent } from '../remove-source-dialog/remove-source-dialog.component'
+import { SourceOwnerComponent } from '../source-owner/source-owner.component'
+import { openPermissionsDialog } from '../source-permissions-dialog/open-permissions-dialog'
 
 /** How often the device list refreshes its online status. */
 export const DEVICES_REFRESH_MS = 30000
@@ -40,7 +42,12 @@ export const DEVICE_REMOVAL_REFRESH_MS = 5000
 @Component({
   selector: 'pngx-sources-windows-agents',
   templateUrl: './windows-agents.component.html',
-  imports: [FormsModule, BootstrapIconComponent, CustomDatePipe],
+  imports: [
+    FormsModule,
+    BootstrapIconComponent,
+    CustomDatePipe,
+    SourceOwnerComponent,
+  ],
 })
 export class WindowsAgentsComponent implements OnInit {
   private readonly agentService = inject(WindowsAgentService)
@@ -167,6 +174,18 @@ export class WindowsAgentsComponent implements OnInit {
         },
       })
     })
+  }
+
+  /** The PC's account: applies to all its folders (#179). */
+  editPermissions(device: AgentDevice) {
+    openPermissionsDialog(
+      this.modalService,
+      { type: 'account', id: device.account, name: device.name },
+      () => {
+        this.reload()
+        this.changed.emit()
+      }
+    )
   }
 
   remove(device: AgentDevice) {

@@ -43,6 +43,8 @@ export interface AgentDevice {
   id: number
   account: number
   owner: number | null
+  owner_name?: string | null
+  permissions_confirmed?: boolean
   name: string
   device_id: string
   hostname: string

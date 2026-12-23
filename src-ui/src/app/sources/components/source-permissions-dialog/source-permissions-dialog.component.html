@@ -1,0 +1,45 @@
+<div class="modal-header">
+  <h4 class="modal-title" i18n="@@sources.permissions.title">Permissions for {{ target()?.name }}</h4>
+  <button type="button" class="btn-close" aria-label="Close" i18n-aria-label="@@sources.close" (click)="activeModal.close()"></button>
+</div>
+<div class="modal-body">
+  @if (!canList) {
+    <div class="alert alert-warning mb-0 cannot-list" i18n="@@sources.permissions.cannotList">To set permissions, you need permission to view users and groups. Please ask an admin.</div>
+  } @else if (loadFailed()) {
+    <div class="alert alert-danger mb-0 load-failed" i18n="@@sources.permissions.loadFailed">The permissions could not be loaded.</div>
+  } @else if (stored(); as current) {
+    @if (!current.confirmed) {
+      <div class="alert alert-info unconfirmed" i18n="@@sources.permissions.unconfirmedHint">These settings are not used yet: new documents get no owner and are visible to everybody. They take effect as soon as you save.</div>
+    }
+    <p class="small text-muted" i18n="@@sources.permissions.hint">New documents get this owner and these permissions. Workflows can change them afterwards.</p>
+    @if (isDrive()) {
+      <div class="form-check mb-3">
+        <input type="checkbox" class="form-check-input inherit" id="sourcePermissionsInherit" [checked]="inherit()" (change)="inherit.set($any($event.target).checked)" [disabled]="saving()">
+        <label class="form-check-label" for="sourcePermissionsInherit" i18n="@@sources.permissions.inherit">Same as the account</label>
+      </div>
+    }
+    @if (!inherit()) {
+      <pngx-permissions-form [users]="users()" [title]="null" [formControl]="form"></pngx-permissions-form>
+      @if (!current.can_change_owner) {
+        <div class="small text-muted mt-2 owner-fixed" i18n="@@sources.permissions.ownerFixed">Only an admin can change the owner.</div>
+      }
+    }
+    @if (current.can_apply) {
+      <hr>
+      <div class="form-check">
+        <input type="checkbox" class="form-check-input apply" id="sourcePermissionsApply" [checked]="apply()" (change)="apply.set($any($event.target).checked)" [disabled]="saving()">
+        <label class="form-check-label" for="sourcePermissionsApply" i18n="@@sources.permissions.apply">Also apply to existing documents</label>
+      </div>
+      <div class="small text-muted mt-1 apply-counts" i18n="@@sources.permissions.applyHint">Existing documents: {{ current.documents }}, of which {{ current.documents_without_owner }} without an owner. Missing owners are set and permissions added. Nothing is replaced or removed.</div>
+    }
+  } @else {
+    <div class="text-muted loading">
+      <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+      <ng-container i18n="@@sources.permissions.loading">Loading permissions…</ng-container>
+    </div>
+  }
+</div>
+<div class="modal-footer">
+  <button type="button" class="btn btn-outline-secondary" (click)="activeModal.close()" [disabled]="saving()" i18n="@@sources.cancel">Cancel</button>
+  <button type="button" class="btn btn-primary save-permissions" (click)="save()" [disabled]="saving() || !stored()" i18n="@@sources.save">Save</button>
+</div>

@@ -2,7 +2,8 @@
 
 All endpoints are additive; no upstream endpoint changes. Managing accounts,
 drives, rules and ignored files requires an admin (``is_staff`` or
-superuser). The status endpoint and the locations of a document are readable
+superuser); owners may also see their own accounts and drives and change
+their permissions (``sources.ownership``). The status endpoint and the locations of a document are readable
 by authenticated users (the latter only with view permission on the
 document).
 
@@ -24,6 +25,7 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Count
+from django.db.models import Q
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
@@ -54,6 +56,7 @@ from documents.permissions import permitted_document_ids
 from documents.permissions import user_is_unrestricted
 from sources import conf
 from sources import outbox
+from sources import ownership
 from sources import problems
 from sources import removal
 from sources import services
@@ -89,6 +92,8 @@ from sources.serialisers import FolderEntrySerializer
 from sources.serialisers import IgnoredItemSerializer
 from sources.serialisers import IndexedDocumentsRequestSerializer
 from sources.serialisers import IndexedDocumentsSerializer
+from sources.serialisers import OwnAccountSerializer
+from sources.serialisers import OwnDriveSerializer
 from sources.serialisers import PathRuleSerializer
 from sources.serialisers import PreviewRequestSerializer
 from sources.serialisers import PreviewSerializer
@@ -101,10 +106,12 @@ from sources.serialisers import RuleTestRequestSerializer
 from sources.serialisers import RuleTestResultSerializer
 from sources.serialisers import SourceAccountSerializer
 from sources.serialisers import SourceDriveSerializer
+from sources.serialisers import SourcePermissionsSerializer
 from sources.serialisers import SourcesStatusSerializer
 from sources.serialisers import UnsavedPreviewRequestSerializer
 from sources.serialisers import UploadStateSerializer
 from sources.serialisers import validate_rule_specs
+from sources.tasks import apply_permissions
 
 if TYPE_CHECKING:
     from rest_framework.request import Request
@@ -121,12 +128,25 @@ class IsSourcesAdmin(BasePermission):
     """Staff or superuser: may manage accounts, drives and rules."""
 
     def has_permission(self, request, view) -> bool:
+        return ownership.is_sources_admin(request.user)
+
+
+class IsSourcesAdminOrOwner(IsSourcesAdmin):
+    """Admins may do everything; everybody else only :attr:`OWNER_ACTIONS`.
+
+    The querysets of the views limit those to the user's own sources, so
+    others answer 404.
+    """
+
+    OWNER_ACTIONS = frozenset({"list", "retrieve", "source_permissions"})
+
+    def has_permission(self, request, view) -> bool:
         user = request.user
-        return bool(
+        return super().has_permission(request, view) or bool(
             user
             and user.is_authenticated
             and user.is_active
-            and (user.is_staff or user.is_superuser),
+            and view.action in self.OWNER_ACTIONS,
         )
 
 
@@ -231,19 +251,38 @@ def _run_preview(drive: SourceDrive, data: dict[str, Any]) -> Response:
 
 
 class SourcesStatusView(APIView):
-    """Whether sources are enabled, and the sync status of every drive."""
+    """Whether sources are enabled, and the sync status of the drives.
+
+    Admins see every drive, other users only their own.
+    """
 
     permission_classes = (IsAuthenticated,)
     serializer_class = SourcesStatusSerializer
 
     @extend_schema(responses=SourcesStatusSerializer)
     def get(self, request: Request) -> Response:
-        drives = SourceDrive.objects.select_related("account", "sync_state")
-        return Response(
-            SourcesStatusSerializer(
-                {"enabled": conf.enabled(), "drives": drives},
-            ).data,
+        user = request.user
+        drives = list(
+            ownership.drives_of(user).select_related("account", "sync_state"),
         )
+        has_sources = (
+            ownership.is_sources_admin(user)
+            or bool(drives)
+            or ownership.accounts_of(user).exists()
+        )
+        data = SourcesStatusSerializer(
+            {
+                "enabled": conf.enabled(),
+                "has_sources": has_sources,
+                "drives": drives,
+            },
+        ).data
+        if not ownership.is_sources_admin(user):
+            own = set(ownership.accounts_of(user).values_list("pk", flat=True))
+            for drive in data["drives"]:
+                if drive["account"] not in own:
+                    drive["account_name"] = ""
+        return Response(data)
 
 
 class DriveFilterOptionsView(APIView):
@@ -251,7 +290,9 @@ class DriveFilterOptionsView(APIView):
 
     Readable by every user who may view documents, unlike the admin-only
     drive endpoints: it holds only names, no paths, IDs or credentials.
-    ``document_count`` counts the documents the user may view.
+    ``document_count`` counts the documents the user may view. Users who may
+    not see all documents get only their own drives and those with documents
+    they may view, so the names of other users' sources stay private.
     """
 
     permission_classes = (IsAuthenticated,)
@@ -274,6 +315,10 @@ class DriveFilterOptionsView(APIView):
             .values_list("drive_id", "count"),
         )
         drives = SourceDrive.objects.select_related("account")
+        if not (user_is_unrestricted(user) or ownership.is_sources_admin(user)):
+            drives = drives.filter(
+                Q(pk__in=counts) | Q(pk__in=ownership.drives_of(user)),
+            )
         for drive in drives:
             drive.document_count = counts.get(drive.pk, 0)
         return Response(DriveFilterOptionSerializer(drives, many=True).data)
@@ -419,20 +464,137 @@ class RemovalMixin:
         super().perform_update(serializer)
 
 
+class PermissionsMixin:
+    """Owner and permissions of accounts and drives (#179).
+
+    Owners without admin rights see only their own, reduced to
+    ``own_serializer_class``, and may change nothing but the permissions.
+    """
+
+    permission_classes = (IsSourcesAdminOrOwner,)
+    own_serializer_class: type[serializers.BaseSerializer]
+
+    def get_serializer_class(self):
+        if getattr(self, "swagger_fake_view", False) or ownership.is_sources_admin(
+            self.request.user,
+        ):
+            return super().get_serializer_class()
+        return self.own_serializer_class
+
+    def _affected_drives(self, instance) -> list[int]:
+        """Drives whose documents get the permissions of ``instance``."""
+        raise NotImplementedError
+
+    def _permissions_response(self, request: Request, instance) -> Response:
+        stored = ownership.stored_permissions(instance)
+        documents = ownership.documents_to_apply(
+            self._affected_drives(instance),
+            request.user,
+        )
+        data = {
+            "owner": stored.owner_id,
+            "permissions": stored.grants,
+            "confirmed": ownership.is_confirmed(instance),
+            "can_change_owner": ownership.is_sources_admin(request.user),
+            "can_apply": request.user.has_perm("documents.change_document"),
+            "documents": documents.count(),
+            "documents_without_owner": documents.filter(owner__isnull=True).count(),
+        }
+        if isinstance(instance, SourceDrive):
+            data["inherit"] = instance.inherit_permissions
+        # ``owner`` is given as ID, which the related field can't represent
+        return Response(data)
+
+    @extend_schema(methods=["get"], responses=SourcePermissionsSerializer)
+    @extend_schema(
+        methods=["patch"],
+        request=SourcePermissionsSerializer,
+        responses=SourcePermissionsSerializer,
+    )
+    @action(detail=True, methods=["get", "patch"], url_path="permissions")
+    def source_permissions(self, request: Request, pk: str | None = None) -> Response:
+        """Owner, users and groups; ``PATCH`` keeps what is not given."""
+        instance = self.get_object()
+        if request.method == "PATCH":
+            serializer = SourcePermissionsSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            if instance.removing:
+                raise _being_removed()
+            self._save_permissions(request, instance, serializer.validated_data)
+        return self._permissions_response(request, instance)
+
+    def _save_permissions(self, request: Request, instance, data) -> None:
+        user = request.user
+        is_drive = isinstance(instance, SourceDrive)
+        if "inherit" in data and not is_drive:
+            raise ValidationError(
+                {"inherit": _("Only a source can use the account's permissions.")},
+            )
+        inherit = is_drive and data.get("inherit", instance.inherit_permissions)
+        if inherit and ("owner" in data or "set_permissions" in data):
+            raise ValidationError(
+                {"inherit": _("This source uses the permissions of its account.")},
+            )
+        apply = data["apply_to_documents"]
+        if apply and not user.has_perm("documents.change_document"):
+            raise PermissionDenied(_("You may not change documents."))
+        current = ownership.stored_permissions(instance)
+        if inherit:
+            owner_id = instance.account.owner_id
+        elif "owner" in data:
+            owner_id = data["owner"].pk if data["owner"] else None
+        else:
+            owner_id = current.owner_id
+        if owner_id != current.owner_id and not ownership.is_sources_admin(user):
+            raise PermissionDenied(_("Only an admin can change the owner."))
+        with transaction.atomic():
+            if inherit:
+                ownership.inherit_permissions(instance)
+            else:
+                grants = {
+                    act: {**current.grants[act], **data["set_permissions"].get(act, {})}
+                    if "set_permissions" in data
+                    else current.grants[act]
+                    for act in current.grants
+                }
+                ownership.save_permissions(
+                    instance,
+                    owner_id=owner_id,
+                    grants=grants,
+                )
+            if apply:
+                drive_ids = self._affected_drives(instance)
+                transaction.on_commit(
+                    lambda: apply_permissions.delay(drive_ids, user.pk),
+                )
+
+
 @extend_schema_view(
     destroy=extend_schema(
         parameters=[DELETE_DOCUMENTS_PARAMETER],
         responses={204: None, 202: OpenApiTypes.OBJECT},
     ),
 )
-class SourceAccountViewSet(RemovalMixin, viewsets.ModelViewSet):
+class SourceAccountViewSet(PermissionsMixin, RemovalMixin, viewsets.ModelViewSet):
     """Connected accounts. Accounts of sign-in types (e.g. Microsoft) are
     created through ``connect/``, others (e.g. local folders) directly."""
 
-    queryset = SourceAccount.objects.all().order_by("name", "pk")
+    queryset = SourceAccount.objects.all()  # for the schema
     serializer_class = SourceAccountSerializer
-    permission_classes = (IsSourcesAdmin,)
+    own_serializer_class = OwnAccountSerializer
     pagination_class = None
+
+    def get_queryset(self):
+        accounts = ownership.accounts_of(self.request.user)
+        return accounts.select_related("owner").order_by("name", "pk")
+
+    def _affected_drives(self, instance: SourceAccount) -> list[int]:
+        return list(
+            instance.drives.filter(inherit_permissions=True).values_list(
+                "pk",
+                flat=True,
+            ),
+        )
 
     def _drive_ids(self, instance: SourceAccount) -> list[int]:
         return list(instance.drives.values_list("pk", flat=True))
@@ -649,17 +811,24 @@ class FileListPagination(PageNumberPagination):
         responses={204: None, 202: OpenApiTypes.OBJECT},
     ),
 )
-class SourceDriveViewSet(RemovalMixin, viewsets.ModelViewSet):
+class SourceDriveViewSet(PermissionsMixin, RemovalMixin, viewsets.ModelViewSet):
     """Indexed drives (sources). Deleting one removes only paperless'
     records (and its documents on request); the files in the source stay
     untouched."""
 
     serializer_class = SourceDriveSerializer
-    permission_classes = (IsSourcesAdmin,)
+    own_serializer_class = OwnDriveSerializer
     pagination_class = None
 
+    def _affected_drives(self, instance: SourceDrive) -> list[int]:
+        return [instance.pk]
+
     def get_queryset(self):
-        qs = SourceDrive.objects.select_related("account", "sync_state")
+        qs = ownership.drives_of(self.request.user).select_related(
+            "account__owner",
+            "owner",
+            "sync_state",
+        )
         account = self.request.query_params.get("account")
         if account:
             qs = qs.filter(account_id=account)

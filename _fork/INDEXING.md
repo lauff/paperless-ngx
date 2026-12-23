@@ -82,6 +82,21 @@ With the option "also delete the documents" (`?delete_documents=true`, #163, `so
 - **Files being consumed.** The final delete locks the drive and checks again for new documents. A consumption that ends later fails, because the drive is gone, and leaves no document; it shows up as a failed task.
 - **Restoring.** A document restored from the trash keeps its metadata, text and archive PDF, but has no original. Adding the source again reconnects unchanged files by their checksum, also with documents still in the trash (they are restored). Emptying the trash puts nothing on an ignore list then, because the drive no longer exists.
 
+## Owner and permissions
+
+Accounts have an owner and users and groups with view and edit permission; a drive uses those of its account or its own (`src/sources/ownership.py`, #179).
+
+- **New documents** start with the owner and permissions of their source. A source without an owner gives documents without an owner, visible to everybody.
+- **Workflows** run afterwards: an assigned owner replaces the source's, assigned permissions are added. "Removal" actions of a _Consumption started_ workflow only see values set by other workflows (upstream behavior). To remove the source's owner or permissions, use a _Document added_ workflow.
+- **A further file in another source** (same content, one document): the document keeps its owner, or stays without one. The owner of the other source gets edit permission, its users and groups get what they have there. This happens once, when the file is attached, also for uploads stored in a source. Permissions are not withdrawn when the file disappears. Both sides then share tags, notes and custom fields and see the paths in both sources.
+- **A changed copy** that is split off gets the owner and permissions of the source it lies in. A new version of a document keeps the document's.
+- **Existing documents** change only on request ("Also apply to existing documents"): missing owners are set and permissions added, nothing is replaced or removed. Documents in the trash are not changed. Started by an owner without admin rights, it skips documents of other users.
+- **Accounts connected before this feature** pass nothing on until their permissions are saved once, so new documents do not suddenly become private.
+
+Consequences of an owner: users, mobile apps and AI tools see only the documents their account may view, so an API user without superuser rights needs permission on the source. Automatic matching uses only tags, correspondents, document types and storage paths the document's owner may view.
+
+If an owner is deleted, the source stays without an owner; the Sources page shows that its new documents are visible to everybody.
+
 ## Workflows
 
 Indexed files run through workflows like files from the consume folder (source "Consume folder"). Workflow path filters see `/<drive short name>/<path in the drive>`, e.g. `/nas/Taxes/2026/notice.pdf`, so a filter `*/Taxes/*` works for every drive. Barcode splitting and double-sided collation are skipped for indexed files.
