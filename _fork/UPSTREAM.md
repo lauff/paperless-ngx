@@ -10,7 +10,7 @@ This fork follows the **releases** of `paperless-ngx/paperless-ngx` (tags `vX.Y.
 | `main`          | Fork releases only. Updated from `dev` from time to time with a merge commit; every tag is a tested state.                                               |
 | `vX.Y.Z-fork.N` | Fork release tag on `main`, e.g. `v3.6.2-fork.1` = N-th fork release on top of upstream v3.6.2. Pushing the tag builds the Docker image.                 |
 
-Current upstream base: **v3.6.2** (`dev` was rebuilt on top of it on 2026-12-20; upstream `dev` commits merged earlier were dropped).
+Current upstream base: **v3.6.3** (merged on 2026-12-23; `dev` was rebuilt on top of v3.6.2 on 2026-12-20, upstream `dev` commits merged earlier were dropped).
 
 ### Making a fork release
 
@@ -19,21 +19,21 @@ Releases are published by `.github/workflows/fork-release.yml` from the version 
 ```bash
 git fetch origin
 git checkout -B main origin/main
-git merge --no-ff origin/dev -m "Release v3.6.2-fork.N"
-echo v3.6.2-fork.N > _fork/RELEASE
+git merge --no-ff origin/dev -m "Release v3.6.3-fork.N"
+echo v3.6.3-fork.N > _fork/RELEASE
 git add _fork/RELEASE && git commit --amend --no-edit   # the version change is part of the release merge
 git push origin main
 ```
 
-The workflow checks the format (`vX.Y.Z-fork.N`) and runs all tests once on the pushed commit: backend, live, frontend, lint and touch points, without path filters. `dev` itself has no test runs, so this is the first complete run of the merged state; it takes about 10-15 minutes. Only if everything is green, the workflow creates the tag and a GitHub pre-release with generated notes. Then it calls `fork-docker-image.yml`, which pushes `ghcr.io/lauff/paperless-ngx:v3.6.2-fork.N`, `:latest` and `:sha-<short>`. If the tag already exists, the workflow stops without running or changing anything: an existing tag is never moved or overwritten. The version file only ever changes on `main`; `dev` keeps whatever value it had, so merging `dev` into `main` never touches it.
+The workflow checks the format (`vX.Y.Z-fork.N`) and runs all tests once on the pushed commit: backend, live, frontend, lint and touch points, without path filters. `dev` itself has no test runs, so this is the first complete run of the merged state; it takes about 10-15 minutes. Only if everything is green, the workflow creates the tag and a GitHub pre-release with generated notes. Then it calls `fork-docker-image.yml`, which pushes `ghcr.io/lauff/paperless-ngx:v3.6.3-fork.N`, `:latest` and `:sha-<short>`. If the tag already exists, the workflow stops without running or changing anything: an existing tag is never moved or overwritten. The version file only ever changes on `main`; `dev` keeps whatever value it had, so merging `dev` into `main` never touches it.
 
 **If the tests are red,** nothing is published and `main` holds an untagged commit. For a flaky test or a runner problem, use "Re-run failed jobs" on that run: the release continues where it stopped. For a real failure, fix it in `dev` with a PR and merge `dev` into `main` again. `_fork/RELEASE` keeps the version, because its tag does not exist yet, and the push starts the release again. Never push the fix directly to `main`.
 
 **Complete test run without a release:** Actions → "Fork release" → Run workflow → branch `dev`. Manual runs only test, they never publish.
 
-**By hand (fallback, untested):** a tag pushed or created in the GitHub UI (Releases → Draft a new release → tag `v3.6.2-fork.N`, target `main`) still builds the image through the tag trigger of `fork-docker-image.yml`, without waiting for tests. In that case also set `_fork/RELEASE` to that tag with the next release merge. The workflow then finds the tag and does nothing.
+**By hand (fallback, untested):** a tag pushed or created in the GitHub UI (Releases → Draft a new release → tag `v3.6.3-fork.N`, target `main`) still builds the image through the tag trigger of `fork-docker-image.yml`, without waiting for tests. In that case also set `_fork/RELEASE` to that tag with the next release merge. The workflow then finds the tag and does nothing.
 
-**Version in the UI:** the image workflow writes the build into `src-ui/src/app/sources/fork-build.ts` before it builds the image, so the sidebar shows the release tag (`v3.6.2-fork.N`) without a second place to maintain. Manually started builds show the upstream version plus the build (`v3.6.2 #dev-<short sha>`), local builds only the upstream version. The REST API (`X-Version`, `version`, `pngx_version`) and the update check keep the upstream version from `src/paperless/version.py`, because clients parse it.
+**Version in the UI:** the image workflow writes the build into `src-ui/src/app/sources/fork-build.ts` before it builds the image, so the sidebar shows the release tag (`v3.6.3-fork.N`) without a second place to maintain. Manually started builds show the upstream version plus the build (`v3.6.3 #dev-<short sha>`), local builds only the upstream version. The REST API (`X-Version`, `version`, `pngx_version`) and the update check keep the upstream version from `src/paperless/version.py`, because clients parse it.
 
 The image workflow can also be started manually (Actions → "Fork Docker image" → Run workflow) for any branch or tag, e.g. to test `dev`; manual runs never move `:latest`.
 

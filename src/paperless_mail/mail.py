@@ -46,6 +46,7 @@ from documents.models import Correspondent
 from documents.models import PaperlessTask
 from documents.parsers import is_mime_type_supported
 from documents.tasks import consume_file
+from documents.utils import remove_nul_characters
 from paperless.network import is_public_ip
 from paperless.network import resolve_hostname_ips
 from paperless_mail.models import MailAccount
@@ -845,6 +846,16 @@ class MailAccountHandler(LoggingMixin):
             if TYPE_CHECKING:
                 assert isinstance(message, MailMessage)
 
+            if message.uid is None:
+                # imap-tools can yield an empty item without a UID when the
+                # server sends an unsolicited FETCH response during a bulk fetch
+                # See https://github.com/ikvk/imap_tools/issues/283
+                self.log.debug(
+                    f"Rule {rule}: Skipping fetched item without a UID in folder "
+                    f"{rule.folder}.",
+                )
+                continue
+
             message_key = (rule.folder, message.uid)
             if message_key in rule_seen_messages:
                 self.log.debug(
@@ -893,6 +904,7 @@ class MailAccountHandler(LoggingMixin):
 
     def _handle_message(self, message, rule: MailRule) -> int:
         message = self._preprocess_message(message)
+        message.subject = remove_nul_characters(message.subject)
 
         # Skip Message handling when only attachments are to be processed but
         # message doesn't have any.
