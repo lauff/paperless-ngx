@@ -234,3 +234,20 @@ def release_interrupted_consumptions(sender: Any = None, **kwargs: Any) -> None:
 def _close_main_process_connection() -> None:
     """The main process forks the pool processes: don't hand them a connection."""
     connection.close()
+
+
+@receiver(
+    post_delete,
+    sender="sources.SourceAccount",
+    dispatch_uid="sources_account_grants_deleted",
+)
+@receiver(
+    post_delete,
+    sender="sources.SourceDrive",
+    dispatch_uid="sources_drive_grants_deleted",
+)
+def forget_permissions(sender: Any, instance: Any, **kwargs: Any) -> None:
+    """Object permissions refer to a source only by its ID (#179)."""
+    from sources.ownership import remove_grants
+
+    remove_grants(instance)

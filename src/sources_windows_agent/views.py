@@ -166,7 +166,7 @@ class AgentDeviceViewSet(
 ):
     """Paired PCs. Remove one (with its drives) through ``accounts/``."""
 
-    queryset = AgentDevice.objects.select_related("account").prefetch_related(
+    queryset = AgentDevice.objects.select_related("account__owner").prefetch_related(
         "shares__drive",
     )
     serializer_class = AgentDeviceSerializer

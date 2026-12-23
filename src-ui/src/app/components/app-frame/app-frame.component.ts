@@ -63,6 +63,7 @@ import { ToastService } from 'src/app/services/toast.service'
 import { UploadDocumentsService } from 'src/app/services/upload-documents.service'
 import { WebsocketStatusService } from 'src/app/services/websocket-status.service'
 import { forkVersionLabel } from 'src/app/sources/fork-version' // FORK(sources)
+import { SourcesAccessService } from 'src/app/sources/services/sources-access.service' // FORK(sources)
 import { environment } from 'src/environments/environment'
 import { ChatComponent } from '../chat/chat/chat.component'
 import { SwitchComponent } from '../common/input/switch/switch.component'
@@ -121,6 +122,7 @@ export class AppFrameComponent
   private readonly taskNotifications = inject(TaskNotificationService)
   private modalService = inject(NgbModal)
   permissionsService = inject(PermissionsService)
+  readonly sourcesAccess = inject(SourcesAccessService) // FORK(sources)
   private djangoMessagesService = inject(DjangoMessagesService)
   private uploadDocumentsService = inject(UploadDocumentsService)
   private websocketStatusService = inject(WebsocketStatusService)

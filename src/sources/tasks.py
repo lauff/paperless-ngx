@@ -147,3 +147,34 @@ def _resume_removals() -> None:
         remove_account.delay(account_id)
     for drive_id in drives:
         remove_drive.delay(drive_id)
+
+
+# --- owner and permissions (#179) ---------------------------------------------
+
+
+@shared_task
+def apply_permissions(drive_ids: list[int], user_id: int) -> int:
+    """Pass the permissions of the drives on to their existing documents."""
+    from django.contrib.auth.models import User
+
+    from sources import ownership
+
+    user = User.objects.filter(pk=user_id, is_active=True).first()
+    if user is None:
+        return 0
+    drives = ownership.drives_of(user).filter(
+        pk__in=drive_ids,
+        removal_requested_at__isnull=True,
+    )
+    return sum(
+        ownership.apply(drive, user) for drive in drives.select_related("account")
+    )
+
+
+@shared_task
+def index_permissions(document_ids: list[int]) -> None:
+    """Update who may view the documents in the search index."""
+    from documents.search import get_backend
+
+    with get_backend().batch_update() as batch:
+        batch.add_or_update_ids(document_ids)

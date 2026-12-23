@@ -196,11 +196,9 @@ def backend(external_id: str = "ext-1") -> DummyBackend:
 
 
 ADMIN_ONLY = [
-    ("get", "/accounts/"),
     ("post", "/accounts/"),
     ("post", "/accounts/connect/"),
     ("get", "/adapters/"),
-    ("get", "/drives/"),
     ("post", "/drives/"),
     ("post", "/drives/preview/"),
     ("get", "/drives/default-rules/"),
@@ -212,7 +210,10 @@ ADMIN_ONLY = [
 
 
 class TestPermissions:
-    @pytest.mark.parametrize(("method", "url"), ADMIN_ONLY)
+    @pytest.mark.parametrize(
+        ("method", "url"),
+        [*ADMIN_ONLY, ("get", "/accounts/"), ("get", "/drives/")],
+    )
     def test_anonymous_rejected(
         self,
         rest_api_client: APIClient,
@@ -231,6 +232,16 @@ class TestPermissions:
     ) -> None:
         response = getattr(user_client, method)(API + url, {}, format="json")
         assert response.status_code == status.HTTP_403_FORBIDDEN
+
+    @pytest.mark.parametrize("url", ["/accounts/", "/drives/"])
+    def test_regular_user_sees_no_sources_of_others(
+        self,
+        user_client: APIClient,
+        account: SourceAccount,
+        url: str,
+    ) -> None:
+        make_drive(account)
+        assert user_client.get(API + url).json() == []
 
     def test_staff_user_allowed(
         self,

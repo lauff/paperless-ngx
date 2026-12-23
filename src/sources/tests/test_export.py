@@ -20,8 +20,10 @@ from documents.settings import EXPORTER_ARCHIVE_NAME
 from documents.settings import EXPORTER_FILE_NAME
 from documents.settings import EXPORTER_THUMBNAIL_NAME
 from paperless_testing.factories import DocumentFactory
+from paperless_testing.factories import UserFactory
 from sources import access
 from sources import export as sources_export
+from sources import ownership
 from sources.export import EXTERNAL_ORIGINAL
 from sources.models import DocumentLocation
 from sources.models import IgnoredItem
@@ -33,6 +35,7 @@ from sources.models import SyncState
 from sources.testing.factories import DocumentLocationFactory
 from sources.testing.factories import IgnoredItemFactory
 from sources.testing.factories import PathRuleFactory
+from sources.testing.factories import SourceAccountFactory
 from sources.testing.factories import SourceDriveFactory
 from sources.testing.factories import SyncStateFactory
 
@@ -829,6 +832,42 @@ class TestRoundTrip:
         assert DocumentLocation.objects.filter(pk=loc.pk).exists()
         # a document whose original could not be exported stays indexed
         assert Document.objects.get(pk=version_less.pk).filename is None
+
+    def test_owner_and_permissions_round_trip(
+        self,
+        collection: Collection,
+        export_dir: Path,
+    ) -> None:
+        owner, reader = UserFactory(), UserFactory()
+        collection.external()
+        no_grants = {"users": [], "groups": []}
+        ownership.save_permissions(
+            collection.account,
+            owner_id=owner.pk,
+            grants={"view": {"users": [reader.pk]}, "change": no_grants},
+        )
+        ownership.save_permissions(
+            collection.drive,
+            owner_id=reader.pk,
+            grants={"view": no_grants, "change": {"users": [owner.pk]}},
+        )
+        unconfirmed = SourceAccountFactory(
+            name="Old",
+            owner=owner,
+            permissions_confirmed=False,
+        )
+        sources = [collection.account, collection.drive, unconfirmed]
+        before = [ownership.stored_permissions(source) for source in sources]
+        export(export_dir)
+        wipe(collection.dirs)
+
+        import_(export_dir)
+
+        for source in sources:
+            source.refresh_from_db()
+        assert [ownership.stored_permissions(s) for s in sources] == before
+        assert [ownership.is_confirmed(s) for s in sources] == [True, True, False]
+        assert collection.drive.inherit_permissions is False
 
     def test_zip_round_trip(
         self,

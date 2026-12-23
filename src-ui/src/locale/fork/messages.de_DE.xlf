@@ -478,6 +478,26 @@
         <source>unreachable</source>
         <target state="translated">nicht erreichbar</target>
       </trans-unit>
+      <trans-unit id="sources.own.info" datatype="html">
+        <source>Your accounts and sources. You decide who may view and edit their documents. Everything else is managed by an admin.</source>
+        <target state="translated">Deine Konten und Quellen. Du bestimmst, wer ihre Dokumente ansehen und bearbeiten darf. Alles andere verwaltet ein Admin.</target>
+      </trans-unit>
+      <trans-unit id="sources.owner.name" datatype="html">
+        <source>Owner: <x id="INTERPOLATION" equiv-text="{{ name() }}"/></source>
+        <target state="translated">Eigentümer: <x id="INTERPOLATION" equiv-text="{{ name() }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.owner.none" datatype="html">
+        <source>No owner: new documents are visible to everybody</source>
+        <target state="translated">Kein Eigentümer: neue Dokumente sind für alle sichtbar</target>
+      </trans-unit>
+      <trans-unit id="sources.owner.own" datatype="html">
+        <source>(differs from the account)</source>
+        <target state="translated">(abweichend vom Konto)</target>
+      </trans-unit>
+      <trans-unit id="sources.owner.unconfirmed" datatype="html">
+        <source>Permissions not confirmed yet: new documents get no owner</source>
+        <target state="translated">Berechtigungen noch nicht bestätigt: neue Dokumente bekommen keinen Eigentümer</target>
+      </trans-unit>
       <trans-unit id="sources.page.accounts" datatype="html">
         <source>Accounts</source>
         <target state="translated">Konten</target>
@@ -657,6 +677,62 @@
       <trans-unit id="sources.page.updateFailed" datatype="html">
         <source>Saving failed.</source>
         <target state="translated">Speichern fehlgeschlagen.</target>
+      </trans-unit>
+      <trans-unit id="sources.permissions.apply" datatype="html">
+        <source>Also apply to existing documents</source>
+        <target state="translated">Auch auf vorhandene Dokumente anwenden</target>
+      </trans-unit>
+      <trans-unit id="sources.permissions.applyHint" datatype="html">
+        <source>Existing documents: <x id="INTERPOLATION" equiv-text="{{ current.documents }}"/>, of which <x id="INTERPOLATION_1" equiv-text="{{ current.documents_without_owner }}"/> without an owner. Missing owners are set and permissions added. Nothing is replaced or removed.</source>
+        <target state="translated">Vorhandene Dokumente: <x id="INTERPOLATION" equiv-text="{{ current.documents }}"/>, davon <x id="INTERPOLATION_1" equiv-text="{{ current.documents_without_owner }}"/> ohne Eigentümer. Fehlende Eigentümer werden gesetzt und Berechtigungen ergänzt. Es wird nichts ersetzt oder entfernt.</target>
+      </trans-unit>
+      <trans-unit id="sources.permissions.button" datatype="html">
+        <source>Permissions</source>
+        <target state="translated">Berechtigungen</target>
+      </trans-unit>
+      <trans-unit id="sources.permissions.cannotList" datatype="html">
+        <source>To set permissions, you need permission to view users and groups. Please ask an admin.</source>
+        <target state="translated">Um Berechtigungen einzustellen, musst du Benutzer und Gruppen ansehen dürfen. Bitte wende dich an einen Admin.</target>
+      </trans-unit>
+      <trans-unit id="sources.permissions.hint" datatype="html">
+        <source>New documents get this owner and these permissions. Workflows can change them afterwards.</source>
+        <target state="translated">Neue Dokumente bekommen diesen Eigentümer und diese Berechtigungen. Arbeitsabläufe können sie danach ändern.</target>
+      </trans-unit>
+      <trans-unit id="sources.permissions.inherit" datatype="html">
+        <source>Same as the account</source>
+        <target state="translated">Wie beim Konto</target>
+      </trans-unit>
+      <trans-unit id="sources.permissions.loadFailed" datatype="html">
+        <source>The permissions could not be loaded.</source>
+        <target state="translated">Die Berechtigungen konnten nicht geladen werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.permissions.loading" datatype="html">
+        <source>Loading permissions…</source>
+        <target state="translated">Berechtigungen werden geladen…</target>
+      </trans-unit>
+      <trans-unit id="sources.permissions.ownerFixed" datatype="html">
+        <source>Only an admin can change the owner.</source>
+        <target state="translated">Nur ein Admin kann den Eigentümer ändern.</target>
+      </trans-unit>
+      <trans-unit id="sources.permissions.saved" datatype="html">
+        <source>Permissions saved.</source>
+        <target state="translated">Berechtigungen gespeichert.</target>
+      </trans-unit>
+      <trans-unit id="sources.permissions.savedApplying" datatype="html">
+        <source>Permissions saved. Existing documents are being updated in the background.</source>
+        <target state="translated">Berechtigungen gespeichert. Vorhandene Dokumente werden im Hintergrund aktualisiert.</target>
+      </trans-unit>
+      <trans-unit id="sources.permissions.title" datatype="html">
+        <source>Permissions for <x id="INTERPOLATION" equiv-text="{{ target()?.name }}"/></source>
+        <target state="translated">Berechtigungen für <x id="INTERPOLATION" equiv-text="{{ target()?.name }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.permissions.unconfirmedHint" datatype="html">
+        <source>These settings are not used yet: new documents get no owner and are visible to everybody. They take effect as soon as you save.</source>
+        <target state="translated">Diese Einstellungen werden noch nicht verwendet: Neue Dokumente bekommen keinen Eigentümer und sind für alle sichtbar. Sie gelten, sobald du speicherst.</target>
+      </trans-unit>
+      <trans-unit id="sources.permissions.usersFailed" datatype="html">
+        <source>Users could not be loaded.</source>
+        <target state="translated">Die Benutzer konnten nicht geladen werden.</target>
       </trans-unit>
       <trans-unit id="sources.photos.disabled" datatype="html">
         <source>New images are indexed again without the photo check.</source>

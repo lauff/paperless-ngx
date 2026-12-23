@@ -24,7 +24,9 @@ from documents.models import Correspondent
 from documents.models import Document
 from documents.models import StoragePath
 from documents.models import Tag
+from documents.permissions import get_permission_grantees
 from paperless_testing.factories import DocumentFactory
+from paperless_testing.factories import UserFactory
 from sources import conf
 from sources import outbox
 from sources import tasks as sources_tasks
@@ -594,6 +596,27 @@ class TestUploadEndToEnd:
             outbox.process_outbox()
         assert sources_tasks.upload_document.apply(args=(item.pk,)).get() == "done"
         assert len(backend.files) == 1
+
+    def test_upload_is_shared_with_the_owner_of_the_source(
+        self,
+        uploaded: Document,
+        drive: SourceDrive,
+        inbox_tag: Tag,
+        mocker,
+        django_capture_on_commit_callbacks,
+    ) -> None:
+        index = mocker.patch("sources.tasks.index_permissions.delay")
+        uploader = UserFactory(username="uploader")
+        owner = UserFactory(username="owner")
+        Document.objects.filter(pk=uploaded.pk).update(owner=uploader)
+        SourceAccount.objects.filter(pk=drive.account_id).update(owner=owner)
+        remove_tag(uploaded, inbox_tag, django_capture_on_commit_callbacks)
+        uploaded.refresh_from_db()
+        assert uploaded.filename is None
+        assert uploaded.owner == uploader
+        grants = get_permission_grantees(Document, [uploaded.pk])[uploaded.pk]
+        assert grants["change"]["users"] == [owner.pk]
+        index.assert_called_once_with([uploaded.pk])
 
     def test_storage_path_change_after_upload_does_nothing(
         self,

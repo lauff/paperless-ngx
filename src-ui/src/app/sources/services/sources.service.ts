@@ -13,6 +13,7 @@ import {
   IndexedDocuments,
   Paginated,
   PathRule,
+  PermissionsTarget,
   ProblemFile,
   ProblemGroup,
   ProblemSelection,
@@ -24,6 +25,8 @@ import {
   SourceAccount,
   SourceAdapterType,
   SourceDrive,
+  SourcePermissions,
+  SourcePermissionsUpdate,
   SourcesStatus,
 } from '../data/sources'
 
@@ -134,6 +137,26 @@ export class SourcesService {
     let params = new HttpParams()
     if (deleteDocuments) params = params.set('delete_documents', true)
     return this.http.delete(this.removalUrl(target), { params })
+  }
+
+  // --- owner and permissions (drives and accounts) ---
+
+  private permissionsUrl(target: PermissionsTarget): string {
+    return this.url(`${target.type}s/${target.id}/permissions/`)
+  }
+
+  getPermissions(target: PermissionsTarget): Observable<SourcePermissions> {
+    return this.http.get<SourcePermissions>(this.permissionsUrl(target))
+  }
+
+  updatePermissions(
+    target: PermissionsTarget,
+    changes: SourcePermissionsUpdate
+  ): Observable<SourcePermissions> {
+    return this.http.patch<SourcePermissions>(
+      this.permissionsUrl(target),
+      changes
+    )
   }
 
   // --- drives ---
