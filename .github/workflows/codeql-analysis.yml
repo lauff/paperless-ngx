@@ -12,7 +12,7 @@
 name: "CodeQL"
 on:
   push:
-    branches: [main, dev]
+    branches: [dev] # FORK(sources): baseline for the alerts of PRs; main is the same code
     # FORK(sources): begin, skip documentation-only changes
     paths-ignore:
       - '**.md'

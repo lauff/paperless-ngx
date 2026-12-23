@@ -1,15 +1,6 @@
 name: Documentation
 on:
-  push:
-    branches: [dev, main] # FORK(sources): feature branches are covered by their PR runs
-    # FORK(sources): begin, start only for documentation changes (same list as the changes job)
-    paths:
-      - 'docs/**'
-      - 'zensical.toml'
-      - 'pyproject.toml'
-      - 'uv.lock'
-      - '.github/workflows/ci-docs.yml'
-      # FORK(sources): end
+  # FORK(sources): no push runs, the fork does not deploy the documentation
   pull_request:
     # FORK(sources): begin, start only for documentation changes (same list as the changes job)
     paths:

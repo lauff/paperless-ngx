@@ -2,8 +2,7 @@
 # The fork's tests run in upstream's backend job (they are listed in testpaths).
 name: Fork CI
 on:
-  push:
-    branches: [dev, main] # feature branches are covered by their PR runs
+  workflow_call: # from fork-release.yml, before a release
   pull_request:
   workflow_dispatch:
 concurrency:

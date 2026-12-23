@@ -1,13 +1,6 @@
 name: Frontend Tests
 on:
-  push:
-    branches: [dev, main] # FORK(sources): feature branches are covered by their PR runs
-    # FORK(sources): begin, start only for frontend changes (same list as the changes job)
-    paths:
-      - 'src-ui/**'
-      - '.github/workflows/ci-frontend.yml'
-      - '.github/actions/apt-install/**'
-      # FORK(sources): end
+  workflow_call: # FORK(sources): no push runs; PRs test every change, fork-release.yml calls this before a release
   pull_request:
     branches-ignore:
       - 'translations**'

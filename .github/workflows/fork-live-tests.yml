@@ -5,14 +5,7 @@
 # set to "github", and for pull requests from other repositories.
 name: Fork Live Tests
 on:
-  push:
-    branches: [dev, main]
-    paths:
-      - 'src/**'
-      - 'pyproject.toml'
-      - 'uv.lock'
-      - 'docker/compose/docker-compose.ci-test.yml'
-      - '.github/workflows/fork-live-tests.yml'
+  workflow_call: # from fork-release.yml, before a release
   pull_request:
     paths:
       - 'src/**'
