@@ -312,7 +312,7 @@
               }
             </li>
             <!-- FORK(sources): begin sources page -->
-            @if (permissionsService.isAdmin()) {
+            @if (sourcesAccess.pageVisible()) {
               <li class="nav-item app-link">
                 <a class="nav-link" routerLink="sources" routerLinkActive="active" (click)="closeMenu()" ngbPopover="Sources" i18n-ngbPopover="@@sources.page.title" [disablePopover]="!slimSidebarPopoversEnabled" placement="end"
                   container="body" triggers="mouseenter:mouseleave" popoverClass="popover-slim">

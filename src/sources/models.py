@@ -59,6 +59,12 @@ class SourceAccount(models.Model):
         related_name="source_accounts",
         verbose_name=_("owner"),
     )
+    # Owner and permissions are passed on to documents (sources.ownership).
+    # Off for accounts connected before #179, until somebody confirms them.
+    permissions_confirmed = models.BooleanField(
+        _("pass permissions on to documents"),
+        default=True,
+    )
     status = models.CharField(
         _("status"),
         max_length=32,
@@ -142,6 +148,21 @@ class SourceDrive(models.Model):
     case_sensitive = models.BooleanField(_("case-sensitive path rules"), default=False)
     # Skip new images that look like photos (camera EXIF, no text), see #36.
     photo_heuristic = models.BooleanField(_("skip photos automatically"), default=False)
+    # Owner and permissions of the account, or its own (sources.ownership).
+    inherit_permissions = models.BooleanField(
+        _("same permissions as the account"),
+        default=True,
+    )
+    # Only used without inherit_permissions.
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        blank=True,
+        null=True,
+        default=None,
+        on_delete=models.SET_NULL,
+        related_name="source_drives",
+        verbose_name=_("owner"),
+    )
     created = models.DateTimeField(_("created"), auto_now_add=True)
     # Set while this is removed with its documents (sources.removal).
     removal_requested_at = models.DateTimeField(

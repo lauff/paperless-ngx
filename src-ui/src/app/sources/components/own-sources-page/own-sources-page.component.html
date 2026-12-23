@@ -1,0 +1,52 @@
+<pngx-page-header
+  title="Sources"
+  i18n-title="@@sources.page.title"
+  info="Your accounts and sources. You decide who may view and edit their documents. Everything else is managed by an admin."
+  i18n-info="@@sources.own.info"
+  [loading]="loading()">
+</pngx-page-header>
+
+@if (accounts().length) {
+  <div class="card mb-4">
+    <div class="card-header"><h5 class="mb-0" i18n="@@sources.page.accounts">Accounts</h5></div>
+    <ul class="list-group list-group-flush own-accounts">
+      @for (account of accounts(); track account.id) {
+        <li class="list-group-item d-flex align-items-center flex-wrap gap-2">
+          <div class="me-auto">
+            <div class="fw-semibold">{{ accountLabel(account) }}</div>
+            <div class="small text-muted">{{ account.adapter_name || account.adapter_type }} · <pngx-sources-source-owner [name]="account.owner_name" [confirmed]="account.permissions_confirmed"></pngx-sources-source-owner></div>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline-secondary account-permissions" (click)="editPermissions('account', account.id, accountLabel(account))" [disabled]="account.removing">
+            <pngx-bs-icon name="person-lock" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.permissions.button">Permissions</ng-container>
+          </button>
+        </li>
+      }
+    </ul>
+  </div>
+}
+
+<div class="card">
+  <div class="card-header"><h5 class="mb-0" i18n="@@sources.page.sources">Sources</h5></div>
+  <ul class="list-group list-group-flush own-drives">
+    @for (drive of drives(); track drive.id) {
+      <li class="list-group-item d-flex align-items-center flex-wrap gap-2">
+        <div class="me-auto">
+          <div class="fw-semibold">{{ drive.name }}</div>
+          <div class="small text-muted">
+            @if (drive.account_name) {
+              {{ drive.account_name }} ·
+            }
+            <pngx-sources-source-owner [name]="drive.owner_name" [confirmed]="drive.permissions_confirmed" [own]="drive.inherit_permissions === false"></pngx-sources-source-owner>
+          </div>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-secondary drive-permissions" (click)="editPermissions('drive', drive.id, drive.name)" [disabled]="drive.health === 'removing'">
+          <pngx-bs-icon name="person-lock" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.permissions.button">Permissions</ng-container>
+        </button>
+      </li>
+    } @empty {
+      @if (!loading()) {
+        <li class="list-group-item text-muted no-drives" i18n="@@sources.page.noSources">No sources yet.</li>
+      }
+    }
+  </ul>
+</div>

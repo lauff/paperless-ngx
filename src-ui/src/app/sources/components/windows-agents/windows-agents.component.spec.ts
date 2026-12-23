@@ -448,6 +448,28 @@ describe('WindowsAgentsComponent', () => {
     expect(dialog.buttonsEnabled()).toBe(true)
   })
 
+  it('shows the owner and opens the permissions of the PC', () => {
+    jest
+      .spyOn(agentService, 'listDevices')
+      .mockReturnValue(
+        of([device({ owner_name: 'markus', permissions_confirmed: true })])
+      )
+    create()
+    const changed = jest.fn()
+    component.changed.subscribe(changed)
+    expect(fixture.nativeElement.textContent).toContain('Owner: markus')
+    fixture.debugElement
+      .query(By.css('.device-permissions'))
+      .nativeElement.click()
+    expect(modal.componentInstance.target()).toEqual({
+      type: 'account',
+      id: 5,
+      name: 'Office PC',
+    })
+    modal.componentInstance.saved.emit()
+    expect(changed).toHaveBeenCalled()
+  })
+
   it('removes a device with its sources through the dialog', () => {
     create()
     const changed = jest.fn()

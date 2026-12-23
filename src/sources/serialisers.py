@@ -9,13 +9,17 @@ from __future__ import annotations
 
 from typing import Any
 
+from django.contrib.auth.models import User
 from django.db import transaction
 from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from documents.serialisers import SetPermissionsMixin
+from documents.serialisers import SetPermissionsSerializer
 from sources import naming
+from sources import ownership
 from sources import problems
 from sources import services
 from sources.adapters import normalize_path
@@ -114,6 +118,10 @@ class DriveStatusSerializer(serializers.Serializer):
 
 class SourcesStatusSerializer(serializers.Serializer):
     enabled = serializers.BooleanField(read_only=True)
+    has_sources = serializers.BooleanField(
+        read_only=True,
+        help_text="Whether the user may see or manage any account or source.",
+    )
     drives = DriveStatusSerializer(many=True, read_only=True)
 
 
@@ -186,6 +194,12 @@ class SourceAccountSerializer(serializers.ModelSerializer):
     has_credentials = serializers.BooleanField(read_only=True)
     removing = serializers.BooleanField(read_only=True)
     drive_count = serializers.SerializerMethodField()
+    owner_name = serializers.CharField(
+        source="owner.username",
+        read_only=True,
+        allow_null=True,
+        default=None,
+    )
 
     class Meta:
         model = SourceAccount
@@ -202,10 +216,15 @@ class SourceAccountSerializer(serializers.ModelSerializer):
             "has_credentials",
             "removing",
             "drive_count",
+            "owner",
+            "owner_name",
+            "permissions_confirmed",
             "created",
             "modified",
         )
         read_only_fields = (
+            "owner",
+            "permissions_confirmed",
             "tenant_id",
             "username",
             "status",
@@ -238,6 +257,65 @@ class SourceAccountSerializer(serializers.ModelSerializer):
         if request is not None:
             validated_data.setdefault("owner", request.user)
         return super().create(validated_data)
+
+
+class OwnAccountSerializer(SourceAccountSerializer):
+    """An account as its owner sees it without being a sources admin (#179)."""
+
+    class Meta(SourceAccountSerializer.Meta):
+        fields = (
+            "id",
+            "adapter_type",
+            "adapter_name",
+            "name",
+            "kind",
+            "username",
+            "status",
+            "removing",
+            "owner",
+            "owner_name",
+            "permissions_confirmed",
+        )
+        read_only_fields = fields
+
+
+class SourcePermissionsSerializer(SetPermissionsMixin, serializers.Serializer):
+    """Owner and permissions of an account or drive (#179).
+
+    Same format as upstream's objects: ``owner``, ``permissions`` to read and
+    ``set_permissions`` to write.
+    """
+
+    owner = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.all(),
+        allow_null=True,
+        required=False,
+    )
+    permissions = SetPermissionsSerializer(read_only=True)
+    set_permissions = SetPermissionsSerializer(write_only=True, required=False)
+    inherit = serializers.BooleanField(
+        required=False,
+        help_text="Drives only: use the owner and permissions of the account.",
+    )
+    confirmed = serializers.BooleanField(
+        read_only=True,
+        help_text="False: not passed on to documents until saved once.",
+    )
+    can_change_owner = serializers.BooleanField(read_only=True)
+    can_apply = serializers.BooleanField(
+        read_only=True,
+        help_text="Whether the user may use apply_to_documents.",
+    )
+    documents = serializers.IntegerField(
+        read_only=True,
+        help_text="Existing documents apply_to_documents would affect.",
+    )
+    documents_without_owner = serializers.IntegerField(read_only=True)
+    apply_to_documents = serializers.BooleanField(
+        write_only=True,
+        default=False,
+        help_text="Also set missing owners and add permissions on existing documents.",
+    )
 
 
 class ConnectSerializer(serializers.Serializer):
@@ -557,6 +635,10 @@ class SourceDriveSerializer(serializers.ModelSerializer):
     )
     sync_task_id = serializers.SerializerMethodField()
     backlog = serializers.SerializerMethodField()
+    # Those that apply: the account's, or the drive's own.
+    owner = serializers.SerializerMethodField()
+    owner_name = serializers.SerializerMethodField()
+    permissions_confirmed = serializers.SerializerMethodField()
 
     #: Fields that identify the source; changing them would orphan locations.
     IDENTITY_FIELDS = ("account", "external_id", "root_path")
@@ -590,8 +672,22 @@ class SourceDriveSerializer(serializers.ModelSerializer):
             "rules",
             "sync_task_id",
             "backlog",
+            "inherit_permissions",
+            "owner",
+            "owner_name",
+            "permissions_confirmed",
         )
-        read_only_fields = ("created",)
+        read_only_fields = ("created", "inherit_permissions")
+
+    def get_owner(self, drive: SourceDrive) -> int | None:
+        return ownership.settings_holder(drive).owner_id
+
+    def get_owner_name(self, drive: SourceDrive) -> str | None:
+        owner = ownership.settings_holder(drive).owner
+        return owner.get_username() if owner else None
+
+    def get_permissions_confirmed(self, drive: SourceDrive) -> bool:
+        return ownership.is_confirmed(drive)
 
     def get_health(self, drive: SourceDrive) -> str:
         return drive_health(drive)
@@ -710,6 +806,37 @@ class SourceDriveSerializer(serializers.ModelSerializer):
             drive = services.create_drive(account, rules=rules, **validated_data)
             drive._sync_task_id = services.queue_sync(drive)
         return drive
+
+
+class OwnDriveSerializer(SourceDriveSerializer):
+    """A drive as its owner sees it without being a sources admin (#179)."""
+
+    account_name = serializers.SerializerMethodField(
+        help_text="Empty if the account belongs to somebody else.",
+    )
+
+    class Meta(SourceDriveSerializer.Meta):
+        fields = (
+            "id",
+            "account",
+            "account_name",
+            "adapter_type",
+            "kind",
+            "name",
+            "short_name",
+            "active",
+            "health",
+            "inherit_permissions",
+            "owner",
+            "owner_name",
+            "permissions_confirmed",
+        )
+        read_only_fields = fields
+
+    def get_account_name(self, drive: SourceDrive) -> str:
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        return drive.account.name if user and drive.account.owner == user else ""
 
 
 # --------------------------------------------------------------------------

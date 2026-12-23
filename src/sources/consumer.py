@@ -249,4 +249,9 @@ def attach_location(
     if not is_index_only(input_doc):
         return None
     spec = LocationSpec.from_dict(input_doc.source_location)
-    return store_location(document, spec, sha256=document.checksum or "")
+    return store_location(
+        document,
+        spec,
+        sha256=document.checksum or "",
+        share=False,
+    )

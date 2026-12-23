@@ -67,6 +67,7 @@ from sources.models import DocumentLocation
 from sources.models import IgnoredItem
 from sources.models import PendingItem
 from sources.models import PhotoCheckExemption
+from sources.ownership import set_initial_permissions
 from sources.pathrules import RuleSet
 from sources.photos import check_image
 from sources.photos import is_image
@@ -457,6 +458,8 @@ class IndexingHandler(EventHandler):
         copy = copy if copy is not None else self.borrow(item)
         overrides = overrides or DocumentMetadataOverrides()
         overrides.filename = item.name
+        if root_document_id is None:  # a new version keeps the document's
+            set_initial_permissions(overrides, self.drive)
         input_doc = ConsumableDocument(
             source=DocumentSource.ConsumeFolder,
             original_file=copy,

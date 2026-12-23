@@ -51,6 +51,9 @@
                 · <ng-container i18n="@@sources.agent.neverConnected">not connected yet</ng-container>
               }
             </div>
+            <div class="small text-muted device-owner">
+              <pngx-sources-source-owner [name]="device.owner_name" [confirmed]="device.permissions_confirmed"></pngx-sources-source-owner>
+            </div>
             @if (device.update_required) {
               <div class="small text-warning mt-1 device-update" i18n="@@sources.agent.updateHint">This agent version is not supported by the server. Please update the agent on the PC.</div>
             }
@@ -61,6 +64,9 @@
                 <pngx-bs-icon name="pencil"></pngx-bs-icon>
               </button>
             }
+            <button type="button" class="btn btn-sm btn-outline-secondary device-permissions" (click)="editPermissions(device)" [disabled]="device.removing">
+              <pngx-bs-icon name="person-lock" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.permissions.button">Permissions</ng-container>
+            </button>
             @if (!device.revoked && !device.removing) {
               <button type="button" class="btn btn-sm btn-outline-warning revoke" (click)="revoke(device)" i18n="@@sources.agent.revoke">Revoke</button>
             }

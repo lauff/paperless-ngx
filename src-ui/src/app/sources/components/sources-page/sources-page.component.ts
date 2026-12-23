@@ -20,6 +20,7 @@ import {
   AccountKind,
   BacklogProgress,
   DriveHealth,
+  PermissionsTarget,
   RemovalTarget,
   SourceAccount,
   SourceAdapterType,
@@ -36,6 +37,8 @@ import { AddSourceDialogComponent } from '../add-source-dialog/add-source-dialog
 import { DriveRulesDialogComponent } from '../drive-rules-dialog/drive-rules-dialog.component'
 import { ProblemsDialogComponent } from '../problems-dialog/problems-dialog.component'
 import { RemoveSourceDialogComponent } from '../remove-source-dialog/remove-source-dialog.component'
+import { SourceOwnerComponent } from '../source-owner/source-owner.component'
+import { openPermissionsDialog } from '../source-permissions-dialog/open-permissions-dialog'
 import { WindowsAgentsComponent } from '../windows-agents/windows-agents.component'
 
 /** How often the page refreshes while a drive's backlog is being worked off. */
@@ -67,6 +70,7 @@ export const browserNavigation = {
     BootstrapIconComponent,
     PageHeaderComponent,
     CustomDatePipe,
+    SourceOwnerComponent,
     WindowsAgentsComponent,
   ],
 })
@@ -269,6 +273,12 @@ export class SourcesPageComponent implements OnInit {
     dialog.title.set(title)
     dialog.question.set(question)
     dialog.removed.subscribe(() => this.reload())
+  }
+
+  editPermissions(type: PermissionsTarget['type'], id: number, name: string) {
+    openPermissionsDialog(this.modalService, { type, id, name }, () =>
+      this.reload()
+    )
   }
 
   // --- drives ---
