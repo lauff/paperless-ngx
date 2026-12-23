@@ -816,6 +816,7 @@ class SourceDriveViewSet(PermissionsMixin, RemovalMixin, viewsets.ModelViewSet):
     records (and its documents on request); the files in the source stay
     untouched."""
 
+    queryset = SourceDrive.objects.all()  # for the schema
     serializer_class = SourceDriveSerializer
     own_serializer_class = OwnDriveSerializer
     pagination_class = None
