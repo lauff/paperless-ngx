@@ -155,7 +155,16 @@ class SyncRunner:
         self._marker = _resync_marker(drive)
 
     def run(self, *, raise_errors: bool = False) -> SyncResult:
-        """Sync the drive once. Returns ``status="skipped"`` if already running."""
+        """Sync the drive once.
+
+        Returns ``status="skipped"`` if a sync is already running or documents
+        with several files are still being split (#188).
+        """
+        from sources import splitting
+
+        if splitting.in_the_way():
+            logger.info("Not syncing %s before all documents are split", self.drive)
+            return SyncResult(self.drive.pk, "skipped")
         lock = lock_for(self.drive)
         try:
             lock.acquire(timeout=0)
@@ -232,6 +241,7 @@ class SyncRunner:
         from sources import backlog
 
         try:
+            backlog.source_available(self.drive)
             backlog.feed()
         except Exception:
             logger.exception("Feeding the backlog after syncing %s failed", self.drive)

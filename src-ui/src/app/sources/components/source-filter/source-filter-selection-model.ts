@@ -1,10 +1,11 @@
 import { signal } from '@angular/core'
 import {
   FilterableDropdownSelectionModel,
-  LogicalOperator,
+  Intersection,
 } from 'src/app/components/common/filterable-dropdown/filterable-dropdown.component'
 import { ToggleableItemState } from 'src/app/components/common/filterable-dropdown/toggleable-dropdown-button/toggleable-dropdown-button.component'
 import { FilterRule } from 'src/app/data/filter-rule'
+import { NEGATIVE_NULL_FILTER_VALUE } from 'src/app/data/filter-rule-type'
 import { MatchingModel } from 'src/app/data/matching-model'
 import {
   FILTER_IS_INDEXED,
@@ -16,11 +17,11 @@ import {
 } from '../../data/source-filter'
 
 /**
- * Selection of the document list's source filter (#142). Works like the tag
- * filter: several sources combined with "all" or "any", excluded sources,
- * and a "Not indexed" entry (documents without a source, i.e. uploads that
- * only live in Paperless' own storage). Excluding that entry means "indexed
- * from any source". Also holds the text of the source path filter (#169),
+ * Selection of the document list's source filter (#142). A document has only
+ * one file (#188), so it works like the correspondent filter: in any of the
+ * selected sources, or in none of them. The entry "Not indexed" stands for
+ * documents without a source, i.e. uploads that only live in Paperless' own
+ * storage; excluding it means "indexed from any source". Also holds the text of the source path filter (#169),
  * which the filter bar shows as its own dropdown.
  */
 export class SourceFilterSelectionModel extends FilterableDropdownSelectionModel {
@@ -35,17 +36,13 @@ export class SourceFilterSelectionModel extends FilterableDropdownSelectionModel
   private renamedFrom: MatchingModel[] = null
   private renamed: MatchingModel[] = []
 
-  constructor() {
-    super(true)
-  }
-
   // The upstream model names its null entry "Not assigned".
   override get items(): MatchingModel[] {
     const items = super.items
     if (items !== this.renamedFrom) {
       this.renamedFrom = items
       this.renamed = items.map((item) =>
-        item.id === null
+        isNotIndexed(item)
           ? {
               ...item,
               name: $localize`:@@sources.filter.notIndexed:Not indexed`,
@@ -68,7 +65,7 @@ export class SourceFilterSelectionModel extends FilterableDropdownSelectionModel
   }
 
   get hasDrives(): boolean {
-    return this.loaded() && this.items.some((item) => item.id !== null)
+    return this.loaded() && this.items.some((item) => !isNotIndexed(item))
   }
 
   /** Take over the source rules of `rules`, ignore all others. */
@@ -86,12 +83,8 @@ export class SourceFilterSelectionModel extends FilterableDropdownSelectionModel
     if (!this.loaded()) this.pendingRules = own
     for (const rule of own) {
       switch (rule.rule_type) {
-        case FILTER_SOURCE_DRIVE_ALL:
-          this.logicalOperator = LogicalOperator.And
-          this.set(+rule.value, ToggleableItemState.Selected, false)
-          break
+        case FILTER_SOURCE_DRIVE_ALL: // from old links
         case FILTER_SOURCE_DRIVE_ANY:
-          this.logicalOperator = LogicalOperator.Or
           this.set(+rule.value, ToggleableItemState.Selected, false)
           break
         case FILTER_SOURCE_DRIVE_NONE:
@@ -101,10 +94,22 @@ export class SourceFilterSelectionModel extends FilterableDropdownSelectionModel
           if (rule.value === 'false' || rule.value === '0') {
             this.set(null, ToggleableItemState.Selected, false)
           } else {
-            this.set(null, ToggleableItemState.Excluded, false)
+            this.set(
+              NEGATIVE_NULL_FILTER_VALUE,
+              ToggleableItemState.Excluded,
+              false
+            )
           }
           break
       }
+    }
+    if (this.selectionSize()) {
+      // A file in a selected source is in no other one: exclusions add nothing
+      for (const item of own.filter(isExclusion)) {
+        this.set(excludedId(item), ToggleableItemState.NotSelected, false)
+      }
+    } else if (own.length) {
+      this.intersection = Intersection.Exclude
     }
     this.apply()
   }
@@ -119,26 +124,39 @@ export class SourceFilterSelectionModel extends FilterableDropdownSelectionModel
 
   private driveRules(): FilterRule[] {
     if (!this.loaded()) return [...this.pendingRules]
-    if (this.isNoneSelected()) {
+    if (this.get(null) === ToggleableItemState.Selected) {
       return [{ rule_type: FILTER_IS_INDEXED, value: 'false' }]
     }
-    const rules: FilterRule[] = []
-    const selectedType =
-      this.logicalOperator === LogicalOperator.And
-        ? FILTER_SOURCE_DRIVE_ALL
-        : FILTER_SOURCE_DRIVE_ANY
-    for (const item of this.getSelectedItems()) {
-      if (item.id !== null) {
-        rules.push({ rule_type: selectedType, value: item.id.toString() })
-      }
-    }
-    for (const item of this.getExcludedItems()) {
-      rules.push(
-        item.id === null
+    return [
+      ...this.getSelectedItems().map((item) => ({
+        rule_type: FILTER_SOURCE_DRIVE_ANY,
+        value: item.id.toString(),
+      })),
+      ...this.getExcludedItems().map((item) =>
+        isNotIndexed(item)
           ? { rule_type: FILTER_IS_INDEXED, value: 'true' }
           : { rule_type: FILTER_SOURCE_DRIVE_NONE, value: item.id.toString() }
-      )
-    }
-    return rules
+      ),
+    ]
   }
+}
+
+/** The entry for documents without a source; its ID differs when excluded. */
+function isNotIndexed(item: MatchingModel): boolean {
+  return item.id === null || item.id === NEGATIVE_NULL_FILTER_VALUE
+}
+
+function isExclusion(rule: FilterRule): boolean {
+  return (
+    rule.rule_type === FILTER_SOURCE_DRIVE_NONE ||
+    (rule.rule_type === FILTER_IS_INDEXED &&
+      rule.value !== 'false' &&
+      rule.value !== '0')
+  )
+}
+
+function excludedId(rule: FilterRule): number {
+  return rule.rule_type === FILTER_IS_INDEXED
+    ? NEGATIVE_NULL_FILTER_VALUE
+    : +rule.value
 }

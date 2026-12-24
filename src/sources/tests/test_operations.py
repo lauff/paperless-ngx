@@ -61,7 +61,7 @@ class TestIndexedDocumentIds:
         assert indexed_document_ids([indexed.pk, upstream.pk]) == [indexed.pk]
 
     def test_stored_original_with_location_is_not_indexed(self) -> None:
-        """A source file that duplicates an upstream document (#39)."""
+        """A document with a stored original and a location."""
         doc = upstream_doc(filename="0000002.pdf")
         DocumentLocationFactory(document=doc)
         assert indexed_document_ids([doc.pk]) == []
@@ -82,6 +82,12 @@ class TestIndexedDocumentIds:
         version = indexed_doc(root_document=root)
         assert indexed_document_ids([root.pk]) == [root.pk]
         assert indexed_document_ids([version.pk]) == [version.pk]
+
+    def test_version_of_an_indexed_document(self) -> None:
+        root = indexed_doc()
+        version = upstream_doc(filename=None, root_document=root)
+        assert indexed_document_ids([version.pk]) == [version.pk]
+        assert indexed_document_ids([root.pk, version.pk]) == [root.pk]
 
 
 class TestRejectFileOperations:

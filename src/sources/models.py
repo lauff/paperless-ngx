@@ -5,12 +5,13 @@
 * :class:`SourceDrive` - one indexed drive of an account (a OneDrive, a
   SharePoint library, a local folder).
 * :class:`SyncState` - where the last sync of a drive stopped.
-* :class:`DocumentLocation` - links a paperless document to 1..n files in
-  sources. Files with identical content share one document.
+* :class:`DocumentLocation` - the file in a source a paperless document
+  stands for. Every file is a document of its own.
 * :class:`PathRule` / :class:`IgnoredItem` - which files of a drive are
   indexed.
 * :class:`OutboxItem` - an upload waiting to be written once into a source.
 * :class:`PendingItem` - files waiting to be downloaded and consumed.
+* :class:`SplitProgress` - progress of splitting documents with several files.
 
 All tables live in this app, so upstream migrations stay conflict-free. No
 model here ever touches the files it describes.
@@ -143,7 +144,8 @@ class SourceDrive(models.Model):
     short_name = models.SlugField(_("short name"), max_length=64, unique=True)
     web_url = models.URLField(_("web URL"), max_length=2048, blank=True)
     active = models.BooleanField(_("active"), default=True)
-    # Lower value = preferred when a document has several locations.
+    # Unused since every file has its own document (#188), except for choosing
+    # the copy that keeps the document when old ones are split.
     priority = models.IntegerField(_("priority"), default=100)
     case_sensitive = models.BooleanField(_("case-sensitive path rules"), default=False)
     # Skip new images that look like photos (camera EXIF, no text), see #36.
@@ -228,7 +230,7 @@ class SyncState(models.Model):
 
 
 class DocumentLocation(SoftDeleteModel):
-    """One file in a source that holds the content of a paperless document.
+    """The file in a source that holds the content of a paperless document.
 
     Soft-deletable like ``Document``: moving a document to the trash
     soft-deletes its locations with the same transaction, restoring it brings
@@ -273,6 +275,16 @@ class DocumentLocation(SoftDeleteModel):
         db_index=True,
     )
     last_seen = models.DateTimeField(_("last seen"), null=True, blank=True)
+    # When the file was found to be gone (status DELETED).
+    gone_at = models.DateTimeField(_("gone since"), null=True, blank=True)
+    # Hash of the document's metadata right after it was indexed: tells whether
+    # anybody has changed it since (sources.moves).
+    indexed_state = models.CharField(
+        _("state after indexing"),
+        max_length=64,
+        blank=True,
+        editable=False,
+    )
     created = models.DateTimeField(_("created"), auto_now_add=True)
 
     class Meta:
@@ -504,7 +516,6 @@ class PendingItem(models.Model):
     class Kind(models.TextChoices):
         NEW = "new", _("New file")
         MODIFIED = "modified", _("New version")
-        SPLIT = "split", _("Split off a copy")
 
     class Status(models.TextChoices):
         PENDING = "pending", _("Pending")
@@ -528,7 +539,7 @@ class PendingItem(models.Model):
         choices=Kind.choices,
         default=Kind.NEW,
     )
-    # The existing document for MODIFIED (new version) and SPLIT (metadata).
+    # The existing document for MODIFIED (new version).
     document_id = models.PositiveIntegerField(_("document"), null=True, blank=True)
     priority = models.SmallIntegerField(_("priority"), default=0)
     status = models.CharField(
@@ -561,6 +572,19 @@ class PendingItem(models.Model):
         blank=True,
     )
     finished_at = models.DateTimeField(_("finished"), null=True, blank=True)
+    # Not to be processed before; see waiting_for and sources.outbox.
+    not_before = models.DateTimeField(_("not before"), null=True, blank=True)
+    # The file may have been moved here from this source, which can't be
+    # reached right now (sources.moves), and since when it waits for that.
+    waiting_for = models.ForeignKey(
+        SourceDrive,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name=_("waiting for"),
+    )
+    waiting_since = models.DateTimeField(_("waiting since"), null=True, blank=True)
 
     class Meta:
         verbose_name = _("pending file")
@@ -581,3 +605,24 @@ class PendingItem(models.Model):
 
     def __str__(self) -> str:
         return f"{self.drive.short_name}:{self.path} ({self.status})"
+
+
+class SplitProgress(models.Model):
+    """Progress of splitting documents that stand for several files (#188).
+
+    One row for the current or last run, see :mod:`sources.splitting`.
+    """
+
+    total = models.PositiveIntegerField(_("files to split off"), default=0)
+    done = models.PositiveIntegerField(_("documents created"), default=0)
+    # Documents that could not be split (logged); they stay as they are.
+    skipped = models.JSONField(_("skipped documents"), default=list, blank=True)
+    started_at = models.DateTimeField(_("started"))
+    finished_at = models.DateTimeField(_("finished"), null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("document split")
+        verbose_name_plural = _("document splits")
+
+    def __str__(self) -> str:
+        return f"{self.done} of {self.total} documents created"

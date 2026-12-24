@@ -26,8 +26,12 @@ def check_indexed_original(doc: Document, messages: SanityCheckMessages) -> bool
     """
     if doc.filename:
         return False
+    from sources.locations import has_locations
     from sources.models import DocumentLocation
+    from sources.versions import newest_version
 
+    if doc.root_document_id:  # the file is checked with the root document
+        return has_locations(doc)
     locations = list(
         DocumentLocation.global_objects.filter(document_id=doc.pk).select_related(
             "drive",
@@ -52,8 +56,9 @@ def check_indexed_original(doc: Document, messages: SanityCheckMessages) -> bool
             "Original of document is only present on inactive source drives: "
             f"{', '.join(str(loc) for loc in present)}.",
         )
+    checksum = newest_version(doc).checksum
     for loc in present:
-        if loc.sha256 and doc.checksum and loc.sha256 != doc.checksum:
+        if loc.sha256 and checksum and loc.sha256 != checksum:
             messages.warning(
                 doc.pk,
                 f"Source file {loc} differs from the indexed content "

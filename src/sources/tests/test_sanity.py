@@ -149,12 +149,27 @@ class TestIndexedOriginal:
         (message,) = texts(messages, indexed.pk)
         assert "differs from the indexed content" in message
 
+    def test_new_version_of_a_changed_file(
+        self,
+        indexed: Document,
+        thumbnail: Path,
+    ) -> None:
+        version = with_thumbnail(
+            DocumentFactory(root_document=indexed, version_index=1, filename=None),
+            thumbnail,
+        )
+        DocumentLocation.objects.update(sha256=version.checksum)
+        assert version.checksum != indexed.checksum
+        messages = check_sanity()
+        assert not messages.has_error
+        assert not messages.has_warning
+
     def test_unknown_hash_is_not_compared(self, indexed: Document) -> None:
         DocumentLocation.objects.filter(document=indexed).update(sha256="")
         assert texts(check_sanity(), indexed.pk) == []
 
     def test_stored_original_wins_over_location(self, upstream: Document) -> None:
-        """A source copy of an upstream document (#39): the file is checked."""
+        """A document with a stored original and a location: the file is checked."""
         DocumentLocationFactory(document=upstream, sha256="c" * 64)
         upstream.source_path.unlink()
         messages = check_sanity()

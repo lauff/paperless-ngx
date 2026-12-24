@@ -26,11 +26,12 @@ from paperless_testing.factories import UserFactory
 from sources import ownership
 from sources import tasks
 from sources.consumer import LocationSpec
-from sources.duplicates import store_location
 from sources.indexer import IndexingHandler
 from sources.models import DocumentLocation
 from sources.models import SourceAccount
 from sources.models import SourceDrive
+from sources.moves import Candidate
+from sources.moves import take_over
 from sources.registry import registry
 from sources.testing.dummy import DummyAdapter
 from sources.testing.dummy import DummyBackend
@@ -106,7 +107,7 @@ def drive(account: SourceAccount) -> SourceDrive:
 
 @pytest.fixture
 def index_task(mocker: MockerFixture):
-    return mocker.patch("sources.tasks.index_permissions.delay")
+    return mocker.patch("sources.tasks.update_index.delay")
 
 
 class TestSettings:
@@ -205,7 +206,15 @@ class TestSharing:
         )
         return SourceDriveFactory(account=account, name="Other")
 
-    def test_second_source_gets_access_and_owner_stays(
+    def moved(self, document: Document, old: SourceDrive, new: SourceDrive) -> None:
+        location = DocumentLocationFactory(
+            document=document,
+            drive=old,
+            status=DocumentLocation.Status.DELETED,
+        )
+        assert take_over(Candidate(document, location), spec_for(new)) is not None
+
+    def test_new_source_gets_access_and_owner_stays(
         self,
         drive: SourceDrive,
         other_drive: SourceDrive,
@@ -216,10 +225,9 @@ class TestSharing:
         index_task,
         django_capture_on_commit_callbacks,
     ) -> None:
-        document = DocumentFactory(owner=owner)
-        DocumentLocationFactory(document=document, drive=drive)
+        document = DocumentFactory(owner=owner, filename=None)
         with django_capture_on_commit_callbacks(execute=True):
-            store_location(document, spec_for(other_drive))
+            self.moved(document, drive, other_drive)
         document.refresh_from_db()
         assert document.owner == owner
         assert grants(document) == {
@@ -231,67 +239,49 @@ class TestSharing:
         }
         index_task.assert_called_once_with([document.pk])
 
-    def test_not_again_for_a_known_file(
+    def test_not_for_a_move_within_the_source(
         self,
         other_drive: SourceDrive,
         owner: User,
     ) -> None:
-        document = DocumentFactory(owner=owner)
-        store_location(document, spec_for(other_drive))
-        set_permissions_for_objects(
-            {
-                "view": {"users": [], "groups": []},
-                "change": {"users": [], "groups": []},
-            },
-            Document,
-            [document.pk],
-        )
-        store_location(document, spec_for(other_drive, path="/moved.pdf"))
+        document = DocumentFactory(owner=owner, filename=None)
+        self.moved(document, other_drive, other_drive)
         assert grants(document) == users()
 
-    def test_document_without_owner_stays_so(self, other_drive: SourceDrive) -> None:
-        document = DocumentFactory(owner=None)
-        store_location(document, spec_for(other_drive))
+    def test_document_without_owner_stays_so(
+        self,
+        drive: SourceDrive,
+        other_drive: SourceDrive,
+    ) -> None:
+        document = DocumentFactory(owner=None, filename=None)
+        self.moved(document, drive, other_drive)
         document.refresh_from_db()
         assert document.owner is None
 
     def test_same_owner_needs_no_permission(
         self,
+        account: SourceAccount,
         drive: SourceDrive,
         owner: User,
         index_task,
         django_capture_on_commit_callbacks,
     ) -> None:
-        document = DocumentFactory(owner=owner)
+        document = DocumentFactory(owner=owner, filename=None)
         with django_capture_on_commit_callbacks(execute=True):
-            store_location(document, spec_for(drive))
+            self.moved(document, SourceDriveFactory(account=account), drive)
         assert grants(document) == users()
         index_task.assert_not_called()
 
-    def test_kept_when_the_file_is_gone(
+    def test_restored_from_the_trash(
         self,
         drive: SourceDrive,
         other_drive: SourceDrive,
         owner: User,
         second: User,
     ) -> None:
-        document = DocumentFactory(owner=owner)
-        DocumentLocationFactory(document=document, drive=drive)
-        location = store_location(document, spec_for(other_drive))
-        IndexingHandler(other_drive, adapter=DummyAdapter(other_drive))._remove(
-            location,
-        )
-        assert second.pk in grants(document)["change"]["users"]
-
-    def test_restored_from_the_trash(
-        self,
-        other_drive: SourceDrive,
-        owner: User,
-        second: User,
-    ) -> None:
-        document = DocumentFactory(owner=owner)
+        document = DocumentFactory(owner=owner, filename=None)
         document.delete()
-        store_location(document, spec_for(other_drive))
+        self.moved(document, drive, other_drive)
         document = Document.objects.get(pk=document.pk)
         assert document.owner == owner
         assert grants(document)["change"]["users"] == [second.pk]
@@ -369,10 +359,11 @@ class TestIndexing:
     ) -> None:
         for drive in drives:
             self.consume(drive, self.item(drive))
-        document = Document.objects.get()
-        assert DocumentLocation.objects.filter(document=document).count() == 2
-        assert document.owner == owner
-        assert grants(document) == users([second.pk], [second.pk])
+        # Each has their own document; neither sees that of the other.
+        for drive, user in zip(drives, (owner, second), strict=True):
+            document = DocumentLocation.objects.get(drive=drive).document
+            assert document.owner == user
+            assert grants(document) == users()
 
     def test_workflow_replaces_the_owner(
         self,
@@ -399,31 +390,6 @@ class TestIndexing:
         assert document.owner == second
         # the source's owner does not get in through the back door
         assert grants(document) == users(view=[reader.pk])
-
-    def test_split_copy_belongs_to_its_source(
-        self,
-        drives: list[SourceDrive],
-        owner: User,
-        second: User,
-    ) -> None:
-        for drive in drives:
-            self.consume(drive, self.item(drive))
-        old = Document.objects.get()
-        location = DocumentLocation.objects.get(drive=drives[1])
-        changed = self.item(drives[1], "simple.jpg")
-        IndexingHandler(
-            drives[1],
-            dispatch=lambda doc, overrides: consume_file(doc, overrides),
-        )._queue(
-            changed,
-            spec_for(drives[1], changed.external_id, location_id=location.pk),
-            overrides=DocumentMetadataOverrides.from_document(old),
-        )
-        new = Document.objects.exclude(pk=old.pk).get()
-        assert new.owner == second
-        assert grants(new) == users()
-        old.refresh_from_db()
-        assert old.owner == owner
 
     def test_new_version_keeps_owner_and_permissions(
         self,
@@ -549,7 +515,7 @@ class TestApply:
         documents: dict[str, Document],
         second: User,
     ) -> None:
-        tasks.index_permissions([documents["own"].pk, 999999])
+        tasks.update_index([documents["own"].pk, 999999])
 
 
 class TestApi:

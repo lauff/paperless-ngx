@@ -28,12 +28,12 @@ Guarantees:
   "rename".
 * At most one upload per document: the ``uploading`` status is the marker of
   a started upload, and a per-item file lock tells a running upload from a
-  crashed one. After a crash the target drive is synced first; the sync
-  attaches the uploaded file to the document by its checksum
-  (``sources.duplicates``), so the upload is not repeated.
-* The sync never imports the uploaded file a second time (#48): a file whose
-  content equals the document's checksum becomes a location of that document,
-  whether the sync sees it before or after the switch-over.
+  crashed one. After a crash the uploaded file is looked up before anything is
+  uploaded again: by the recorded file ID or, if the crash came before that was
+  stored, among the new files at the target (:func:`_recover`).
+* The sync never imports the uploaded file a second time (#48): while an upload
+  is in progress, new files at its target wait (:func:`expects`). An identical
+  file anywhere else is a document of its own and never mistaken for the upload.
 """
 
 from __future__ import annotations
@@ -43,10 +43,8 @@ import datetime
 import logging
 import posixpath
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 from django.conf import settings
-from django.db import IntegrityError
 from django.db import transaction
 from filelock import FileLock
 from filelock import Timeout
@@ -57,19 +55,20 @@ from documents.media_lock import media_lock
 from documents.models import Document
 from documents.utils import compute_checksum
 from sources import conf
+from sources.adapters import SourceItem
 from sources.adapters import normalize_path
 from sources.consumer import LocationSpec
-from sources.duplicates import store_location
+from sources.exceptions import ItemNotFound
 from sources.exceptions import SourceError
 from sources.exceptions import UnknownAdapter
 from sources.exceptions import UploadNotSupported
+from sources.locations import store_location
 from sources.models import DocumentLocation
 from sources.models import OutboxItem
+from sources.models import PendingItem
 from sources.models import SourceDrive
+from sources.ownership import share_with_source
 from sources.pathrules import RuleSet
-
-if TYPE_CHECKING:
-    from sources.adapters import SourceItem
 
 logger = logging.getLogger("paperless.sources.outbox")
 
@@ -356,6 +355,10 @@ def upload(item_id: int) -> str:
 
 
 def _upload_locked(item_id: int) -> str:
+    from sources import splitting
+
+    if splitting.in_the_way():
+        return "waiting"  # stays queued, the periodic run comes back to it
     with transaction.atomic():
         item = (
             # of=("self",): ``drive`` is nullable, and PostgreSQL refuses
@@ -395,7 +398,7 @@ def _upload_locked(item_id: int) -> str:
         item.attempts += 1
         item.save()
 
-    if recovering and _recover(item, document, target.drive):
+    if recovering and _recover(item, document, target):
         return "done"
 
     if not document.filename:
@@ -417,6 +420,10 @@ def _upload_locked(item_id: int) -> str:
     logger.info(
         f"Uploaded document {document.pk} to {target.drive.short_name}:{uploaded.path}",
     )
+    # Recorded at once, so a crash from here on can't lead to a second upload.
+    item.external_id = uploaded.external_id
+    item.path = uploaded.path
+    item.save(update_fields=["external_id", "path", "modified"])
     _switch_over(item, document, target.drive, uploaded, sha256)
     return "done"
 
@@ -427,48 +434,92 @@ def _set(item: OutboxItem, status: str, error: str) -> None:
     item.save(update_fields=["status", "error", "modified"])
 
 
-def _recover(item: OutboxItem, document: Document, drive: SourceDrive) -> bool:
+def _may_be_upload(folder: str, name: str, path: str) -> bool:
+    """Whether ``path`` can be an upload of ``name`` to ``folder``.
+
+    A source picks another name if the target exists, always by adding
+    something to the end of the name (``name (1).pdf``).
+    """
+    path = normalize_path(path).casefold()
+    if posixpath.dirname(path) != normalize_path(folder or "/").casefold():
+        return False
+    stem, extension = posixpath.splitext(name.casefold())
+    found_stem, found_extension = posixpath.splitext(posixpath.basename(path))
+    return found_extension == extension and found_stem.startswith(stem)
+
+
+def expects(drive: SourceDrive, item: SourceItem) -> bool:
+    """Whether this new file may be an upload that is not finished yet.
+
+    The sync can see an uploaded file before the document is switched over to
+    it. The file must not be indexed as a new document then.
+    """
+    uploads = OutboxItem.objects.filter(drive=drive, status=Status.UPLOADING)
+    return any(
+        upload.external_id == item.external_id
+        if upload.external_id
+        else _may_be_upload(upload.folder, upload.file_name, item.path)
+        for upload in uploads
+    )
+
+
+def _recover(item: OutboxItem, document: Document, target: Target) -> bool:
     """A previous upload of ``item`` was interrupted after it started.
 
-    The file may exist in the source. Sync the drive: a file with the
-    document's content is attached to the document by its checksum. Returns
-    ``True`` if the upload turned out to be done, ``False`` if it can safely
-    be repeated, and raises :class:`UploadPending` while a consumption the
-    sync queued may still attach it.
+    Returns ``True`` if the file turned out to be in the source (the document
+    then uses it) and ``False`` if the upload can safely be repeated. Raises
+    :class:`UploadPending` if that can't be told yet.
     """
-    location = _uploaded_location(document, drive)
-    if location is None:
-        from sources.sync import SyncRunner
-
-        logger.info(
-            f"Checking {drive} for an interrupted upload of document {document.pk}",
-        )
-        result = SyncRunner(drive).run(raise_errors=True)
-        if result.status == "skipped":
-            _set(item, Status.UPLOADING, "Waiting for a running sync of the source.")
-            msg = f"Sync of {drive} is running"
-            raise UploadPending(msg)
-        location = _uploaded_location(document, drive)
-        if location is None and result.counts.get("queued"):
-            _set(item, Status.UPLOADING, "Waiting for new files of the source.")
-            msg = f"{drive} has new files that are still being processed"
-            raise UploadPending(msg)
-    if location is None:
+    if not document.filename:
         return False
-    _finish(item, document, location)
+    drive = target.drive
+    sha256 = compute_checksum(Path(document.source_path))
+    logger.info("Checking %s for the upload of document %s", drive, document.pk)
+    if item.external_id:
+        uploaded = SourceItem(
+            external_id=item.external_id,
+            path=item.path,
+            size=Path(document.source_path).stat().st_size,
+        )
+        found = uploaded if drive.get_adapter().exists(uploaded) else None
+    else:
+        found = _find_upload(item, target, sha256)
+    if found is None:
+        item.external_id = ""
+        item.path = ""
+        item.save(update_fields=["external_id", "path", "modified"])
+        return False
+    _switch_over(item, document, drive, found, sha256)
     return True
 
 
-def _uploaded_location(document: Document, drive: SourceDrive):
-    return (
-        DocumentLocation.objects.filter(
-            document=document,
-            drive=drive,
-            status=DocumentLocation.Status.PRESENT,
-        )
-        .order_by("pk")
-        .first()
-    )
+def _find_upload(item: OutboxItem, target: Target, sha256: str) -> SourceItem | None:
+    """Look for the content among the new files at the target of the upload."""
+    from sources import backlog
+    from sources.indexer import spec_item
+    from sources.sync import SyncRunner
+
+    result = SyncRunner(target.drive).run(raise_errors=True)
+    if result.status != "ok":
+        _set(item, Status.UPLOADING, "Waiting for a sync of the source.")
+        msg = f"Could not sync {target.drive}: {result.status}"
+        raise UploadPending(msg)
+    adapter = target.drive.get_adapter()
+    waiting = PendingItem.objects.filter(
+        drive=target.drive,
+        kind=PendingItem.Kind.NEW,
+    ).exclude(status=PendingItem.Status.DONE)
+    for pending in waiting.iterator():
+        if not _may_be_upload(target.folder, target.name, pending.path):
+            continue
+        found = spec_item(backlog.spec_from_json(pending.spec))
+        try:
+            with adapter.fetch(found) as path:
+                if compute_checksum(path) == sha256:
+                    return found
+        except ItemNotFound:
+            continue
+    return None
 
 
 def _switch_over(
@@ -478,11 +529,10 @@ def _switch_over(
     uploaded: SourceItem,
     sha256: str,
 ) -> None:
-    """Attach the new file to the document and leave the outbox.
+    """Let the document use the new file and leave the outbox.
 
-    The sync may have attached the same file already (webhook right after
-    the upload): ``store_location`` then updates that row. A concurrent
-    insert of the same (drive, external ID) is retried once as an update.
+    The location and the end of paperless' own copy are stored together: a
+    document never has both. The stored file is removed afterwards.
     """
     spec = LocationSpec(
         drive_id=drive.pk,
@@ -493,22 +543,12 @@ def _switch_over(
         size=uploaded.size,
         source_hash=uploaded.source_hash or "",
         modified=uploaded.modified,
+        sha256=sha256,
     )
-    for attempt in range(2):
-        try:
-            with transaction.atomic():
-                location = store_location(document, spec, sha256=sha256)
-            break
-        except IntegrityError:
-            if attempt:
-                raise
-    _finish(item, document, location)
-
-
-def _finish(item: OutboxItem, document: Document, location: DocumentLocation) -> None:
-    """Mark the item done, clear ``filename`` and remove the stored copy."""
     stored = Path(document.source_path) if document.filename else None
     with transaction.atomic():
+        location = store_location(document, spec)
+        share_with_source(document, drive.pk)
         Document.global_objects.filter(pk=document.pk).update(filename=None)
         item.status = Status.DONE
         item.error = ""
@@ -517,9 +557,9 @@ def _finish(item: OutboxItem, document: Document, location: DocumentLocation) ->
         item.drive_id = location.drive_id
         item.uploaded_at = _now()
         item.save()
+        if stored is not None:
+            transaction.on_commit(lambda: _remove_stored_copy(stored))
     document.filename = None
-    if stored is not None:
-        transaction.on_commit(lambda: _remove_stored_copy(stored))
 
 
 def _remove_stored_copy(path: Path) -> None:

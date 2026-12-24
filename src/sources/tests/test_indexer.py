@@ -28,6 +28,7 @@ from sources.indexer import workflow_path
 from sources.models import DocumentLocation
 from sources.models import IgnoredItem
 from sources.models import PathRule
+from sources.models import PendingItem
 from sources.models import SourceAccount
 from sources.services import add_rule
 from sources.services import create_drive
@@ -155,28 +156,57 @@ class TestSyncEndToEnd:
         assert counts["queued"] == 0
         assert len(consumed) == 2
 
-    def test_copy_attaches_without_download(
+    def test_copy_is_a_document_of_its_own(
         self,
         drive,
         mount: Path,
         consumed: list,
-        mocker,
     ) -> None:
         sync(drive)
+        original = doc_at("/Taxes/notice.pdf")
+        original.tags.add(Tag.objects.create(name="Taxes"))
         (mount / "Archive").mkdir()
         shutil.copy2(
             mount / "Taxes" / "notice.pdf",
             mount / "Archive" / "notice copy.pdf",
         )
-        borrow = mocker.spy(IndexingHandler, "borrow")
 
         counts = sync(drive)
 
-        assert counts["attached"] == 1
-        assert borrow.call_count == 0
-        document = doc_at("/Taxes/notice.pdf")
-        assert doc_at("/Archive/notice copy.pdf") == document
-        assert Document.objects.count() == 2
+        assert counts["queued"] == 1
+        copy = doc_at("/Archive/notice copy.pdf")
+        assert copy != original
+        assert copy.checksum == original.checksum
+        assert not copy.tags.exists()
+        assert doc_at("/Taxes/notice.pdf") == original
+        assert Document.objects.count() == 3
+
+    def test_new_file_ids_keep_the_documents(
+        self,
+        drive,
+        mount: Path,
+        consumed: list,
+    ) -> None:
+        """E.g. a folder on another disk: every file gets another ID."""
+        sync(drive)
+        before = dict(DocumentLocation.objects.values_list("path", "document_id"))
+        trashed = doc_at("/scan.png")
+        trashed.delete()
+        for location in DocumentLocation.global_objects.all():
+            location.external_id = f"old-{location.pk}"
+            location.save()
+        request_full_resync(drive)
+
+        counts = sync(drive)
+
+        assert counts["unchanged"] == 1
+        assert counts["trashed"] == 1
+        assert counts["deleted"] == 0
+        rows = DocumentLocation.global_objects.all()
+        assert dict(rows.values_list("path", "document_id")) == before
+        assert not rows.filter(external_id__startswith="old-").exists()
+        assert not Document.objects.filter(pk=trashed.pk).exists()
+        assert len(consumed) == 2
 
     def test_move_keeps_document_and_metadata(
         self,
@@ -225,54 +255,71 @@ class TestSyncEndToEnd:
         document.refresh_from_db()
         assert document.correspondent.name == "Bank"
 
-    def test_modified_copy_splits_off(self, drive, mount: Path, consumed) -> None:
+    def test_modified_copy_becomes_a_version_of_its_own_document(
+        self,
+        drive,
+        mount: Path,
+        consumed,
+    ) -> None:
         shutil.copy2(mount / "scan.png", mount / "Taxes" / "scan copy.png")
         sync(drive)
-        document = doc_at("/scan.png")
-        assert doc_at("/Taxes/scan copy.png") == document
-        document.tags.add(Tag.objects.create(name="Receipts"))
+        original = doc_at("/scan.png")
+        copy = doc_at("/Taxes/scan copy.png")
+        assert copy != original
         shutil.copy2(SIMPLE_JPG, mount / "Taxes" / "scan copy.png")
 
         counts = sync(drive)
 
-        assert counts["split"] == 1
-        new = doc_at("/Taxes/scan copy.png")
-        assert new != document
-        assert [t.name for t in new.tags.all()] == ["Receipts"]
-        assert doc_at("/scan.png") == document
+        assert counts["modified"] == 1
+        assert doc_at("/Taxes/scan copy.png") == copy
+        assert Document.objects.get(root_document=copy).mime_type == "image/jpeg"
+        assert doc_at("/scan.png") == original
+        assert not Document.objects.filter(root_document=original).exists()
 
-    def test_delete_last_copy_trashes_and_reappearing_restores(
+    def test_change_to_the_content_of_another_file(
+        self,
+        drive,
+        mount: Path,
+        consumed,
+    ) -> None:
+        """It stays the document of its file, whatever the file contains."""
+        (mount / "Taxes" / "second.jpg").write_bytes(SIMPLE_JPG.read_bytes())
+        sync(drive)
+        second, scan = doc_at("/Taxes/second.jpg"), doc_at("/scan.png")
+        shutil.copy2(SIMPLE_JPG, mount / "scan.png")
+        sync(drive)
+        assert doc_at("/scan.png") == scan
+        assert doc_at("/Taxes/second.jpg") == second
+        assert Document.objects.get(root_document=scan).checksum == second.checksum
+
+    def test_deleted_file_trashes_and_reappearing_restores(
         self,
         drive,
         mount: Path,
         consumed: list,
         tmp_path: Path,
     ) -> None:
-        shutil.copy2(mount / "scan.png", mount / "Taxes" / "scan copy.png")
         sync(drive)
         document = doc_at("/scan.png")
         document.tags.add(Tag.objects.create(name="kept"))
         saved = tmp_path / "saved.png"
         shutil.copy2(mount / "scan.png", saved)
 
-        (mount / "Taxes" / "scan copy.png").unlink()
+        (mount / "scan.png").unlink()
         counts = sync(drive)
         assert counts["deleted"] == 1
-        assert Document.objects.filter(pk=document.pk).exists()
-
-        (mount / "scan.png").unlink()
-        sync(drive)
         assert not Document.objects.filter(pk=document.pk).exists()
         assert Document.global_objects.get(pk=document.pk).deleted_at is not None
+        assert DocumentLocation.global_objects.get(path="/scan.png").gone_at
 
         shutil.copy2(saved, mount / "back again.png")
-        counts = sync(drive)
-        # "restored" if the filesystem reused the inode of the deleted file
-        # (the local adapter then reports the same file ID), else "attached".
-        assert counts["attached"] + counts["restored"] == 1, counts
+        sync(drive)
         restored = Document.objects.get(pk=document.pk)
         assert [t.name for t in restored.tags.all()] == ["kept"]
         assert doc_at("/back again.png") == restored
+        location = DocumentLocation.global_objects.get(document=document)
+        assert location.gone_at is None
+        assert len(consumed) == 2  # not processed again
 
     def test_rule_change_applies_retroactively(
         self,
@@ -331,20 +378,6 @@ class TestSyncEndToEnd:
         assert counts["trashed"] == 1
         assert not Document.objects.filter(pk=document.pk).exists()
         assert len(consumed) == 2
-
-    def test_uploaded_document_is_not_trashed_when_its_copy_vanishes(
-        self,
-        paperless_dirs: PaperlessDirs,
-        drive,
-        mount: Path,
-        consumed: list,
-    ) -> None:
-        sync(drive)
-        document = doc_at("/scan.png")
-        Document.objects.filter(pk=document.pk).update(filename="0000001.png")
-        (mount / "scan.png").unlink()
-        sync(drive)
-        assert Document.objects.filter(pk=document.pk).exists()
 
 
 @pytest.mark.django_db
@@ -457,6 +490,38 @@ class TestHandlerUnits:
 
     def test_workflow_path(self, drive) -> None:
         assert str(workflow_path(drive, "/Taxes/a.pdf")) == "/share/Taxes/a.pdf"
+
+    def test_deleted_file_is_back_with_new_content(
+        self,
+        handler: IndexingHandler,
+        drive,
+    ) -> None:
+        sync(drive)
+        document = doc_at("/scan.png")
+        location = DocumentLocation.objects.get(path="/scan.png")
+        handler.handle(ChangeEvent(ChangeType.DELETED, location.as_item()))
+        assert not Document.objects.filter(pk=document.pk).exists()
+        changed = self.item("/scan.png", location.external_id, sha256="0" * 64, size=1)
+        assert handler.handle(ChangeEvent(ChangeType.CREATED, changed)) == "modified"
+        assert Document.objects.filter(pk=document.pk).exists()
+        pending = PendingItem.objects.get(path="/scan.png")
+        assert pending.kind == PendingItem.Kind.MODIFIED
+        # Reported again before it was indexed: still a change
+        assert handler.handle(ChangeEvent(ChangeType.CREATED, changed)) == "modified"
+
+    def test_reused_id_of_a_deleted_file_is_a_new_file(
+        self,
+        handler: IndexingHandler,
+        drive,
+    ) -> None:
+        sync(drive)
+        document = doc_at("/scan.png")
+        location = DocumentLocation.objects.get(path="/scan.png")
+        handler.handle(ChangeEvent(ChangeType.DELETED, location.as_item()))
+        other = self.item("/other.png", location.external_id, sha256="0" * 64, size=1)
+        assert handler.handle(ChangeEvent(ChangeType.CREATED, other)) == "queued"
+        assert not Document.objects.filter(pk=document.pk).exists()
+        assert PendingItem.objects.get(path="/other.png").kind == PendingItem.Kind.NEW
 
     def test_borrow_copies_and_keeps_mtime(
         self,

@@ -16,6 +16,8 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 
 from documents.models import Document
+from documents.models import SavedView
+from documents.models import SavedViewFilterRule
 from documents.settings import EXPORTER_ARCHIVE_NAME
 from documents.settings import EXPORTER_FILE_NAME
 from documents.settings import EXPORTER_THUMBNAIL_NAME
@@ -24,6 +26,7 @@ from paperless_testing.factories import UserFactory
 from sources import access
 from sources import export as sources_export
 from sources import ownership
+from sources import splitting
 from sources.export import EXTERNAL_ORIGINAL
 from sources.models import DocumentLocation
 from sources.models import IgnoredItem
@@ -795,6 +798,35 @@ class TestRoundTrip:
         # and the original is read from the source again
         with access.original_file(imported_doc) as path:
             assert path.read_bytes() == b"%PDF-1.4 external notice"
+
+    def test_export_from_before_every_file_had_its_document(
+        self,
+        collection: Collection,
+        export_dir: Path,
+    ) -> None:
+        """Shared documents are split after the import (#188)."""
+        doc, first = collection.external(title="Notice")
+        second = DocumentLocationFactory(
+            document=doc,
+            drive=collection.drive,
+            path="/Backup/notice.pdf",
+            sha256=doc.checksum,
+        )
+        view = SavedView.objects.create(name="Both")
+        SavedViewFilterRule.objects.create(saved_view=view, rule_type=1000, value="1")
+        export(export_dir)
+        wipe(collection.dirs)
+        import_(export_dir)
+
+        assert SavedViewFilterRule.objects.get().rule_type == 1001
+        assert splitting.in_the_way()
+        assert splitting.run() == splitting.DONE
+        documents = dict(DocumentLocation.objects.values_list("pk", "document_id"))
+        assert documents[first.pk] == doc.pk
+        copy = Document.objects.exclude(pk=doc.pk).get()
+        assert documents[second.pk] == copy.pk
+        assert (copy.title, copy.checksum) == ("Notice", doc.checksum)
+        assert copy.thumbnail_path.is_file()
 
     def test_import_ignores_included_originals_by_default(
         self,

@@ -71,6 +71,22 @@ export interface BacklogProgress {
   waiting?: boolean
   /** Seconds since the last finished file, only once an hour or more */
   stalled_seconds?: number | null
+  /**
+   * Waiting files (part of `pending`) that may have been moved from a source
+   * that can't be reached right now, and the names of those sources
+   */
+  held?: number
+  held_for?: string[]
+}
+
+/** Giving every file its own document, once after the update (#188). */
+export interface SplitProgress {
+  total: number
+  done: number
+  /** Documents that could not be split */
+  skipped: number
+  started_at: string
+  finished_at: string | null
 }
 
 /** Failed files of a source with the same cause. */
@@ -121,7 +137,6 @@ export interface SourceDrive {
   short_name?: string
   web_url?: string
   active?: boolean
-  priority?: number
   case_sensitive?: boolean
   photo_heuristic?: boolean
   health?: DriveHealth
@@ -159,6 +174,8 @@ export interface SourcesStatus {
   /** The user owns an account or source, or is an admin */
   has_sources?: boolean
   drives: DriveStatus[]
+  /** Admins only; null if there is nothing to report */
+  splitting?: SplitProgress | null
 }
 
 /** Whose permissions are edited: an account (or Windows PC) or one source. */
@@ -205,7 +222,6 @@ export interface RemovalTarget {
 /** Documents affected by a removal (#163). */
 export interface RemovalSummary {
   documents_only_here: number
-  documents_elsewhere: number
   documents_stored: number
   can_delete_documents: boolean
 }
@@ -311,7 +327,6 @@ export interface DocumentSources {
   indexed: boolean
   /** bulk_edit methods the backend rejects for this document */
   blocked_operations: string[]
-  duplicate: boolean
   locations: DocumentLocation[]
   /** null if the document never was in the upload outbox */
   upload: DocumentUpload | null

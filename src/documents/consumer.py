@@ -79,7 +79,6 @@ from paperless.parsers.utils import pdf_born_digital_text
 from sources.consumer import attach_location  # FORK(sources)
 from sources.consumer import is_index_only  # FORK(sources)
 from sources.consumer import refine_mime_type  # FORK(sources)
-from sources.duplicates import stop_if_duplicate  # FORK(sources)
 from sources.protection import ensure_not_in_source  # FORK(sources)
 
 LOGGING_NAME: Final[str] = "paperless.consumer"
@@ -1292,8 +1291,8 @@ class ConsumerPreflightPlugin(
         # Make sure that preconditions for consuming the file are met.
 
         self.pre_check_file_exists()
-        stop_if_duplicate(self.input_doc)  # FORK(sources): duplicates become locations
-        self.pre_check_duplicate()
+        if not is_index_only(self.input_doc):  # FORK(sources): always indexed (#188)
+            self.pre_check_duplicate()  # FORK(sources): re-indented
         self.pre_check_directories()
 
 

@@ -1762,19 +1762,13 @@ class TestIgnored:
 
 
 class TestDocumentLocations:
-    def test_locations_with_preferred_and_links(
+    def test_location_with_links(
         self,
         admin_client: APIClient,
         account: SourceAccount,
     ) -> None:
         main = make_drive(account, priority=10)
-        backup = make_drive(account, external_id="b", short_name="backup", priority=50)
         document = DocumentFactory(filename=None)
-        second = DocumentLocationFactory(
-            document=document,
-            drive=backup,
-            path="/Copy/x.pdf",
-        )
         first = DocumentLocationFactory(
             document=document,
             drive=main,
@@ -1786,10 +1780,9 @@ class TestDocumentLocations:
         assert data["indexed"] is True
         assert data["blocked_operations"] == sorted(BLOCKED_OPERATIONS)
         assert "edit_pdf" in data["blocked_operations"]
-        assert data["duplicate"] is True
-        assert [loc["id"] for loc in data["locations"]] == [first.pk, second.pk]
+        assert "duplicate" not in data
+        assert [loc["id"] for loc in data["locations"]] == [first.pk]
         assert data["locations"][0]["preferred"] is True
-        assert data["locations"][1]["preferred"] is False
         assert data["locations"][0]["web_url"] == "https://example.test/open/Tax/x.pdf"
         assert data["locations"][0]["drive_short_name"] == "main"
         assert data["locations"][0]["file_name"] == "x.pdf"
@@ -1803,7 +1796,6 @@ class TestDocumentLocations:
             "external": False,
             "indexed": False,
             "blocked_operations": [],
-            "duplicate": False,
             "locations": [],
             "upload": None,
         }

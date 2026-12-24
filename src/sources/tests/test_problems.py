@@ -200,10 +200,9 @@ class TestIgnore:
         """Ignoring them would remove the indexed document."""
         failed(drive, "/new.pdf")
         failed(drive, "/version.pdf", kind=Kind.MODIFIED)
-        failed(drive, "/copy.pdf", kind=Kind.SPLIT)
         assert problems.ignore(problems.failed_items(drive)) == 1
         assert ignored_paths(drive) == ["/new.pdf"]
-        assert backlog.progress(drive).failed == 2
+        assert backlog.progress(drive).failed == 1
 
     def test_file_without_id_is_kept(self, drive: SourceDrive) -> None:
         failed(drive, external_id="")

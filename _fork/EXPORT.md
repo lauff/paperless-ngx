@@ -58,5 +58,9 @@ and stores it under the usual name; the record then has
   is mounted elsewhere on the new machine, change the drive's path before the
   first sync.
 
+- Exports from before every file had its own document (#188) can still be
+  imported. Documents that stand for several files are split afterwards, see
+  [Splitting existing documents](INDEXING.md#splitting-existing-documents).
+
 An export that contains indexed documents can only be imported by this fork:
 upstream's importer requires an original for every document.

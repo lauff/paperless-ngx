@@ -579,6 +579,7 @@ class Command(CryptMixin, PaperlessCommand):
             no_progress_bar=self.no_progress_bar,
         )
 
+        sources_export.after_import()  # FORK(sources)
         self.report_source_accounts()  # FORK(sources)
 
     # FORK(sources): begin, accounts are imported without credentials

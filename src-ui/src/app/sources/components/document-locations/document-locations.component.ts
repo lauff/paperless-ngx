@@ -8,9 +8,8 @@ import { DocumentLocation, DocumentSources } from '../../data/sources'
 import { SourcesService } from '../../services/sources.service'
 
 /**
- * Where the original of a document lives: all its locations in sources, with
- * a link to open each in the source and an action to ignore a file. For new
- * uploads it shows the upload to the source (target preview, state, approval).
+ * Where the original of a document lives: its file in a source, with a link to
+ * open it there and an action to ignore it. For new uploads it shows the upload to the source (target preview, state, approval).
  * Embedded in the document detail; renders nothing for other documents
  * stored by paperless.
  */

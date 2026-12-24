@@ -3,7 +3,6 @@ import {
   EventEmitter,
   OnInit,
   Output,
-  computed,
   inject,
   signal,
 } from '@angular/core'
@@ -14,7 +13,7 @@ import { SourcesService } from '../../services/sources.service'
 
 /**
  * Confirms removing a source, or an account or Windows PC with all its
- * sources. Shows how many documents exist only there and offers to delete
+ * sources. Shows how many documents lose their original and offers to delete
  * them as well (off by default, #163).
  */
 @Component({
@@ -37,11 +36,6 @@ export class RemoveSourceDialogComponent implements OnInit {
   readonly summaryFailed = signal(false)
   readonly deleteDocuments = signal(false)
   readonly saving = signal(false)
-
-  readonly kept = computed(() => {
-    const summary = this.summary()
-    return summary ? summary.documents_elsewhere + summary.documents_stored : 0
-  })
 
   ngOnInit() {
     this.sourcesService.removalSummary(this.target()).subscribe({

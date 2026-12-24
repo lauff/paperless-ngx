@@ -45,7 +45,7 @@ OneDrive / SharePoint (account 1..n)
 ### 2. Detecting changes
 
 - One **delta query** per drive: the first run returns everything, later runs only changes (created, modified, moved, renamed, deleted).
-- Files (locations) are identified by **drive ID + item ID**. The ID stays the same on move and rename, so no checksum matching is needed for that. Content changes are detected via `cTag`. Content hashes are used to group duplicates (see [Duplicates](#duplicates-same-content-in-several-places)) and as identity fallback for sources without stable IDs.
+- Files (locations) are identified by **drive ID + item ID**. The ID stays the same on move and rename, so no checksum matching is needed for that. Content changes are detected via `cTag`. Content hashes are used to recognize files that were moved between sources (see [One file, one document](#one-file-one-document)) and as identity fallback for sources without stable IDs.
 - **Webhooks** (change notifications) trigger the delta query immediately. Subscriptions expire after at most ~30 days and must be renewed ([Graph docs](https://learn.microsoft.com/graph/api/resources/subscription)); polling every few minutes as fallback.
 - Filter before download, using the source's include/exclude rules (see [Path rules](#path-rules-include-and-exclude), issue #64): photos and videos are excluded via **excluded paths**. Scans also exist as JPG/PNG, so images in included folders are indexed normally. If a photo does end up there, it can be ignored; optionally a heuristic detects such photos automatically (camera EXIF data, no recognizable text after OCR) and skips them.
 
@@ -126,37 +126,31 @@ When a file source is added (a OneDrive, a SharePoint library, a local folder â€
 
 **Preview:** while adding or editing a source, a dry run shows how many files (and example paths) would be included and excluded, and a test field answers "would this path be indexed?".
 
-## Duplicates (same content in several places)
+## One file, one document
 
-Decision (owner, 2026-12-20): files with identical content are recognized as duplicates and always share the same attributes. Technically: **one paperless document with several locations**.
+Decision (owner, 2026-12-24, #188): **every file in a source is a document of its own.** Files with the same content are separate documents, as with upstream's default handling of duplicates: the tab "Duplicates" of a document and the filter in the document list show them, because both compare checksums. This replaces the decision of 2026-12-20 (one document with several locations), which caused too many special cases once files can be renamed, moved and deleted by paperless (#187).
 
-**Model:** a document has 1..n `DocumentLocation` rows (drive, external ID, path, ETag/cTag, hashes, status). Tags, correspondent, document type, custom fields, notes, permissions etc. live on the document, so all locations are automatically in sync. OCR, archive and thumbnail exist once.
+**Model:** an indexed document has exactly one `DocumentLocation` that exists (drive, external ID, path, ETag/cTag, hashes, status). Tags, text, archive PDF and thumbnail belong to that file only.
 
-**Grouping key:** content hash plus size. Each location stores SHA-256 (computed when the file is downloaded or read locally) and, where available, the source's own hash (Graph `quickXorHash`; computed locally for local sources so local and OneDrive copies match too). A new file whose hash matches an existing document is attached as an additional location **without downloading or OCR** when the source supplies a hash.
+**Moved by hand:** a file that a user moves keeps its document. Within a source the adapter tells (stable IDs, inodes). Between sources, a move looks like a new file plus a deleted one; what tells it from a copy is whether the old file still exists. See [Moved files](INDEXING.md#moved-files).
 
-**Move/rename detection stays unambiguous:**
+| Event                        | Effect                                                       |
+| ---------------------------- | ------------------------------------------------------------ |
+| Created                      | New document, or the document of a file that was moved here  |
+| Moved/renamed                | Update the location's path                                   |
+| Content modified             | New version of its own document, whatever the new content is |
+| Deleted / excluded by a rule | The document goes to the trash                               |
 
-- Sources with stable IDs (OneDrive/SharePoint): per location by drive ID + item ID; the hash is not involved.
-- Sources without stable IDs (local folder): inode+device first, then hash. If several identical files move at once, the assignment between them can be ambiguous, but it does not matter: all candidates belong to the same document, only the paths of its locations are updated.
+**Documents from before #188** that stood for several files are split once in the background, see [Splitting existing documents](INDEXING.md#splitting-existing-documents).
 
-**Events per location:**
+**REST API:** unchanged. `/api/sources/documents/{id}/` tells where the file of a document is.
 
-| Event                                  | Effect                                                                                                                                                                                                                         |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Created, hash already known            | Add location to the existing document.                                                                                                                                                                                         |
-| Created, new hash                      | New document (normal consume).                                                                                                                                                                                                 |
-| Moved/renamed                          | Update the location's path.                                                                                                                                                                                                    |
-| Content of one location modified       | The location leaves the group: if its new hash matches another document it joins that one, otherwise a new document is created that starts with a copy of the old document's metadata. The remaining locations stay untouched. |
-| Deleted / newly excluded by path rules | Remove the location. The document goes to the trash only when its last location is gone.                                                                                                                                       |
-
-**REST API:** unchanged. The document list shows each content once; `/download/` streams from the preferred present location (configurable source priority, falls back to the next location if one is unreachable). The list of locations is available via the additional `/api/sources/documents/{id}/` endpoint and in the document detail view.
-
-**Uploads:** an upload whose content already exists keeps upstream's duplicate handling (rejected with a reference to the existing document); it is not written to the source a second time.
+**Uploads** keep upstream's duplicate handling (`PAPERLESS_CONSUMER_DELETE_DUPLICATES`); the setting has no effect on files from sources.
 
 ## Changes in the fork
 
 - Encapsulated Django apps: a core (e.g. `sources`) and one adapter per source (e.g. `sources_onedrive` with OAuth, delta sync as a Celery task, webhook endpoint, fetch, upload).
-- Upstream rejects duplicate checksums in the consumer (`pre_check_duplicate`); for source files this check is replaced by attaching a location to the existing document.
+- Upstream rejects duplicate checksums in the consumer (`pre_check_duplicate`); for files from sources this check is skipped.
 - Upstream accesses the original directly via `source_path` in about 15 places (files) (consumer, download view, bulk edit, sanity checker, export, workflows â€¦). These accesses should go through **one** helper that returns a temporary copy for Graph documents.
 - Features that modify the original (rotate/delete pages, merge/split) are blocked for OneDrive documents or only create new documents.
 - Automatic renaming/moving (`FILENAME_FORMAT`, storage paths for existing documents) is disabled.

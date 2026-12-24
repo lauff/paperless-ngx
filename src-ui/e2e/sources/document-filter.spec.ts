@@ -36,17 +36,21 @@ test('filters the document list by source', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Source', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Business OneDrive' }).click()
-  await expect(page).toHaveURL(/source_drive__id__all=901/)
+  await expect(page).toHaveURL(/source_drive__id__in=901/)
   await expect(list).toHaveText(/0 documents|no documents/i)
 
-  // "Any" of two sources
+  // in one of two sources
   await page.getByRole('menuitem', { name: 'Scans' }).click()
+  await expect(page).toHaveURL(/source_drive__id__in=(?:901,902|902,901)/)
+
+  // in neither of them
   await page
     .locator('pngx-filter-editor')
     .getByTitle('Source', { exact: true })
-    .getByText('Any')
+    .getByText('Exclude')
     .click()
-  await expect(page).toHaveURL(/source_drive__id__in=(?:901,902|902,901)/)
+  await expect(page).toHaveURL(/source_drive__id__none=(?:901,902|902,901)/)
+  await expect(list).toHaveText(/61 documents/)
 
   await page.getByRole('button', { name: 'Reset filters' }).first().click()
   await expect(list).toHaveText(/61 documents/)

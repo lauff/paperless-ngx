@@ -1,10 +1,8 @@
 """The event handler that keeps the index in line with a source (#33, #34).
 
-Every change event reported by an adapter is handled **per location**; the
-``Document`` is the content shared by all locations (see
-:mod:`sources.duplicates`). Nothing here writes to a source: files are only
-read through ``adapter.fetch()`` into a temporary copy that the consumer
-borrows.
+Every file is a document of its own (#188). Nothing here writes to a source:
+files are only read through ``adapter.fetch()`` into a temporary copy that the
+consumer borrows.
 
 Per event:
 
@@ -12,19 +10,17 @@ Per event:
    ignored files (by external ID) and file types the installed parsers
    support. A filtered file that is already indexed is treated as deleted
    ("newly excluded"); the file itself is never touched.
-2. **Deleted:** the location is marked deleted. The document goes to the
-   paperless trash when its last present location is gone and paperless
-   holds no original of its own. A matching file that reappears restores it.
+2. **Deleted:** the location is marked deleted and the document goes to the
+   paperless trash, unless the file was only moved (:mod:`sources.moves`) or
+   paperless holds an original of its own. A file that reappears restores it.
 3. **Known file, same content:** path, name and metadata of the location are
    updated (move/rename), no reprocessing.
-4. **Known file, new content:** if the new content matches another document
-   (source hash, before download), the location moves there. Otherwise, if
-   the document has other locations, the file splits off into a new document
-   that starts with a copy of the old metadata; if it was the only location,
-   the new content becomes a new version of the document (metadata kept).
-5. **New file:** attached to an existing document when size + source hash
-   match (no download); otherwise queued for index-only consumption, which
-   attaches it to an identical document by SHA-256 or creates a new one.
+4. **Known file, new content:** always a new version of its own document
+   (metadata kept).
+5. **New file:** queued. The feeder then checks whether it is a known file
+   that was moved here (:func:`sources.moves.resolve`), if possible before
+   downloading it; everything else becomes a new document, also if another
+   file has the same content.
    If the drive has the photo heuristic enabled (#36), a new image that
    looks like a photo is not consumed but recorded as ignored (reason
    ``heuristic``), see :mod:`sources.photos`.
@@ -40,6 +36,7 @@ and a file queued twice ends up as one location.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import os
 import posixpath
@@ -50,19 +47,22 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 from django.db import transaction
+from django.utils import timezone
 
 from documents.data_models import ConsumableDocument
 from documents.data_models import DocumentMetadataOverrides
 from documents.data_models import DocumentSource
 from documents.parsers import get_supported_file_extensions
+from documents.utils import compute_checksum
 from sources import backlog
 from sources import conf
+from sources import moves
+from sources import outbox
 from sources.access import BORROWED_DIR
 from sources.adapters import ChangeType
 from sources.consumer import LocationSpec
-from sources.duplicates import find_duplicate
-from sources.duplicates import store_location
 from sources.handlers import EventHandler
+from sources.locations import store_location
 from sources.models import DocumentLocation
 from sources.models import IgnoredItem
 from sources.models import PendingItem
@@ -84,6 +84,11 @@ if TYPE_CHECKING:
 logger = logging.getLogger("paperless.sources.indexer")
 
 PendingKind = PendingItem.Kind
+
+#: Pause before a file is looked at again that may be a running upload.
+UPLOAD_CHECK_SECONDS = 60
+#: How often a file is matched again after another copy took over its document.
+MOVE_RETRIES = 5
 
 
 def dispatch_consume(
@@ -119,6 +124,7 @@ def spec_item(spec: LocationSpec) -> SourceItem:
         size=spec.size,
         etag=spec.etag or None,
         ctag=spec.ctag or None,
+        sha256=spec.sha256 or None,
         source_hash=spec.source_hash or None,
         modified=spec.modified,
     )
@@ -174,7 +180,10 @@ class IndexingHandler(EventHandler):
         reason = self.filter_reason(item)
         if reason:
             backlog.discard(self.drive, item.external_id, item.path)
-            if location is not None and self._remove(location) == "deleted":
+            if (
+                location is not None
+                and self._remove(location, vanished=False) == "deleted"
+            ):
                 return "excluded"
             return reason
         if location is None:
@@ -191,7 +200,7 @@ class IndexingHandler(EventHandler):
             .exclude(external_id__in=seen_external_ids)
         )
         backlog.discard_unseen(self.drive, seen_external_ids)
-        return sum(1 for location in list(gone) if self._remove(location) == "deleted")
+        return sum(1 for location in list(gone) if self._remove(location) != "skipped")
 
     # --- filter (#33) ----------------------------------------------------
 
@@ -230,6 +239,7 @@ class IndexingHandler(EventHandler):
             size=item.size,
             source_hash=item.source_hash or "",
             modified=item.modified,
+            sha256=item.sha256 or "",
             location_id=location_id,
         )
 
@@ -252,12 +262,29 @@ class IndexingHandler(EventHandler):
             return item.modified != location.modified
         return False
 
-    def _pre_download_match(self, item: SourceItem) -> Document | None:
-        if item.sha256:
-            return find_duplicate(size=item.size, sha256=item.sha256)
-        if item.source_hash and item.size is not None:
-            return find_duplicate(size=item.size, source_hash=item.source_hash)
-        return None
+    def _same_file_with_new_id(self, item: SourceItem) -> DocumentLocation | None:
+        """The indexed file at the same path with the same content.
+
+        External IDs can change without the file (e.g. a folder that was
+        mounted again or restored from a backup); a path holds only one file.
+        """
+        content = DocumentLocation.global_objects.filter(size=item.size)
+        if item.size is not None and item.sha256:
+            content = content.filter(sha256=item.sha256)
+        elif item.size is not None and item.source_hash:
+            content = content.filter(source_hash=item.source_hash)
+        else:
+            return None
+        return (
+            content.filter(
+                drive=self.drive,
+                path=item.path,
+                status=DocumentLocation.Status.PRESENT,
+            )
+            .exclude(external_id=item.external_id)
+            .select_related("document")
+            .first()
+        )
 
     def _orphaned(self, document: Document) -> bool:
         """No present location left and no original stored by paperless."""
@@ -275,11 +302,15 @@ class IndexingHandler(EventHandler):
 
     # --- event handling (#34) ---------------------------------------------
 
-    def _remove(self, location: DocumentLocation) -> str:
+    def _remove(self, location: DocumentLocation, *, vanished: bool = True) -> str:
+        """The file is gone, or (not ``vanished``) no longer to be indexed."""
         if location.status == DocumentLocation.Status.DELETED:
             return "skipped"
         location.status = DocumentLocation.Status.DELETED
-        location.save(update_fields=["status"])
+        location.gone_at = timezone.now()
+        location.save(update_fields=["status", "gone_at"])
+        if vanished and moves.follow_copy(location):
+            return "moved"
         from documents.models import Document
 
         document = Document.global_objects.get(pk=location.document_id)
@@ -298,54 +329,43 @@ class IndexingHandler(EventHandler):
             return self._modified(location, item)
         moved = location.path != item.path
         reappeared = location.status != DocumentLocation.Status.PRESENT
-        store_location(
-            location.document,
-            self._spec(item, location.pk),
-            sha256=location.sha256,
-        )
+        store_location(location.document, self._spec(item, location.pk))
         if reappeared:
             return "restored"
         return "moved" if moved else "unchanged"
 
     def _modified(self, location: DocumentLocation, item: SourceItem) -> str:
-        from documents.models import Document
-
-        old = Document.global_objects.get(pk=location.document_id)
-        old = old.root_document if old.root_document_id else old
-        match = self._pre_download_match(item)
-        if match is not None and match.pk != old.pk:
-            store_location(match, self._spec(item, location.pk))
-            self._trash_if_orphaned(old)
-            return "attached"
-        others = (
-            DocumentLocation.objects.filter(
-                document=old,
-                status=DocumentLocation.Status.PRESENT,
+        if location.status == DocumentLocation.Status.DELETED:
+            if location.path != item.path:
+                # Another file that got the ID of a deleted one (e.g. an inode).
+                location.external_id = ""
+                location.save(update_fields=["external_id"])
+                return self._new(item)
+            # The file is back with new content; keep the old fingerprint, so
+            # it still counts as changed until the new version is indexed.
+            store_location(
+                location.document,
+                dataclasses.replace(
+                    LocationSpec.of(location),
+                    location_id=location.pk,
+                ),
             )
-            .exclude(pk=location.pk)
-            .exists()
-        )
-        if others or old.deleted_at is not None or old.filename:
-            # Split off: a new document with a copy of the old metadata.
-            self._enqueue(
-                self._spec(item, location.pk),
-                kind=PendingKind.SPLIT,
-                document_id=old.pk,
-            )
-            return "split"
-        # The only file of the document changed: new version, metadata kept.
         self._enqueue(
             self._spec(item, location.pk),
             kind=PendingKind.MODIFIED,
-            document_id=old.pk,
+            document_id=location.document_id,
         )
         return "modified"
 
     def _new(self, item: SourceItem) -> str:
-        match = self._pre_download_match(item)
-        if match is not None:
-            store_location(match, self._spec(item), sha256=item.sha256 or "")
-            return "attached"
+        same = self._same_file_with_new_id(item)
+        if same is not None and same.deleted_at is not None:
+            same.external_id = item.external_id
+            same.save(update_fields=["external_id"])
+            return "trashed"
+        if same is not None:
+            store_location(same.document, self._spec(item, same.pk))
+            return "unchanged"
         self._enqueue(self._spec(item))
         return "queued"
 
@@ -419,8 +439,6 @@ class IndexingHandler(EventHandler):
 
     def consume_pending(self, pending: PendingItem) -> None:
         """Download a backlog file and dispatch its consumption (feeder)."""
-        from documents.models import Document
-
         spec = backlog.spec_from_json(pending.spec, token=pending.token)
         item = spec_item(spec)
         if (
@@ -431,46 +449,94 @@ class IndexingHandler(EventHandler):
             ).exists()
         ):
             # Ignored while a sync was running that still queued it (#175).
-            PendingItem.objects.filter(pk=pending.pk, token=pending.token).delete()
+            self._drop(pending)
             return
-        document = None
-        if pending.document_id is not None:
-            document = Document.global_objects.filter(pk=pending.document_id).first()
-        if pending.kind == PendingKind.SPLIT and document is not None:
-            self._queue(
-                item,
-                spec,
-                overrides=DocumentMetadataOverrides.from_document(document),
+        if pending.kind == PendingKind.MODIFIED:
+            location = (
+                DocumentLocation.global_objects.filter(pk=spec.location_id)
+                .select_related("document")
+                .first()
             )
-        elif pending.kind == PendingKind.MODIFIED and document is not None:
-            self._queue(item, spec, root_document_id=document.pk)
-        else:
-            copy = self.borrow(item)
-            try:
-                if self._looks_like_photo(item, copy):
-                    # Ignored from now on; nothing left to consume.
-                    PendingItem.objects.filter(
-                        pk=pending.pk,
-                        token=pending.token,
-                    ).delete()
+            if location is not None:
+                if location.document.deleted_at is not None:
+                    # In the trash since it was queued.
+                    self._drop(pending)
                     return
-                self._queue(item, spec, copy=copy)
-            except BaseException:
-                copy.unlink(missing_ok=True)
-                raise
+                self._queue(item, spec, root_document_id=location.document_id)
+                return
+            spec = dataclasses.replace(spec, location_id=None)
+        self._consume_new(pending, item, spec)
+
+    @staticmethod
+    def _drop(pending: PendingItem) -> None:
+        PendingItem.objects.filter(pk=pending.pk, token=pending.token).delete()
+
+    def _consume_new(
+        self,
+        pending: PendingItem,
+        item: SourceItem,
+        spec: LocationSpec,
+    ) -> None:
+        known = self._location(item)
+        if known is not None:
+            # Indexed since it was queued, e.g. an upload of paperless itself.
+            backlog.complete(pending.token)
+            self._known(known, item)
+            return
+        if outbox.expects(self.drive, item):
+            backlog.hold(pending, seconds=UPLOAD_CHECK_SECONDS)
+            return
+        if self._handled_as_move(pending, spec):
+            return
+        copy = self.borrow(item)
+        try:
+            sha256 = compute_checksum(copy)
+            if sha256 != spec.sha256:  # not known before the download
+                spec = dataclasses.replace(spec, sha256=sha256)
+                if self._handled_as_move(pending, spec):
+                    copy.unlink(missing_ok=True)
+                    return
+            if self._looks_like_photo(item, copy):
+                # Ignored from now on; nothing left to consume.
+                self._drop(pending)
+                return
+            self._queue(item, spec, copy=copy)
+        except BaseException:
+            copy.unlink(missing_ok=True)
+            raise
+
+    def _handled_as_move(self, pending: PendingItem, spec: LocationSpec) -> bool:
+        """Whether the file was moved here, or has to wait to find that out."""
+        for _ in range(MOVE_RETRIES):
+            decision = moves.resolve(spec)
+            if decision.take_over is None:
+                break
+            if moves.take_over(decision.take_over, spec) is not None:
+                return True
+            # Another copy of the file was faster: look again.
+        if decision.wait_for is None:
+            return False
+        since = pending.waiting_since
+        if since is not None and timezone.now() - since >= moves.MOVE_WINDOW:
+            logger.info(
+                "%s waited long enough for %s, indexing it as a new document",
+                spec.path,
+                decision.wait_for,
+            )
+            return False
+        backlog.hold(pending, spec=spec, waiting_for=decision.wait_for)
+        return True
 
     def _queue(
         self,
         item: SourceItem,
         spec: LocationSpec,
         *,
-        overrides: DocumentMetadataOverrides | None = None,
         root_document_id: int | None = None,
         copy: Path | None = None,
     ) -> None:
         copy = copy if copy is not None else self.borrow(item)
-        overrides = overrides or DocumentMetadataOverrides()
-        overrides.filename = item.name
+        overrides = DocumentMetadataOverrides(filename=item.name)
         if root_document_id is None:  # a new version keeps the document's
             set_initial_permissions(overrides, self.drive)
         input_doc = ConsumableDocument(

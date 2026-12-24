@@ -52,23 +52,13 @@
     <div class="card-body py-2">
       <div class="small fw-semibold mb-1">
         <pngx-bs-icon name="hdd-stack" class="me-1"></pngx-bs-icon>
-        @if (sources().duplicate) {
-          <ng-container i18n="@@sources.locations.titleMany">Original in {{ sources().locations.length }} places</ng-container>
-        } @else {
-          <ng-container i18n="@@sources.locations.title">Original in a source</ng-container>
-        }
+        <ng-container i18n="@@sources.locations.title">Original in a source</ng-container>
       </div>
-      @if (sources().duplicate) {
-        <p class="small text-muted mb-1 duplicate-note" i18n="@@sources.locations.duplicateNote">The same content exists in several places. They share this document; changes apply to all of them.</p>
-      }
       <ul class="list-unstyled small mb-0">
         @for (location of sources().locations; track location.id) {
           <li class="d-flex align-items-center flex-wrap gap-1 py-1 location">
             <span class="text-muted">{{ location.drive_name }}:</span>
             <span class="font-monospace text-break me-1">{{ location.path }}</span>
-            @if (location.preferred) {
-              <span class="badge text-bg-primary preferred" i18n="@@sources.locations.preferred">used</span>
-            }
             @switch (location.status) {
               @case ('present') {}
               @case ('deleted') {

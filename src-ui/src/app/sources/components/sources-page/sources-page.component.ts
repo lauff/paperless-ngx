@@ -25,6 +25,7 @@ import {
   SourceAccount,
   SourceAdapterType,
   SourceDrive,
+  SplitProgress,
   accountLabel,
   accountSecondaryName,
   duplicateNameMessage,
@@ -88,6 +89,8 @@ export class SourcesPageComponent implements OnInit {
   readonly accounts = signal<SourceAccount[]>([])
   readonly drives = signal<SourceDrive[]>([])
   readonly adapters = signal<SourceAdapterType[]>([])
+  /** Giving every file its own document, or the result (#188). */
+  readonly splitting = signal<SplitProgress | null>(null)
   readonly syncing = signal<Set<number>>(new Set())
   /** Drive whose name is being edited, its draft and error. */
   readonly renaming = signal<number | null>(null)
@@ -108,6 +111,10 @@ export class SourcesPageComponent implements OnInit {
     () =>
       this.drives().some((d) => d.health === 'removing') ||
       this.accounts().some((a) => a.removing)
+  )
+
+  readonly splitRunning = computed(
+    () => !!this.splitting() && !this.splitting().finished_at
   )
 
   /** Windows PCs are listed in their own card, not as accounts. */
@@ -147,6 +154,7 @@ export class SourcesPageComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
         if (!this.loading() && this.removalRunning()) this.refreshRemoval()
+        if (!this.loading() && this.splitRunning()) this.refreshSplit()
       })
   }
 
@@ -172,6 +180,14 @@ export class SourcesPageComponent implements OnInit {
     })
   }
 
+  /** Reloads the progress of the split, quietly. */
+  private refreshSplit() {
+    this.sourcesService.status().subscribe({
+      next: (status) => this.splitting.set(status.splitting ?? null),
+      error: () => {},
+    })
+  }
+
   reload() {
     this.loading.set(true)
     forkJoin({
@@ -182,6 +198,7 @@ export class SourcesPageComponent implements OnInit {
     }).subscribe({
       next: ({ status, accounts, drives, adapters }) => {
         this.enabled.set(status.enabled)
+        this.splitting.set(status.splitting ?? null)
         this.accounts.set(accounts)
         this.drives.set(drives)
         this.adapters.set(adapters)
@@ -483,6 +500,20 @@ export class SourcesPageComponent implements OnInit {
   /** Files waiting or being consumed. */
   backlogActive(backlog: BacklogProgress | undefined): boolean {
     return !!backlog && backlog.pending + backlog.processing > 0
+  }
+
+  /** Like `backlogActive`, without files that wait for another source. */
+  backlogWorking(backlog: BacklogProgress): boolean {
+    return backlog.pending - (backlog.held ?? 0) + backlog.processing > 0
+  }
+
+  /** Why files wait although nothing else is to be done (#188). */
+  heldText(backlog: BacklogProgress): string {
+    const count = backlog.held
+    const names = (backlog.held_for ?? []).join(', ')
+    return names
+      ? $localize`:@@sources.backlog.heldFor:Files possibly moved from ${names}:names:, waiting for that source up to 24 h: ${count}:count:`
+      : $localize`:@@sources.backlog.held:Files possibly moved from a source that cannot be reached, waiting for it up to 24 h: ${count}:count:`
   }
 
   /** Anything to show: work left or failed files. */

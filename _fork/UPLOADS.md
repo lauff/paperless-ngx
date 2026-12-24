@@ -33,9 +33,9 @@ waiting ──approve──> queued ──task──> uploading ──> done
 
 ## No second upload, no duplicate import
 
-- **Sync sees the new file** (webhook right after the upload, or the next run): its content equals the document's checksum, so the sync attaches it as a location of the uploaded document instead of importing it (`sources.duplicates`, by SHA-256 or after consumption via `stop_if_duplicate`). If the switch-over has not happened yet, it later updates the same location row (same drive and external ID).
+- **Sync sees the new file** (webhook right after the upload, or the next run): once the switch-over is done, the sync knows the file by its ID. Before that, the file is queued like any new one, but the backlog leaves it alone while an upload to that drive with the same file name and size is running (`outbox.expects`).
 - **One upload at a time:** a lock per outbox entry; a second task for the same entry returns `busy`.
-- **Crash between upload and switch-over:** the entry is still `uploading` with its target recorded. The next attempt syncs the target drive first. If the file is there, it is attached and the entry is finished without uploading again; if the sync queued new files whose consumption may still attach it, the task waits and checks again; only if the file is not there it is uploaded again.
+- **Crash between upload and switch-over:** the entry is still `uploading` with its target recorded, and with the ID of the new file as soon as the source has confirmed it. The next attempt syncs the target drive first. A file with the recorded ID is taken over wherever it is now. Without an ID, only a file with the document's content at the recorded target counts (also with a number added because of a name conflict); an identical file elsewhere is never mistaken for the upload (#188). If neither is there, the document is uploaded again.
 - **Trash:** moving a waiting document to the trash also hides its outbox entry; restoring the document brings it back.
 
 ## REST API
