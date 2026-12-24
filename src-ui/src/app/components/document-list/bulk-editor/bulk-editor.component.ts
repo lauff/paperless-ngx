@@ -434,7 +434,8 @@ export class BulkEditorComponent
     selectionModel.init(selectionData)
   }
 
-  private getSelectionQuery(): DocumentSelectionQuery {
+  // FORK(sources): not private, the template opens a dialog with it
+  getSelectionQuery(): DocumentSelectionQuery {
     if (this.list.allSelected) {
       return {
         all: true,

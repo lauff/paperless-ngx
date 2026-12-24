@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core'
 import { Observable } from 'rxjs'
 import { environment } from 'src/environments/environment'
 import { DriveFilterOption } from '../data/source-filter'
+import { DocumentSelectionQuery } from 'src/app/services/rest/document.service'
 import {
   AvailableDrive,
   DocumentSources,
@@ -34,6 +35,8 @@ import {
   SourcePermissions,
   SourcePermissionsUpdate,
   SourcesStatus,
+  StorageMovePlan,
+  StorageMoveResult,
 } from '../data/sources'
 import {
   StoragePathTarget,
@@ -436,6 +439,22 @@ export class SourcesService {
       this.url(`file-deletions/${decision}/`),
       selection
     )
+  }
+
+  /** What moving the documents to their storage path would do. */
+  previewStorageMoves(
+    selection: DocumentSelectionQuery
+  ): Observable<StorageMovePlan> {
+    return this.http.post<StorageMovePlan>(
+      this.url('storage-moves/preview/'),
+      selection
+    )
+  }
+
+  moveToStoragePath(documents: number[]): Observable<StorageMoveResult> {
+    return this.http.post<StorageMoveResult>(this.url('storage-moves/'), {
+      documents,
+    })
   }
 
   indexedDocuments(documents: number[]): Observable<IndexedDocuments> {

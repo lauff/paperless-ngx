@@ -26,6 +26,7 @@ from sources import naming
 from sources import ownership
 from sources import problems
 from sources import services
+from sources import sorting
 from sources import storage_paths
 from sources import targets
 from sources.adapters import normalize_path
@@ -1255,6 +1256,51 @@ class FileChangeSummarySerializer(serializers.Serializer):
     )
 
 
+class PlannedMoveSerializer(serializers.Serializer):
+    """A file that "Move to storage path" would move (#195)."""
+
+    document = serializers.IntegerField(source="document.pk")
+    title = serializers.CharField(source="document.title")
+    kind = serializers.ChoiceField(choices=FileOperation.Kind.choices)
+    drive_name = serializers.SerializerMethodField(
+        help_text="The source it goes to; null for the storage of Paperless.",
+    )
+    old_drive_name = serializers.CharField(allow_null=True)
+    old_path = serializers.CharField(allow_blank=True)
+    new_path = serializers.CharField(source="target.path")
+    waiting = serializers.BooleanField(
+        help_text="Has an inbox tag, moves when that is removed.",
+    )
+    identical_file = serializers.CharField(allow_null=True)
+
+    def get_drive_name(self, move: sorting.Move) -> str | None:
+        return None if move.target.to_paperless else move.target.drive.name
+
+
+class UnmovableFileSerializer(serializers.Serializer):
+    document = serializers.IntegerField(source="document.pk")
+    title = serializers.CharField(source="document.title")
+    path = serializers.CharField(allow_blank=True)
+    reason = serializers.CharField()
+
+
+class StorageMovePlanSerializer(serializers.Serializer):
+    moves = PlannedMoveSerializer(many=True)
+    refused = UnmovableFileSerializer(many=True)
+    in_place = serializers.IntegerField(
+        help_text="Files that are where their storage path wants them already.",
+    )
+    needs_confirmation = serializers.BooleanField(
+        help_text="More files than the limit for large changes: an admin has to "
+        "confirm them.",
+    )
+
+
+class StorageMoveResultSerializer(serializers.Serializer):
+    count = serializers.IntegerField(help_text="Files that are going to be moved.")
+    needs_confirmation = serializers.BooleanField()
+
+
 class FileChangeDecisionSerializer(serializers.Serializer):
     """Either single documents or everything that is waiting."""
 
@@ -1417,4 +1463,7 @@ class IndexedDocumentsSerializer(serializers.Serializer):
     )
     sources_delete_files = serializers.BooleanField(
         help_text="Whether any source deletes files together with their documents.",
+    )
+    can_move_files = serializers.BooleanField(
+        help_text='Whether "Move to storage path" can have any effect.',
     )

@@ -1,6 +1,8 @@
 import { signal } from '@angular/core'
 import { TestBed } from '@angular/core/testing'
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { of, Subject, throwError } from 'rxjs'
+import { StorageMovesDialogComponent } from '../components/storage-moves-dialog/storage-moves-dialog.component'
 import { IndexedDocuments } from '../data/sources'
 import {
   MAX_CHECKED_SELECTION,
@@ -63,18 +65,47 @@ describe('SourcesSelectionService', () => {
     expect(indexedDocuments).toHaveBeenCalledTimes(2)
   })
 
-  it('does not ask on close, for empty, "select all" or huge selections', () => {
+  it('does not ask on close or for an empty selection', () => {
     service.check(false, new Set([100]))
     service.check(true, new Set())
     service.check(true, undefined)
+    expect(indexedDocuments).not.toHaveBeenCalled()
+  })
+
+  it('does not check the documents of "select all" or huge selections', () => {
     service.check(true, new Set([100]), true)
     expect(service.blocks(new Set([100]), 'rotate', true)).toBe(false)
     const huge = new Set(
-      Array.from({ length: MAX_CHECKED_SELECTION + 1 }, (_, i) => i + 100)
+      Array.from({ length: MAX_CHECKED_SELECTION + 1 }, (_, i) => i)
     )
     service.check(true, huge)
     expect(service.blocks(huge, 'rotate')).toBe(false)
-    expect(indexedDocuments).not.toHaveBeenCalled()
+    expect(indexedDocuments.mock.calls).toEqual([[[]], [[]]])
+  })
+
+  it('offers "Move to storage path" where it can have an effect', () => {
+    expect(service.canMove()).toBe(false)
+    indexedDocuments.mockReturnValue(
+      of({ indexed: [], blocked_operations: [], can_move_files: true })
+    )
+    service.check(true, new Set([1]))
+    expect(service.canMove()).toBe(true)
+    indexedDocuments.mockReturnValue(
+      of({ indexed: [], blocked_operations: [] })
+    )
+    service.check(true, undefined, true)
+    expect(service.canMove()).toBe(false)
+
+    const load = jest.fn()
+    const open = jest
+      .spyOn(TestBed.inject(NgbModal), 'open')
+      .mockReturnValue({ componentInstance: { load } } as any)
+    service.openMoveDialog({ documents: [1] })
+    expect(open).toHaveBeenCalledWith(
+      StorageMovesDialogComponent,
+      expect.anything()
+    )
+    expect(load).toHaveBeenCalledWith({ documents: [1] })
   })
 
   it('ignores an answer for an outdated selection', () => {

@@ -57,6 +57,8 @@ from documents.permissions import has_perms_owner_aware
 from documents.permissions import permitted_document_ids
 from documents.permissions import permitted_object_ids
 from documents.permissions import user_is_unrestricted
+from documents.serialisers import DocumentSelectionSerializer
+from documents.views import DocumentSelectionMixin
 from sources import conf
 from sources import deletion
 from sources import fileops
@@ -65,6 +67,7 @@ from sources import ownership
 from sources import problems
 from sources import removal
 from sources import services
+from sources import sorting
 from sources import splitting
 from sources import storage_paths
 from sources.adapters import RemovedTo
@@ -124,6 +127,8 @@ from sources.serialisers import SourceAccountSerializer
 from sources.serialisers import SourceDriveSerializer
 from sources.serialisers import SourcePermissionsSerializer
 from sources.serialisers import SourcesStatusSerializer
+from sources.serialisers import StorageMovePlanSerializer
+from sources.serialisers import StorageMoveResultSerializer
 from sources.serialisers import StoragePathTargetSerializer
 from sources.serialisers import StoragePathTargetsSerializer
 from sources.serialisers import UnsavedPreviewRequestSerializer
@@ -1347,6 +1352,87 @@ class FileChangeViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
         return Response({"count": fileops.reject(self._selected(request))})
 
 
+@extend_schema_view(
+    post=extend_schema(
+        operation_id="sources_storage_moves",
+        request=DocumentSelectionSerializer,
+        responses=StorageMoveResultSerializer,
+    ),
+)
+class StorageMoveView(DocumentSelectionMixin, APIView):
+    """Move documents to their storage path (#195).
+
+    ``POST storage-moves/preview/`` only says what would happen. Takes the same
+    selection as upstream's bulk operations.
+    """
+
+    permission_classes = (IsAuthenticated,)
+    preview = False
+
+    def _plan(self, request: Request) -> sorting.Plan:
+        user = request.user
+        if not user.has_perm("documents.change_document"):
+            raise PermissionDenied
+        if not conf.enabled():
+            raise Conflict(
+                detail={
+                    "detail": _("Syncing sources is switched off."),
+                    "code": "disabled",
+                },
+            )
+        serializer = DocumentSelectionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        ids = Document.objects.filter(
+            pk__in=self._resolve_document_ids(
+                user=user,
+                validated_data=serializer.validated_data,
+            ),
+        )
+        changeable = ids
+        if not user_is_unrestricted(user):
+            ids = ids.filter(pk__in=permitted_document_ids(user))
+            changeable = ids.filter(
+                pk__in=permitted_document_ids(user, perm="change_document"),
+            )
+        if ids.count() > sorting.MAX_DOCUMENTS:
+            raise ValidationError(
+                {
+                    "documents": _("Select at most %(count)s documents.")
+                    % {"count": sorting.MAX_DOCUMENTS},
+                },
+            )
+        return sorting.plan(
+            list(ids.values_list("pk", flat=True)),
+            changeable=changeable.values_list("pk", flat=True),
+        )
+
+    def post(self, request: Request) -> Response:
+        plan = self._plan(request)
+        if self.preview:
+            return Response(StorageMovePlanSerializer(plan).data)
+        return Response(
+            StorageMoveResultSerializer(
+                {
+                    "count": sorting.start(plan.moves),
+                    "needs_confirmation": plan.needs_confirmation,
+                },
+            ).data,
+        )
+
+
+@extend_schema_view(
+    post=extend_schema(
+        operation_id="sources_storage_moves_preview",
+        request=DocumentSelectionSerializer,
+        responses=StorageMovePlanSerializer,
+    ),
+)
+class StorageMovePreviewView(StorageMoveView):
+    """What moving documents to their storage path would do."""
+
+    preview = True
+
+
 class FileDeletionViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     """Files of deleted documents that wait for a confirmation or failed (#194)."""
 
@@ -1555,6 +1641,7 @@ class IndexedDocumentsView(APIView):
                     "sources_delete_files": SourceDrive.objects.filter(
                         mode=SourceDrive.Mode.MOVE_RENAME_DELETE,
                     ).exists(),
+                    "can_move_files": sorting.available(),
                 },
             ).data,
         )

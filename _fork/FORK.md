@@ -1,6 +1,6 @@
 # Fork: index-only paperless-ngx
 
-This fork (`lauff/paperless-ngx`) adapts paperless-ngx so that documents are **indexed in an existing, manually maintained folder structure** instead of being imported and moved into paperless' own storage.
+This fork (`lauff/paperless-ngx`) adapts paperless-ngx so that documents are **indexed in an existing folder structure** instead of being imported and moved into paperless' own storage. The structure can always be maintained by hand; if the owner allows it for a source, paperless also renames, moves and deletes files there.
 
 ## Goal
 
@@ -27,7 +27,7 @@ Target design, compared options and open points: [ARCHITECTURE.md](ARCHITECTURE.
 
 ## Required changes
 
-- **Read-only consumer:** reference files in the user's structure, don't copy or move them; never delete the source.
+- **Index-only consumer:** consuming a file of a source references it where it is; it is not copied, moved or deleted.
 - **Replace upstream's renaming/moving** for indexed documents with a queue of file operations that follows the mode of the source.
 - **Change tracking:** detect external moves, renames, modifications and deletions and update the index accordingly (update path, reprocess, mark as missing).
 - **Archive and thumbnails** in a separate directory outside the user's structure.
