@@ -271,4 +271,15 @@ describe('SourcesService', () => {
     expect(retry.request.method).toBe('POST')
     retry.flush({})
   })
+
+  it('previews and starts moving files to their storage path', () => {
+    service.previewStorageMoves({ all: true, filters: {} }).subscribe()
+    const preview = http.expectOne(`${base}storage-moves/preview/`)
+    expect(preview.request.body).toEqual({ all: true, filters: {} })
+    preview.flush({})
+    service.moveToStoragePath([3]).subscribe()
+    const start = http.expectOne(`${base}storage-moves/`)
+    expect(start.request.body).toEqual({ documents: [3] })
+    start.flush({})
+  })
 })

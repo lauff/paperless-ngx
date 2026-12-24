@@ -18,6 +18,8 @@ from sources.views import PathRuleViewSet
 from sources.views import SourceAccountViewSet
 from sources.views import SourceDriveViewSet
 from sources.views import SourcesStatusView
+from sources.views import StorageMovePreviewView
+from sources.views import StorageMoveView
 from sources.views import StoragePathsView
 from sources.views import StoragePathView
 
@@ -59,6 +61,12 @@ urlpatterns = [
         "documents/<int:document_id>/deleted-file/retry/",
         DeletedFileRetryView.as_view(),
         name="document-deleted-file-retry",
+    ),
+    path("storage-moves/", StorageMoveView.as_view(), name="storage-moves"),
+    path(
+        "storage-moves/preview/",
+        StorageMovePreviewView.as_view(),
+        name="storage-moves-preview",
     ),
     path("storage-paths/", StoragePathsView.as_view(), name="storage-paths"),
     path(

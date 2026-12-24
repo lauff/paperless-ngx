@@ -155,9 +155,9 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src-ui/src/app/components/document-detail/document-detail.component.ts` | 5 | Import the embedded locations component; source state service (import, inject); delete dialog notes what happens to the original in the source |
 | `src-ui/src/app/components/document-detail/document-detail.component.html` | 5 | Embed `pngx-sources-document-locations` in the details tab; disable PDF editor and remove password for indexed documents (two begin/end blocks) |
 | `src-ui/angular.json` | 0 | Load the fork's German strings (`src/locale/fork/messages.de_DE.xlf`) next to upstream's for `de-DE`; JSON has no comments |
-| `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.ts` | 3 | Selection check service (import, inject); delete dialog notes which files in the sources are deleted as well (#194) |
+| `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.ts` | 4 | Selection check service (import, inject); `getSelectionQuery` is not private, because the template opens "Move to storage path" with it (#195); delete dialog notes which files in the sources are deleted as well (#194) |
 | `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.spec.ts` | 2 | Test: the delete dialog asks about files in the sources (#194) |
-| `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.html` | 3 | Check the selection when the actions menu opens; disable rotate, merge and merge as versions for indexed documents (begin/end block) |
+| `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.html` | 3 | Check the selection when the actions menu opens; disable rotate, merge and merge as versions for indexed documents, offer "Move to storage path" (begin/end block) |
 | `src/documents/filters.py` | 2 | Source filters on `/api/documents/` (`SourceDocumentFilterSet` as base class, #142) |
 | `src/documents/serialisers.py` | 10 | Saved views accept the fork's source filter rule types (`add_source_rule_types`, no model change); OCR zone replacement and "Remove all whitespace" (#162) |
 | `src-ui/src/app/data/filter-rule-type.ts` | 2 | Append the fork's source filter rule types (`SOURCES_FILTER_RULE_TYPES`) |

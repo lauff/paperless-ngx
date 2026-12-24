@@ -15,8 +15,8 @@
         <target state="translated">Ersetzt den passenden Wert, \1 fügt die erste Gruppe des Regex ein. Leer lassen, um den Wert zu behalten.</target>
       </trans-unit>
       <trans-unit id="sources.actions.blocked" datatype="html">
-        <source>Not available: the original lives in a source and is never changed by Paperless.</source>
-        <target state="translated">Nicht verfügbar: Das Original liegt in einer Quelle und wird von Paperless nie verändert.</target>
+        <source>Not available: the original lives in a source, and Paperless never changes the content of these files.</source>
+        <target state="translated">Nicht verfügbar: Das Original liegt in einer Quelle, und Paperless verändert den Inhalt dieser Dateien nie.</target>
       </trans-unit>
       <trans-unit id="sources.add.account" datatype="html">
         <source>Account</source>
@@ -347,8 +347,8 @@
         <target state="translated">wartet auf andere Quellen</target>
       </trans-unit>
       <trans-unit id="sources.bulk.blocked" datatype="html">
-        <source>Not available: the selection contains documents indexed from a source. Paperless never changes their originals.</source>
-        <target state="translated">Nicht verfügbar: Die Auswahl enthält Dokumente aus einer Quelle. Paperless verändert deren Originale nie.</target>
+        <source>Not available: the selection contains documents indexed from a source. Paperless never changes the content of these files.</source>
+        <target state="translated">Nicht verfügbar: Die Auswahl enthält Dokumente aus einer Quelle. Paperless verändert den Inhalt dieser Dateien nie.</target>
       </trans-unit>
       <trans-unit id="sources.bulk.deleteFiles" datatype="html">
         <source>Files that are deleted in their sources as well: <x id="count" equiv-text="files"/>.</source>
@@ -705,6 +705,66 @@
       <trans-unit id="sources.mode.uploadOnly" datatype="html">
         <source>Upload Only</source>
         <target state="translated">Nur Upload</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.confirm" datatype="html">
+        <source>Files to be moved: <x id="count" equiv-text="count"/>. An administrator has to confirm this on the Sources page.</source>
+        <target state="translated">Dateien, die verschoben werden sollen: <x id="count" equiv-text="count"/>. Ein Administrator muss das auf der Quellen-Seite bestätigen.</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.count" datatype="html">
+        <source>Files that are renamed or moved: <x id="INTERPOLATION" equiv-text="{{ plan.moves.length }}"/>. No file is overwritten; if a name is taken, a number is added to it.</source>
+        <target state="translated">Dateien, die umbenannt oder verschoben werden: <x id="INTERPOLATION" equiv-text="{{ plan.moves.length }}"/>. Keine Datei wird überschrieben; ist ein Name vergeben, wird eine Nummer angehängt.</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.failed" datatype="html">
+        <source>The files could not be moved.</source>
+        <target state="translated">Die Dateien konnten nicht verschoben werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.inPlace" datatype="html">
+        <source>Already in their place: <x id="INTERPOLATION" equiv-text="{{ plan.in_place }}"/></source>
+        <target state="translated">Bereits am richtigen Ort: <x id="INTERPOLATION" equiv-text="{{ plan.in_place }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.moves.loading" datatype="html">
+        <source>Checking where the files belong…</source>
+        <target state="translated">Es wird geprüft, wohin die Dateien gehören …</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.menu" datatype="html">
+        <source>Move to storage path</source>
+        <target state="translated">An Speicherpfad verschieben</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.merges" datatype="html">
+        <source>Identical files in the target folder: <x id="INTERPOLATION" equiv-text="{{ merges() }}"/>. Only one file is kept, and the documents are merged.</source>
+        <target state="translated">Gleiche Dateien im Zielordner: <x id="INTERPOLATION" equiv-text="{{ merges() }}"/>. Es bleibt jeweils nur eine Datei, und die Dokumente werden zusammengeführt.</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.more" datatype="html">
+        <source>Show more</source>
+        <target state="translated">Mehr anzeigen</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.needsConfirmation" datatype="html">
+        <source>Because many files are affected, an administrator has to confirm this on the Sources page.</source>
+        <target state="translated">Weil viele Dateien betroffen sind, muss ein Administrator das auf der Quellen-Seite bestätigen.</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.none" datatype="html">
+        <source>There is nothing to move.</source>
+        <target state="translated">Es gibt nichts zu verschieben.</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.previewFailed" datatype="html">
+        <source>The preview could not be loaded.</source>
+        <target state="translated">Die Vorschau konnte nicht geladen werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.refused" datatype="html">
+        <source>Files that stay where they are: <x id="INTERPOLATION" equiv-text="{{ plan.refused.length }}"/></source>
+        <target state="translated">Dateien, die bleiben, wo sie sind: <x id="INTERPOLATION" equiv-text="{{ plan.refused.length }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.moves.start" datatype="html">
+        <source>Move files</source>
+        <target state="translated">Dateien verschieben</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.started" datatype="html">
+        <source>Files that are being moved: <x id="count" equiv-text="count"/></source>
+        <target state="translated">Dateien, die verschoben werden: <x id="count" equiv-text="count"/></target>
+      </trans-unit>
+      <trans-unit id="sources.moves.title" datatype="html">
+        <source>Move files to their storage path</source>
+        <target state="translated">Dateien an ihren Speicherpfad verschieben</target>
       </trans-unit>
       <trans-unit id="sources.operation.failed" datatype="html">
         <source>not possible</source>

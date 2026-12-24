@@ -469,13 +469,13 @@ def _evaluate(
     if location is not None and targets.is_current(location, target):
         _settle(operation, wish, Status.IDLE)
         return
-    operation.kind = _kind(location, target)
+    operation.kind = kind_of(location, target)
     if (operation.kind == Kind.STORE) != (last_kind == Kind.STORE):
         operation.file_name = ""  # a path in the source is not one in paperless
     _plan(operation, target, location, cause, released=is_released(document))
 
 
-def _kind(location: DocumentLocation | None, target: Target) -> str:
+def kind_of(location: DocumentLocation | None, target: Target) -> str:
     if location is None:
         return Kind.UPLOAD
     if target.to_paperless:
@@ -539,6 +539,28 @@ def _plan(
         operation.collected_at = timezone.now()
     operation.status = Status.COLLECTED
     operation.error = ""
+
+
+def move_to_target(document_id: int) -> bool:
+    """Move the file to its target although that did not change (#195).
+
+    Returns whether something is planned now.
+    """
+    document = Document.objects.filter(pk=document_id).first()
+    if document is None:
+        return False
+    operation, _created = FileOperation.objects.select_for_update(
+        of=("self",),
+    ).get_or_create(
+        document=document,
+        defaults={"kind": Kind.UPLOAD if document.filename else Kind.MOVE},
+    )
+    if operation.status not in {*PLANNED, Status.WAITING, Status.RUNNING}:
+        # Differs from anything that a document with a storage path can ask for.
+        operation.base_path = operation.base_name = ""
+        operation.save(update_fields=["base_path", "base_name", "modified"])
+    status = evaluate(document_id, again=True)
+    return status in {*PLANNED, Status.WAITING}
 
 
 def retry(operation: FileOperation) -> str | None:
