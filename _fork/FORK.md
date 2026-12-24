@@ -8,7 +8,7 @@ Use paperless-ngx with all its core features (OCR, full-text search, tags, corre
 
 ## Requirements
 
-1. **Files stay untouched.** Originals remain unchanged on disk or network share and continue to be managed manually. paperless moves, renames or deletes **nothing** in the user's structure.
+1. **The user's structure stays the place of the files.** Originals keep their content and can always be managed manually. What paperless may do with the files is set **per source** ([#187](https://github.com/lauff/paperless-ngx/issues/187), owner's decision of 2026-12-24): Read Only (default), Upload Only, Move-Rename, Move-Rename-Delete. Without such a permission it moves, renames or deletes **nothing**; it never overwrites a file. See [FILE_OPERATIONS.md](FILE_OPERATIONS.md).
 2. **Derived data is stored separately.** OCR archive PDFs, thumbnails and the search index live outside the user's structure.
 3. **The REST API stays compatible**, so mobile clients and AI tools (e.g. paperless-ai, paperless-gpt) keep working.
 4. **Keep upstream changes minimal**, so paperless-ngx updates are easy to pull in. Put new logic into separate modules/settings instead of rewriting existing code.
@@ -28,7 +28,7 @@ Target design, compared options and open points: [ARCHITECTURE.md](ARCHITECTURE.
 ## Required changes
 
 - **Read-only consumer:** reference files in the user's structure, don't copy or move them; never delete the source.
-- **Disable automatic renaming/moving** for indexed documents.
+- **Replace upstream's renaming/moving** for indexed documents with a queue of file operations that follows the mode of the source.
 - **Change tracking:** detect external moves, renames, modifications and deletions and update the index accordingly (update path, reprocess, mark as missing).
 - **Archive and thumbnails** in a separate directory outside the user's structure.
 - **Sanity checker** adapted to externally managed files (changes are expected, not an error).
@@ -36,7 +36,7 @@ Target design, compared options and open points: [ARCHITECTURE.md](ARCHITECTURE.
 
 ## Rejected alternatives
 
-- **Let paperless rebuild the structure** (storage paths / `FILENAME_FORMAT`): rejected because files are to remain managed manually.
+- **Let paperless rebuild the structure** (storage paths / `FILENAME_FORMAT`): rejected as the only way: files must also stay manageable by hand. Moving by storage path is available per source since #187.
 - **Pure search indexers** (sist2, fscrawler, Recoll): rejected because there are no mobile apps, no AI tools and no paperless ecosystem.
 
 ## Ideas

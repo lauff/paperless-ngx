@@ -1,6 +1,7 @@
-"""Safety net: paperless never writes below a source folder (#52).
+"""Safety net: upstream code never writes below a source folder (#52).
 
-Originals of indexed documents are only read. #49-#51 make sure no upstream
+Originals of indexed documents are only changed by the queue of file operations
+(:mod:`sources.fileops`) through the adapters. #49-#51 make sure no upstream
 code path is asked to change them. This module is the last line of defence
 in case an upstream update adds a new write path: the upstream helpers that
 move files and remove directories call :func:`ensure_not_in_source` before
@@ -8,8 +9,7 @@ touching anything, and the system check :func:`source_roots_check` refuses
 configurations where a source folder overlaps paperless' own directories.
 
 Only adapters whose files are on this machine have a folder to protect; they
-expose it as the classmethod ``protected_root(drive)``. Remote adapters
-(OneDrive/SharePoint) have no write operations at all.
+expose it as the classmethod ``protected_root(drive)``.
 """
 
 from __future__ import annotations

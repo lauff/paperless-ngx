@@ -258,7 +258,7 @@ Server → agent: updated `hints` or `heartbeat_interval`. → `configure_ack`.
 | `share_unknown`      | Share removed or disabled on the agent    | drive status "share missing"                     |
 | `busy`               | Too many streams / agent paused           | `Throttled(retry_after)`                         |
 | `no_space`           | Upload target full                        | upload retried later                             |
-| `upload_not_allowed` | Uploads not allowed for this share        | upload stays in the outbox                       |
+| `upload_not_allowed` | Uploads not allowed for this share        | upload waits in the queue                        |
 | `hash_mismatch`      | Upload data did not match `sha256`        | retry upload                                     |
 | `invalid_request`    | Malformed or unknown message              | bug, logged                                      |
 

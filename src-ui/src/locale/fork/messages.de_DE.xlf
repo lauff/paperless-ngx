@@ -354,6 +354,82 @@
         <source>Cancel</source>
         <target state="translated">Abbrechen</target>
       </trans-unit>
+      <trans-unit id="sources.changes.collected" datatype="html">
+        <source>These files are to be moved once all files of their source are indexed. You can already decide now.</source>
+        <target state="translated">Diese Dateien sollen verschoben werden, sobald alle Dateien ihrer Quelle indiziert sind. Du kannst schon jetzt entscheiden.</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.confirm" datatype="html">
+        <source>Carry out</source>
+        <target state="translated">Ausführen</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.confirmBold" datatype="html">
+        <source>Rename or move <x id="count" equiv-text="this.total()"/> files?</source>
+        <target state="translated"><x id="count" equiv-text="this.total()"/> Dateien umbenennen oder verschieben?</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.confirmMessage" datatype="html">
+        <source>No file is overwritten. If a name is taken, a number is added to it.</source>
+        <target state="translated">Keine Datei wird überschrieben. Ist ein Name vergeben, wird eine Nummer angehängt.</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.confirmTitle" datatype="html">
+        <source>Change files in the sources</source>
+        <target state="translated">Dateien in den Quellen ändern</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.confirmed" datatype="html">
+        <source>Files that are being renamed or moved: <x id="count" equiv-text="count"/></source>
+        <target state="translated">Dateien, die umbenannt oder verschoben werden: <x id="count" equiv-text="count"/></target>
+      </trans-unit>
+      <trans-unit id="sources.changes.failed" datatype="html">
+        <source>The changes of files could not be loaded or saved.</source>
+        <target state="translated">Die Änderungen an Dateien konnten nicht geladen oder gespeichert werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.identical" datatype="html">
+        <source>Same file as <x id="INTERPOLATION" equiv-text="{{ change.identical_file }}"/>: only that one is kept.</source>
+        <target state="translated">Gleiche Datei wie <x id="INTERPOLATION" equiv-text="{{ change.identical_file }}"/>: Nur diese bleibt.</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.merges" datatype="html">
+        <source>Identical files in the target folder: <x id="INTERPOLATION" equiv-text="{{ summary().merges }}"/>. Only one file is kept, and the documents are merged.</source>
+        <target state="translated">Gleiche Dateien im Zielordner: <x id="INTERPOLATION" equiv-text="{{ summary().merges }}"/>. Es bleibt jeweils nur eine Datei, und die Dokumente werden zusammengeführt.</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.reject" datatype="html">
+        <source>Leave as they are</source>
+        <target state="translated">So lassen</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.rejectBold" datatype="html">
+        <source>Leave <x id="count" equiv-text="this.total()"/> files where they are?</source>
+        <target state="translated"><x id="count" equiv-text="this.total()"/> Dateien dort lassen, wo sie sind?</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.rejectMessage" datatype="html">
+        <source>What was changed in Paperless is kept. A file is only renamed or moved after the next change of its document.</source>
+        <target state="translated">Was in Paperless geändert wurde, bleibt erhalten. Eine Datei wird erst nach der nächsten Änderung ihres Dokuments umbenannt oder verschoben.</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.rejectOne" datatype="html">
+        <source>Leave as it is</source>
+        <target state="translated">So lassen</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.rejectTitle" datatype="html">
+        <source>Leave files as they are</source>
+        <target state="translated">Dateien so lassen</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.rejected" datatype="html">
+        <source>Files that stay as they are: <x id="count" equiv-text="count"/></source>
+        <target state="translated">Dateien, die so bleiben: <x id="count" equiv-text="count"/></target>
+      </trans-unit>
+      <trans-unit id="sources.changes.show" datatype="html">
+        <source>Show files</source>
+        <target state="translated">Dateien anzeigen</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.title" datatype="html">
+        <source>Changes of files in the sources</source>
+        <target state="translated">Änderungen an Dateien in den Quellen</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.upload" datatype="html">
+        <source>Stored in Paperless so far</source>
+        <target state="translated">Bisher in Paperless gespeichert</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.waiting" datatype="html">
+        <source>More than <x id="INTERPOLATION" equiv-text="{{ summary().limit }}"/> files would be renamed or moved. Nothing happens until you confirm it.</source>
+        <target state="translated">Mehr als <x id="INTERPOLATION" equiv-text="{{ summary().limit }}"/> Dateien würden umbenannt oder verschoben. Es passiert nichts, bis du es bestätigst.</target>
+      </trans-unit>
       <trans-unit id="sources.close" datatype="html">
         <source>Close</source>
         <target state="translated">Schließen</target>
@@ -529,6 +605,70 @@
       <trans-unit id="sources.mode.uploadOnly" datatype="html">
         <source>Upload Only</source>
         <target state="translated">Nur Upload</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.failed" datatype="html">
+        <source>not possible</source>
+        <target state="translated">nicht möglich</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.hintConfirm" datatype="html">
+        <source>Many files are affected. An administrator has to confirm the change on the Sources page.</source>
+        <target state="translated">Es sind viele Dateien betroffen. Ein Administrator muss die Änderung auf der Seite „Quellen“ bestätigen.</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.hintInbox" datatype="html">
+        <source>The file is renamed or moved as soon as no inbox tag is left.</source>
+        <target state="translated">Die Datei wird umbenannt oder verschoben, sobald kein Posteingangs-Tag mehr gesetzt ist.</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.hintInboxUpload" datatype="html">
+        <source>The file is stored in the source as soon as no inbox tag is left. The storage path decides the target.</source>
+        <target state="translated">Die Datei wird in der Quelle abgelegt, sobald kein Posteingangs-Tag mehr gesetzt ist. Das Ziel bestimmt der Speicherpfad.</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.hintIndexing" datatype="html">
+        <source>The file is moved when all files of the source are indexed.</source>
+        <target state="translated">Die Datei wird verschoben, sobald alle Dateien der Quelle indiziert sind.</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.hintRefused" datatype="html">
+        <source>The change applies in Paperless only. The file in the source keeps its name and place.</source>
+        <target state="translated">Die Änderung gilt nur in Paperless. Die Datei in der Quelle behält Namen und Ort.</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.hintRefusedUpload" datatype="html">
+        <source>The file stays in Paperless.</source>
+        <target state="translated">Die Datei bleibt in Paperless.</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.move" datatype="html">
+        <source>Rename or move the file</source>
+        <target state="translated">Datei umbenennen oder verschieben</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.planned" datatype="html">
+        <source>planned</source>
+        <target state="translated">eingeplant</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.refused" datatype="html">
+        <source>only in Paperless</source>
+        <target state="translated">nur in Paperless</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.retry" datatype="html">
+        <source>Try again</source>
+        <target state="translated">Erneut versuchen</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.retryFailed" datatype="html">
+        <source>The operation could not be started again.</source>
+        <target state="translated">Der Vorgang konnte nicht erneut gestartet werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.running" datatype="html">
+        <source>running</source>
+        <target state="translated">läuft</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.target" datatype="html">
+        <source>Target:</source>
+        <target state="translated">Ziel:</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.upload" datatype="html">
+        <source>Upload to a source</source>
+        <target state="translated">Upload in eine Quelle</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.waiting" datatype="html">
+        <source>waiting</source>
+        <target state="translated">wartet</target>
       </trans-unit>
       <trans-unit id="sources.own.info" datatype="html">
         <source>Your accounts and sources. You decide who may view and edit their documents. Everything else is managed by an admin.</source>
@@ -1253,46 +1393,6 @@
       <trans-unit id="sources.test.noInclude" datatype="html">
         <source>No include rule matches.</source>
         <target state="translated">Keine Einschluss-Regel passt.</target>
-      </trans-unit>
-      <trans-unit id="sources.upload.approveFailed" datatype="html">
-        <source>The upload could not be started.</source>
-        <target state="translated">Der Upload konnte nicht gestartet werden.</target>
-      </trans-unit>
-      <trans-unit id="sources.upload.approved" datatype="html">
-        <source>The upload to the source has been started.</source>
-        <target state="translated">Der Upload in die Quelle wurde gestartet.</target>
-      </trans-unit>
-      <trans-unit id="sources.upload.failed" datatype="html">
-        <source>not possible</source>
-        <target state="translated">nicht möglich</target>
-      </trans-unit>
-      <trans-unit id="sources.upload.hintInbox" datatype="html">
-        <source>The file is stored in the source as soon as no inbox tag is left. The storage path decides the target.</source>
-        <target state="translated">Die Datei wird in der Quelle abgelegt, sobald kein Posteingangs-Tag mehr gesetzt ist. Das Ziel bestimmt der Speicherpfad.</target>
-      </trans-unit>
-      <trans-unit id="sources.upload.queued" datatype="html">
-        <source>queued</source>
-        <target state="translated">eingeplant</target>
-      </trans-unit>
-      <trans-unit id="sources.upload.retry" datatype="html">
-        <source>Try again</source>
-        <target state="translated">Erneut versuchen</target>
-      </trans-unit>
-      <trans-unit id="sources.upload.target" datatype="html">
-        <source>Target:</source>
-        <target state="translated">Ziel:</target>
-      </trans-unit>
-      <trans-unit id="sources.upload.title" datatype="html">
-        <source>Upload to a source</source>
-        <target state="translated">Upload in eine Quelle</target>
-      </trans-unit>
-      <trans-unit id="sources.upload.uploading" datatype="html">
-        <source>uploading</source>
-        <target state="translated">wird hochgeladen</target>
-      </trans-unit>
-      <trans-unit id="sources.upload.waiting" datatype="html">
-        <source>waiting</source>
-        <target state="translated">wartet</target>
       </trans-unit>
     </body>
   </file>

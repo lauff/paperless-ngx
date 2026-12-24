@@ -2,7 +2,7 @@
 
 Rotating, deleting pages, editing PDFs, removing passwords, merging and
 splitting would turn the original into a new file. Indexed documents keep
-their original in the source, which paperless never writes to, so these
+their original in the source, whose content paperless never changes, so these
 operations are rejected for them with HTTP 400 before anything is queued.
 
 The upstream operations never write to the original anyway: they write a

@@ -316,17 +316,57 @@ export interface DocumentLocation {
   preferred: boolean
 }
 
-/** Outbox state of an uploaded document (see _fork/UPLOADS.md) */
-export interface DocumentUpload {
-  status: 'waiting' | 'queued' | 'uploading' | 'done' | 'failed'
-  /** /<drive short name>/<path>: preview while waiting, the uploaded file afterwards */
+export type FileOperationStatus =
+  | 'idle'
+  | 'waiting'
+  | 'collected'
+  | 'confirm'
+  | 'queued'
+  | 'running'
+  | 'done'
+  | 'failed'
+  | 'refused'
+
+/** What happens to the file of a document (see _fork/FILE_OPERATIONS.md) */
+export interface FileOperation {
+  status: FileOperationStatus
+  kind: 'upload' | 'move'
+  cause: 'change' | 'indexing'
+  /** /<drive short name>/<path>: preview while waiting, the real one afterwards */
   target: string | null
   drive: number | null
   drive_name: string | null
   error: string
   attempts: number
-  uploaded_at: string | null
+  finished_at: string | null
+  can_retry: boolean
 }
+
+/** A planned change of a file that an admin can confirm or reject */
+export interface FileChange {
+  document: number
+  title: string
+  kind: 'upload' | 'move'
+  cause: 'change' | 'indexing'
+  status: FileOperationStatus
+  drive: number | null
+  drive_name: string | null
+  /** Empty for an upload */
+  old_path: string
+  new_path: string
+  /** Path of the same file in the target folder: only that one is kept */
+  identical_file: string | null
+}
+
+export interface FileChangeSummary {
+  waiting: number
+  /** Found so far while sources are being indexed */
+  collected: number
+  merges: number
+  limit: number
+}
+
+export type FileChangeSelection = { documents: number[] } | { all: true }
 
 export interface DocumentSources {
   document: number
@@ -336,8 +376,8 @@ export interface DocumentSources {
   /** bulk_edit methods the backend rejects for this document */
   blocked_operations: string[]
   locations: DocumentLocation[]
-  /** null if the document never was in the upload outbox */
-  upload: DocumentUpload | null
+  /** null if nothing is planned and nothing happened yet */
+  file_operation: FileOperation | null
 }
 
 export interface IndexedDocuments {

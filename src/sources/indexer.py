@@ -56,8 +56,8 @@ from documents.parsers import get_supported_file_extensions
 from documents.utils import compute_checksum
 from sources import backlog
 from sources import conf
+from sources import fileops
 from sources import moves
-from sources import outbox
 from sources.access import BORROWED_DIR
 from sources.adapters import ChangeType
 from sources.consumer import LocationSpec
@@ -306,6 +306,8 @@ class IndexingHandler(EventHandler):
         """The file is gone, or (not ``vanished``) no longer to be indexed."""
         if location.status == DocumentLocation.Status.DELETED:
             return "skipped"
+        if vanished and fileops.protects(location, self.adapter):
+            return "skipped"
         location.status = DocumentLocation.Status.DELETED
         location.gone_at = timezone.now()
         location.save(update_fields=["status", "gone_at"])
@@ -483,7 +485,7 @@ class IndexingHandler(EventHandler):
             backlog.complete(pending.token)
             self._known(known, item)
             return
-        if outbox.expects(self.drive, item):
+        if fileops.expects(self.drive, item):
             backlog.hold(pending, seconds=UPLOAD_CHECK_SECONDS)
             return
         if self._handled_as_move(pending, spec):

@@ -26,20 +26,18 @@ from sources.adapters import ChangeEvent
 from sources.adapters import ChangeType
 from sources.adapters import SourceAdapter
 from sources.adapters import SourceItem
+from sources.exceptions import FileChanged
 from sources.exceptions import ItemNotFound
+from sources.exceptions import NameTaken
+from sources.exceptions import OperationRefused
 from sources.exceptions import PreviewNotSupported
 from sources.exceptions import UploadNotSupported
 
 if TYPE_CHECKING:
     from pytest_django.fixtures import Settings
 
-#: Method names an adapter must never have: originals are never changed.
+#: Method names an adapter must never have: the content of a file never changes.
 FORBIDDEN_METHODS = (
-    "delete",
-    "remove",
-    "unlink",
-    "move",
-    "rename",
     "write",
     "overwrite",
     "replace",
@@ -145,7 +143,7 @@ class AdapterContract:
         assert type(adapter).type_key
         assert type(adapter).display_name
 
-    def test_has_no_destructive_methods(self, harness: AdapterHarness) -> None:
+    def test_cannot_change_content(self, harness: AdapterHarness) -> None:
         for name in FORBIDDEN_METHODS:
             assert not hasattr(harness.adapter, name), name
 
@@ -430,8 +428,15 @@ class AdapterContract:
             return
         harness.create("/Inbox/upload.pdf", b"existing")
         before = harness.snapshot()
-        item = adapter.upload("/Inbox", "upload.pdf", upload)
-        assert item.path != "/Inbox/upload.pdf"
+        if type(adapter).capabilities.renames_uploads:
+            item = adapter.upload("/Inbox", "upload.pdf", upload)
+            assert item.path != "/Inbox/upload.pdf"
+        else:
+            with pytest.raises(NameTaken):
+                adapter.upload("/Inbox", "upload.pdf", upload)
+            assert harness.snapshot() == before
+            item = adapter.upload("/Inbox", "upload (PPL-1).pdf", upload)
+            assert item.path == "/Inbox/upload (PPL-1).pdf"
         assert item.path.startswith("/Inbox/")
         with adapter.open_stream(item) as stream:
             assert stream.read() == b"uploaded"
@@ -440,3 +445,140 @@ class AdapterContract:
         if isinstance(before, dict):
             for key, value in before.items():
                 assert after[key] == value
+
+    # --- move and delete (#191) ---
+
+    @pytest.fixture
+    def movable(self, harness: AdapterHarness) -> AdapterHarness:
+        if not type(harness.adapter).capabilities.move:
+            pytest.skip("adapter does not move files")
+        harness.adapter.drive.mode = "move_rename"
+        return harness
+
+    def _stat(self, harness: AdapterHarness, path: str) -> SourceItem:
+        item = harness.adapter.stat_path(path)
+        assert item is not None
+        return item
+
+    @pytest.mark.parametrize("mode", ["read_only", "upload_only"])
+    def test_lower_modes_change_nothing(
+        self,
+        movable: AdapterHarness,
+        mode: str,
+    ) -> None:
+        movable.create("/A/a.pdf", b"a")
+        before = movable.snapshot()
+        item = self._stat(movable, "/A/a.pdf")
+        movable.adapter.drive.mode = mode
+        with pytest.raises(OperationRefused):
+            movable.adapter.move(item, "/B", "b.pdf")
+        with pytest.raises(OperationRefused):
+            movable.adapter.delete(item)
+        assert movable.snapshot() == before
+
+    def test_read_only_refuses_uploads(
+        self,
+        harness: AdapterHarness,
+        tmp_path: Path,
+    ) -> None:
+        harness.adapter.drive.mode = "read_only"
+        upload = tmp_path / "upload.pdf"
+        upload.write_bytes(b"uploaded")
+        before = harness.snapshot()
+        with pytest.raises(UploadNotSupported):
+            harness.adapter.upload("/", "upload.pdf", upload)
+        assert harness.snapshot() == before
+
+    @pytest.mark.parametrize(
+        ("folder", "name"),
+        [
+            pytest.param("/In", "b.pdf", id="rename"),
+            pytest.param("/In", "A.pdf", id="case"),
+            pytest.param("/Out/Deeper", "a.pdf", id="move-to-new-folder"),
+            pytest.param("/", "Übersicht (1).pdf", id="move-to-root"),
+        ],
+    )
+    def test_move(self, movable: AdapterHarness, folder: str, name: str) -> None:
+        movable.create("/In/a.pdf", b"moving content")
+        movable.create("/In/other.pdf", b"other")
+        events, cursor = self._initial(movable)
+        before = _find(events, "/In/a.pdf")
+        current = movable.adapter.stat(before)
+        assert (current.external_id, current.path) == (before.external_id, before.path)
+        target = posixpath.join(folder, name)
+        moved = movable.adapter.move(current, folder, name)
+        assert moved.path == target
+        with movable.adapter.open_stream(moved) as stream:
+            assert stream.read() == b"moving content"
+        # The next sync reports it as the same file and nothing else.
+        events, _ = self._next(movable, cursor)
+        assert _paths(events) == {target}
+        if type(movable.adapter).capabilities.stable_ids:
+            assert moved.external_id == before.external_id
+            assert [e.type for e in events] == [ChangeType.MOVED]
+            assert events[0].item.external_id == before.external_id
+
+    def test_move_never_replaces(self, movable: AdapterHarness) -> None:
+        movable.create("/A/a.pdf", b"a")
+        movable.create("/B/taken.pdf", b"b")
+        before = movable.snapshot()
+        item = self._stat(movable, "/A/a.pdf")
+        with pytest.raises(NameTaken):
+            movable.adapter.move(item, "/B", "taken.pdf")
+        assert movable.snapshot() == before
+
+    def test_changed_file_is_neither_moved_nor_deleted(
+        self,
+        movable: AdapterHarness,
+    ) -> None:
+        movable.create("/A/a.pdf", b"a")
+        item = self._stat(movable, "/A/a.pdf")
+        movable.settle()
+        movable.modify("/A/a.pdf", b"changed since")
+        before = movable.snapshot()
+        with pytest.raises(FileChanged):
+            movable.adapter.move(item, "/B", "a.pdf")
+        with pytest.raises(FileChanged):
+            movable.adapter.delete(item)
+        assert movable.snapshot() == before
+
+    def test_missing_file(self, movable: AdapterHarness) -> None:
+        movable.create("/A/a.pdf", b"a")
+        item = self._stat(movable, "/A/a.pdf")
+        movable.delete("/A/a.pdf")
+        movable.settle()
+        with pytest.raises(ItemNotFound):
+            movable.adapter.stat(item)
+        with pytest.raises(ItemNotFound):
+            movable.adapter.move(item, "/B", "a.pdf")
+        with pytest.raises(ItemNotFound):
+            movable.adapter.delete(item)
+        assert movable.adapter.stat_path("/A/a.pdf") is None
+
+    def test_delete(self, movable: AdapterHarness) -> None:
+        movable.create("/A/a.pdf", b"a")
+        movable.create("/A/b.pdf", b"b")
+        events, cursor = self._initial(movable)
+        movable.adapter.delete(movable.adapter.stat(_find(events, "/A/a.pdf")))
+        events, _ = self._next(movable, cursor)
+        assert [(e.type, e.item.path) for e in events] == [
+            (ChangeType.DELETED, "/A/a.pdf"),
+        ]
+
+    def test_list_folder(self, movable: AdapterHarness) -> None:
+        movable.create("/A/a.pdf", b"aa")
+        movable.create("/A/Sub/b.pdf", b"b")
+        listed = movable.adapter.list_folder("/A")
+        assert [(item.path, item.size) for item in listed] == [("/A/a.pdf", 2)]
+        assert movable.adapter.list_folder("/Missing") == []
+
+    @pytest.mark.parametrize("name", ["", "..", "a/b.pdf", "a\\b.pdf"])
+    def test_move_refuses_invalid_names(
+        self,
+        movable: AdapterHarness,
+        name: str,
+    ) -> None:
+        movable.create("/A/a.pdf", b"a")
+        item = self._stat(movable, "/A/a.pdf")
+        with pytest.raises(ValueError, match="Invalid file name"):
+            movable.adapter.move(item, "/B", name)

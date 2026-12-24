@@ -239,12 +239,17 @@ class SyncRunner:
     def _feed(self) -> None:
         """Start consuming what this run queued (as many as slots are free)."""
         from sources import backlog
+        from sources import fileops
 
         try:
             backlog.source_available(self.drive)
             backlog.feed()
         except Exception:
             logger.exception("Feeding the backlog after syncing %s failed", self.drive)
+        try:
+            fileops.source_available(self.drive)
+        except Exception:
+            logger.exception("Could not continue the file operations of %s", self.drive)
 
     def _process(
         self,

@@ -10,7 +10,7 @@ import { ToastService } from 'src/app/services/toast.service'
 import {
   DocumentLocation,
   DocumentSources,
-  DocumentUpload,
+  FileOperation,
 } from '../../data/sources'
 import { SourcesService } from '../../services/sources.service'
 import { DocumentLocationsComponent } from './document-locations.component'
@@ -43,24 +43,23 @@ const external: DocumentSources = {
   indexed: true,
   blocked_operations: ['edit_pdf'],
   locations: [location()],
-  upload: null,
+  file_operation: null,
 }
 
-function upload(overrides: Partial<DocumentUpload> = {}): DocumentSources {
+function planned(overrides: Partial<FileOperation> = {}): DocumentSources {
   return {
-    document: 12,
-    external: false,
-    indexed: false,
-    blocked_operations: [],
-    locations: [],
-    upload: {
+    ...external,
+    file_operation: {
       status: 'waiting',
+      kind: 'move',
+      cause: 'change',
       target: '/business/Invoices/ACME/2026/bill.pdf',
       drive: 3,
       drive_name: 'Business',
       error: '',
       attempts: 0,
-      uploaded_at: null,
+      finished_at: null,
+      can_retry: false,
       ...overrides,
     },
   }
@@ -146,7 +145,7 @@ describe('DocumentLocationsComponent', () => {
         indexed: false,
         blocked_operations: [],
         locations: [],
-        upload: null,
+        file_operation: null,
       })
     )
     expect(fixture.nativeElement.textContent.trim()).toBe('')
@@ -197,99 +196,82 @@ describe('DocumentLocationsComponent', () => {
     expect(modal.componentInstance.buttonsEnabled()).toBe(true)
   })
 
-  it('shows the target of a waiting upload with the inbox hint', () => {
-    setup(false, of(upload()))
-    const card = fixture.debugElement.query(By.css('.sources-document-upload'))
-    expect(card).not.toBeNull()
-    expect(card.nativeElement.textContent).toContain('Upload to a source')
-    expect(
-      card.query(By.css('.upload-target')).nativeElement.textContent
-    ).toContain('/business/Invoices/ACME/2026/bill.pdf')
-    expect(
-      card.query(By.css('.upload-status')).nativeElement.textContent
-    ).toContain('waiting')
-    expect(
-      card.query(By.css('.upload-hint')).nativeElement.textContent
-    ).toContain('no inbox tag is left')
-    expect(card.query(By.css('.retry-upload'))).toBeNull()
-    // no locations yet
-    expect(fixture.debugElement.query(By.css('.location'))).toBeNull()
-  })
+  const text = (css: string): string | undefined =>
+    fixture.debugElement.query(By.css(css))?.nativeElement.textContent.trim()
 
-  it('shows the error of a failed target', () => {
-    setup(
-      false,
-      of(upload({ status: 'failed', target: null, error: 'No storage path' }))
-    )
-    expect(
-      fixture.debugElement.query(By.css('.upload-error')).nativeElement
-        .textContent
-    ).toContain('No storage path')
-    expect(fixture.debugElement.query(By.css('.upload-target'))).toBeNull()
-    expect(
-      fixture.debugElement.query(By.css('.retry-upload')).nativeElement
-        .textContent
-    ).toContain('Try again')
-  })
-
-  it.each(['queued', 'uploading'] as const)(
-    'shows a %s upload without actions',
-    (status) => {
-      setup(false, of(upload({ status })))
-      expect(
-        fixture.debugElement.query(By.css('.upload-status')).nativeElement
-          .textContent
-      ).toContain(status)
-      expect(fixture.debugElement.query(By.css('.retry-upload'))).toBeNull()
-      expect(fixture.debugElement.query(By.css('.upload-hint'))).toBeNull()
+  it.each([
+    ['waiting', 'move', 'change', 'waiting', 'no inbox tag is left'],
+    ['waiting', 'upload', 'change', 'waiting', 'stored in the source'],
+    ['confirm', 'move', 'change', 'waiting', 'administrator'],
+    ['collected', 'move', 'indexing', 'planned', 'are indexed'],
+    ['collected', 'move', 'change', 'planned', undefined],
+    ['queued', 'move', 'change', 'planned', undefined],
+    ['running', 'move', 'change', 'running', undefined],
+    ['refused', 'move', 'change', 'only in Paperless', 'keeps its name'],
+    ['refused', 'upload', 'change', 'only in Paperless', 'stays in Paperless'],
+    ['failed', 'move', 'change', 'not possible', undefined],
+  ] as const)(
+    'explains the state %s (%s, %s)',
+    (status, kind, cause, label, hint) => {
+      setup(false, of(planned({ status, kind, cause })))
+      expect(text('.operation-status')).toBe(label)
+      expect(text('.operation-target')).toContain(
+        '/business/Invoices/ACME/2026/bill.pdf'
+      )
+      if (hint) expect(text('.operation-hint')).toContain(hint)
+      else expect(text('.operation-hint')).toBeUndefined()
+      expect(text('.sources-file-operation')).toContain(
+        kind === 'upload' ? 'Upload to a source' : 'Rename or move the file'
+      )
+      expect(text('.retry-operation')).toBeUndefined()
+      expect(text('.location')).toContain('/Tax/2024/invoice.pdf')
     }
   )
 
-  it('hides the upload card once the upload is done', () => {
+  it('shows the error of an invalid target', () => {
     setup(
       false,
-      of({
-        ...external,
-        upload: upload({ status: 'done' }).upload,
-      })
+      of(planned({ status: 'failed', target: null, error: 'No file name' }))
     )
-    expect(
-      fixture.debugElement.query(By.css('.sources-document-upload'))
-    ).toBeNull()
-    expect(fixture.debugElement.queryAll(By.css('.location'))).toHaveLength(1)
+    expect(text('.operation-error')).toBe('No file name')
+    expect(text('.operation-target')).toBeUndefined()
   })
 
-  it('retries a failed upload and reloads', () => {
-    setup(false, of(upload({ status: 'failed' })))
+  it('hides the card once the file is at its place', () => {
+    setup(false, of(planned({ status: 'done' })))
+    expect(text('.sources-file-operation')).toBeUndefined()
+    expect(text('.location')).toBeDefined()
+  })
+
+  it('tries again and reloads', () => {
+    setup(false, of(planned({ status: 'refused', can_retry: true })))
     const retry = jest
-      .spyOn(service, 'retryUpload')
-      .mockReturnValue(of(upload({ status: 'queued' }).upload))
-    const info = jest.spyOn(TestBed.inject(ToastService), 'showInfo')
-    fixture.debugElement.query(By.css('.retry-upload')).nativeElement.click()
+      .spyOn(service, 'retryFileOperation')
+      .mockReturnValue(of(null))
+    fixture.debugElement.query(By.css('.retry-operation')).nativeElement.click()
     expect(retry).toHaveBeenCalledWith(12)
-    expect(info).toHaveBeenCalled()
     expect(service.documentSources).toHaveBeenCalledTimes(2)
     expect(component.retrying()).toBe(false)
   })
 
   it('reports a failed retry', () => {
-    setup(false, of(upload({ status: 'failed' })))
+    setup(false, of(planned({ status: 'failed', can_retry: true })))
     jest
-      .spyOn(service, 'retryUpload')
+      .spyOn(service, 'retryFileOperation')
       .mockReturnValue(throwError(() => ({ status: 403 })))
     const error = jest.spyOn(TestBed.inject(ToastService), 'showError')
-    component.retryUpload()
+    component.retry()
     expect(error).toHaveBeenCalled()
     expect(component.retrying()).toBe(false)
   })
 
-  it('does not retry without a document id', () => {
-    setup(false, of(upload({ status: 'failed' })))
-    const retry = jest.spyOn(service, 'retryUpload')
+  it('does not try again without a document id', () => {
+    setup(false, of(planned({ status: 'failed' })))
+    const retry = jest.spyOn(service, 'retryFileOperation')
     fixture.componentRef.setInput('documentId', undefined)
     fixture.detectChanges()
-    component.retryUpload()
+    component.retry()
     expect(retry).not.toHaveBeenCalled()
-    expect(component.uploadPending()).toBe(false)
+    expect(component.operation()).toBeNull()
   })
 })

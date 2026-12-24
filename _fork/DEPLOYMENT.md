@@ -14,18 +14,18 @@ The general upstream documentation (users, OCR, mail, backups with the document 
 
 In index-only mode the originals stay where they are; paperless only keeps derived data. Every kind of data has its own volume, so they can be placed, sized and backed up separately:
 
-| Volume / mount              | Path in the container                    | Contents                                                                                   | Backup                        |
-| --------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------- |
-| `pgdata`                    | (database container)                     | Documents, metadata, tags, sources, sync state, encrypted OneDrive refresh tokens          | **yes**                       |
-| `data`                      | `/usr/src/paperless/data`                | Settings state, local-source snapshots (`sources/local/`), logs                            | **yes**                       |
-| `index`                     | `/usr/src/paperless/data/index`          | Full-text index                                                                            | no (`document_index reindex`) |
-| `media`                     | `/usr/src/paperless/media`               | Archive PDFs (OCR result), thumbnails, documents uploaded to paperless (not from a source) | **yes**                       |
-| `scratch`                   | `/tmp/paperless`                         | Temporary copies of originals during OCR and downloads (`PAPERLESS_SOURCES_TMP_DIR`)       | no                            |
-| `./consume`, `./export`     | `/usr/src/paperless/consume`, `…/export` | Upstream consume folder and document exporter target                                       | as upstream                   |
-| local sources (bind, `:ro`) | `/sources/…`                             | Your folders. Mounted **read-only**; paperless never writes there                          | your own backup               |
-| `fork.env`                  | –                                        | `PAPERLESS_SECRET_KEY`, `PAPERLESS_SOURCES_SECRET_KEY`, OneDrive client secret             | **yes, kept private**         |
+| Volume / mount          | Path in the container                    | Contents                                                                                   | Backup                        |
+| ----------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------ | ----------------------------- |
+| `pgdata`                | (database container)                     | Documents, metadata, tags, sources, sync state, encrypted OneDrive refresh tokens          | **yes**                       |
+| `data`                  | `/usr/src/paperless/data`                | Settings state, local-source snapshots (`sources/local/`), logs                            | **yes**                       |
+| `index`                 | `/usr/src/paperless/data/index`          | Full-text index                                                                            | no (`document_index reindex`) |
+| `media`                 | `/usr/src/paperless/media`               | Archive PDFs (OCR result), thumbnails, documents uploaded to paperless (not from a source) | **yes**                       |
+| `scratch`               | `/tmp/paperless`                         | Temporary copies of originals during OCR and downloads (`PAPERLESS_SOURCES_TMP_DIR`)       | no                            |
+| `./consume`, `./export` | `/usr/src/paperless/consume`, `…/export` | Upstream consume folder and document exporter target                                       | as upstream                   |
+| local sources (bind)    | `/sources/…`                             | Your folders. Mounted **read-only** (`:ro`), unless Paperless may write there              | your own backup               |
+| `fork.env`              | –                                        | `PAPERLESS_SECRET_KEY`, `PAPERLESS_SOURCES_SECRET_KEY`, OneDrive client secret             | **yes, kept private**         |
 
-Size `media` for roughly the size of your documents again (archive PDFs) plus thumbnails; `scratch` needs room for the largest few files being processed at the same time. Documents uploaded to paperless (app, scanner, web) whose target is a source wait in `media` as ordinary originals (the outbox) until they are uploaded into the source once; then the copy in `media` is removed (epic #12).
+Size `media` for roughly the size of your documents again (archive PDFs) plus thumbnails; `scratch` needs room for the largest few files being processed at the same time. Documents uploaded to paperless (app, scanner, web) whose target is a source wait in `media` as ordinary originals until they are written into the source; then the copy in `media` is removed.
 
 Without `PAPERLESS_SOURCES_SECRET_KEY` the refresh tokens are encrypted with `PAPERLESS_SECRET_KEY`. Losing the key means every OneDrive account has to sign in again; nothing else is lost.
 
@@ -63,8 +63,9 @@ openssl rand -base64 48   # once for PAPERLESS_SECRET_KEY, once for PAPERLESS_SO
 
 - `.env`: `POSTGRES_PASSWORD`, `LOCAL_SOURCE_DIR`, `PAPERLESS_TAG`.
 - `fork.env`: both secret keys, `PAPERLESS_URL` = the public HTTPS URL, e.g. `https://paperless.example.org`, time zone, OCR languages, `USERMAP_UID`/`USERMAP_GID`.
-- Uploads back into the sources (documents added through the app, a scanner or the web UI) need no setting here: set the mode of the source on the Sources page and select it as storage location of a storage path. When updating from a version with `PAPERLESS_SOURCES_UPLOAD_ENABLED`, keep that variable until the update is done. Details in [UPLOADS.md](UPLOADS.md).
+- Uploads into the sources, renaming and moving need no setting here: set the mode of the source on the Sources page and, for uploads, select it as storage location of a storage path. Local folders must be mounted writable for this, see below. When updating from a version with `PAPERLESS_SOURCES_UPLOAD_ENABLED`, keep that variable until the update is done. Details in [FILE_OPERATIONS.md](FILE_OPERATIONS.md).
 - More local folders: add one read-only bind mount per folder under `webserver.volumes`, e.g. `- /mnt/nas/scans:/sources/scans:ro`. The path inside the container (`/sources/scans`) is what you enter as folder when adding the source in Paperless.
+- **Local folders Paperless may change** (mode Upload Only or Move-Rename): mount them without `:ro` (`LOCAL_SOURCE_ACCESS=rw` in `.env` for the first one). The user of the container (`USERMAP_UID`/`USERMAP_GID`) needs write access to the folder. Files keep their owner and times when they are moved; new files belong to that user. Until the folder is writable, the Sources page shows a warning and operations are not possible. Moving works best within one file system: mount the folder as a whole instead of its subfolders one by one.
 - OneDrive and SharePoint: register the Entra app as described in [GRAPH.md](GRAPH.md) (redirect URI `<PAPERLESS_URL>/api/sources/oauth/callback/`) and fill in `PAPERLESS_SOURCES_ONEDRIVE_*`. Keep `PAPERLESS_SOURCES_ONEDRIVE_WEBHOOK_URL` only if the server is reachable from the internet.
 
 ## 4. Start

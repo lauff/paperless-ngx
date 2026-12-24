@@ -7,6 +7,7 @@ stay consistent with what the sync expects.
 
 from __future__ import annotations
 
+import posixpath
 from typing import TYPE_CHECKING
 from typing import Any
 
@@ -28,8 +29,8 @@ from sources import storage_paths
 from sources.adapters import normalize_path
 from sources.exceptions import UnknownAdapter
 from sources.models import DocumentLocation
+from sources.models import FileOperation
 from sources.models import IgnoredItem
-from sources.models import OutboxItem
 from sources.models import PathRule
 from sources.models import PendingItem
 from sources.models import SourceAccount
@@ -1063,20 +1064,91 @@ class DocumentLocationSerializer(serializers.ModelSerializer):
         return location.pk == self.context.get("preferred_id")
 
 
-class UploadStateSerializer(serializers.Serializer):
-    """Outbox state of an uploaded document (see ``sources.outbox``)."""
+class FileOperationStateSerializer(serializers.Serializer):
+    """What happens to the file of a document (see ``sources.fileops``)."""
 
-    status = serializers.ChoiceField(choices=OutboxItem.Status.choices)
+    status = serializers.ChoiceField(choices=FileOperation.Status.choices)
+    kind = serializers.ChoiceField(choices=FileOperation.Kind.choices)
+    cause = serializers.ChoiceField(choices=FileOperation.Cause.choices)
     target = serializers.CharField(
         allow_null=True,
         help_text="/<drive short name>/<path>: preview while waiting, the "
-        "uploaded file afterwards.",
+        "real path afterwards.",
     )
     drive = serializers.IntegerField(allow_null=True)
     drive_name = serializers.CharField(allow_null=True)
-    error = serializers.CharField(allow_blank=True)
+    error = serializers.CharField(
+        allow_blank=True,
+        help_text="With the status refused: why only the document was changed.",
+    )
     attempts = serializers.IntegerField()
-    uploaded_at = serializers.DateTimeField(allow_null=True)
+    finished_at = serializers.DateTimeField(allow_null=True)
+    can_retry = serializers.BooleanField()
+
+
+class FileChangeSerializer(serializers.Serializer):
+    """A planned change of a file that an admin can confirm or reject."""
+
+    document = serializers.IntegerField(source="document_id")
+    title = serializers.CharField(source="document.title")
+    kind = serializers.ChoiceField(choices=FileOperation.Kind.choices)
+    cause = serializers.ChoiceField(choices=FileOperation.Cause.choices)
+    status = serializers.ChoiceField(
+        choices=FileOperation.Status.choices,
+        help_text="confirm: waits for the decision. collected: found while the "
+        "source is being indexed; decided when that is done.",
+    )
+    drive = serializers.IntegerField(source="drive_id", allow_null=True)
+    drive_name = serializers.CharField(source="drive.name", allow_null=True)
+    old_path = serializers.CharField(
+        allow_blank=True,
+        help_text="Empty for an upload.",
+    )
+    new_path = serializers.SerializerMethodField()
+    identical_file = serializers.SerializerMethodField(
+        help_text="The target folder already has the same file here: only that "
+        "one is kept, and the documents are merged.",
+    )
+
+    def get_new_path(self, operation: FileOperation) -> str:
+        return posixpath.join(operation.folder or "/", operation.file_name)
+
+    def get_identical_file(self, operation: FileOperation) -> str | None:
+        return self.context.get("twins", {}).get(operation.document_id)
+
+
+class FileChangeSummarySerializer(serializers.Serializer):
+    waiting = serializers.IntegerField(help_text="Files waiting for a decision.")
+    collected = serializers.IntegerField(
+        help_text="Files found while sources are being indexed.",
+    )
+    merges = serializers.IntegerField(
+        help_text="Of both, files that have an identical one at the target.",
+    )
+    limit = serializers.IntegerField(
+        help_text="PAPERLESS_SOURCES_CONFIRM_FILE_CHANGES_ABOVE",
+    )
+
+
+class FileChangeDecisionSerializer(serializers.Serializer):
+    """Either single documents or everything that is waiting."""
+
+    documents = serializers.ListField(
+        child=serializers.IntegerField(),
+        required=False,
+        allow_empty=False,
+    )
+    all = serializers.BooleanField(required=False, default=False)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if bool(attrs.get("documents")) == attrs["all"]:
+            msg = _("Select either documents or all.")
+            raise serializers.ValidationError(msg)
+        return attrs
+
+
+class FileChangeDecisionResultSerializer(serializers.Serializer):
+    count = serializers.IntegerField(help_text="Files that were decided on.")
 
 
 class DocumentSourcesSerializer(serializers.Serializer):
@@ -1091,10 +1163,10 @@ class DocumentSourcesSerializer(serializers.Serializer):
         help_text="bulk_edit methods rejected for this document.",
     )
     locations = DocumentLocationSerializer(many=True)
-    upload = UploadStateSerializer(
+    file_operation = FileOperationStateSerializer(
         allow_null=True,
-        help_text="Upload into a source; null if the document stays in "
-        "Paperless' own storage.",
+        help_text="Upload, move or rename of the file; null if nothing is "
+        "planned and nothing happened yet.",
     )
 
 

@@ -1,15 +1,27 @@
-import { Component, effect, inject, input, signal } from '@angular/core'
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+} from '@angular/core'
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { BootstrapIconComponent } from 'src/app/components/common/bootstrap-icon/bootstrap-icon.component'
 import { ConfirmDialogComponent } from 'src/app/components/common/confirm-dialog/confirm-dialog.component'
 import { PermissionsService } from 'src/app/services/permissions.service'
 import { ToastService } from 'src/app/services/toast.service'
-import { DocumentLocation, DocumentSources } from '../../data/sources'
+import {
+  DocumentLocation,
+  DocumentSources,
+  FileOperation,
+} from '../../data/sources'
 import { SourcesService } from '../../services/sources.service'
 
 /**
  * Where the original of a document lives: its file in a source, with a link to
- * open it there and an action to ignore it. For new uploads it shows the upload to the source (target preview, state).
+ * open it there and an action to ignore it. Also what is planned for the file:
+ * uploading, renaming or moving it, and why that waits or is not possible.
  * Embedded in the document detail; renders nothing for other documents
  * stored by paperless.
  */
@@ -26,6 +38,11 @@ export class DocumentLocationsComponent {
 
   readonly documentId = input<number | undefined>(undefined)
   readonly sources = signal<DocumentSources | null>(null)
+  /** Null if there is nothing (more) to say about the file. */
+  readonly operation = computed<FileOperation | null>(() => {
+    const operation = this.sources()?.file_operation
+    return operation && operation.status !== 'done' ? operation : null
+  })
   readonly retrying = signal(false)
 
   constructor() {
@@ -52,27 +69,70 @@ export class DocumentLocationsComponent {
       : $localize`:@@sources.locations.open:Open in source`
   }
 
-  uploadPending(): boolean {
-    const upload = this.sources()?.upload
-    return !!upload && upload.status !== 'done'
+  statusLabel(operation: FileOperation): string {
+    switch (operation.status) {
+      case 'waiting':
+      case 'confirm':
+        return $localize`:@@sources.operation.waiting:waiting`
+      case 'collected':
+      case 'queued':
+        return $localize`:@@sources.operation.planned:planned`
+      case 'running':
+        return $localize`:@@sources.operation.running:running`
+      case 'refused':
+        return $localize`:@@sources.operation.refused:only in Paperless`
+      default:
+        return $localize`:@@sources.operation.failed:not possible`
+    }
   }
 
-  retryUpload() {
+  statusClass(operation: FileOperation): string {
+    switch (operation.status) {
+      case 'failed':
+        return 'text-bg-danger'
+      case 'waiting':
+      case 'confirm':
+      case 'refused':
+        return 'text-bg-secondary'
+      default:
+        return 'text-bg-info'
+    }
+  }
+
+  hint(operation: FileOperation): string {
+    switch (operation.status) {
+      case 'waiting':
+        return operation.kind === 'upload'
+          ? $localize`:@@sources.operation.hintInboxUpload:The file is stored in the source as soon as no inbox tag is left. The storage path decides the target.`
+          : $localize`:@@sources.operation.hintInbox:The file is renamed or moved as soon as no inbox tag is left.`
+      case 'confirm':
+        return $localize`:@@sources.operation.hintConfirm:Many files are affected. An administrator has to confirm the change on the Sources page.`
+      case 'collected':
+        return operation.cause === 'indexing'
+          ? $localize`:@@sources.operation.hintIndexing:The file is moved when all files of the source are indexed.`
+          : ''
+      case 'refused':
+        return operation.kind === 'upload'
+          ? $localize`:@@sources.operation.hintRefusedUpload:The file stays in Paperless.`
+          : $localize`:@@sources.operation.hintRefused:The change applies in Paperless only. The file in the source keeps its name and place.`
+      default:
+        return ''
+    }
+  }
+
+  retry() {
     const id = this.documentId()
     if (!id) return
     this.retrying.set(true)
-    this.sourcesService.retryUpload(id).subscribe({
+    this.sourcesService.retryFileOperation(id).subscribe({
       next: () => {
         this.retrying.set(false)
-        this.toastService.showInfo(
-          $localize`:@@sources.upload.approved:The upload to the source has been started.`
-        )
         this.load(id)
       },
       error: (e) => {
         this.retrying.set(false)
         this.toastService.showError(
-          $localize`:@@sources.upload.approveFailed:The upload could not be started.`,
+          $localize`:@@sources.operation.retryFailed:The operation could not be started again.`,
           e
         )
       },

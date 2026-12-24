@@ -1815,7 +1815,7 @@ class TestDocumentLocations:
             "indexed": False,
             "blocked_operations": [],
             "locations": [],
-            "upload": None,
+            "file_operation": None,
         }
 
     def test_stored_original_with_location_is_not_indexed(

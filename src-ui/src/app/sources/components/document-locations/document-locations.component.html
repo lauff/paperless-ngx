@@ -1,38 +1,30 @@
-@if (uploadPending()) {
-  <div class="card mb-3 sources-document-upload">
+@if (operation(); as operation) {
+  <div class="card mb-3 sources-file-operation">
     <div class="card-body py-2">
       <div class="small fw-semibold mb-1 d-flex align-items-center gap-2">
-        <pngx-bs-icon name="box-arrow-up" class="me-1"></pngx-bs-icon>
-        <ng-container i18n="@@sources.upload.title">Upload to a source</ng-container>
-        @switch (sources().upload.status) {
-          @case ('waiting') {
-            <span class="badge text-bg-secondary upload-status" i18n="@@sources.upload.waiting">waiting</span>
-          }
-          @case ('queued') {
-            <span class="badge text-bg-info upload-status" i18n="@@sources.upload.queued">queued</span>
-          }
-          @case ('uploading') {
-            <span class="badge text-bg-info upload-status" i18n="@@sources.upload.uploading">uploading</span>
-          }
-          @case ('failed') {
-            <span class="badge text-bg-danger upload-status" i18n="@@sources.upload.failed">not possible</span>
-          }
+        @if (operation.kind === 'upload') {
+          <pngx-bs-icon name="box-arrow-up" class="me-1"></pngx-bs-icon>
+          <ng-container i18n="@@sources.operation.upload">Upload to a source</ng-container>
+        } @else {
+          <pngx-bs-icon name="folder" class="me-1"></pngx-bs-icon>
+          <ng-container i18n="@@sources.operation.move">Rename or move the file</ng-container>
         }
+        <span class="badge operation-status {{ statusClass(operation) }}">{{ statusLabel(operation) }}</span>
       </div>
-      @if (sources().upload.target) {
-        <div class="small upload-target">
-          <span class="text-muted" i18n="@@sources.upload.target">Target:</span>
-          <span class="font-monospace text-break ms-1">{{ sources().upload.target }}</span>
+      @if (operation.target) {
+        <div class="small operation-target">
+          <span class="text-muted" i18n="@@sources.operation.target">Target:</span>
+          <span class="font-monospace text-break ms-1">{{ operation.target }}</span>
         </div>
       }
-      @if (sources().upload.error) {
-        <p class="small text-danger mb-1 upload-error">{{ sources().upload.error }}</p>
+      @if (hint(operation); as hint) {
+        <p class="small text-muted mb-1 operation-hint">{{ hint }}</p>
       }
-      @if (sources().upload.status === 'waiting') {
-        <p class="small text-muted mb-1 upload-hint" i18n="@@sources.upload.hintInbox">The file is stored in the source as soon as no inbox tag is left. The storage path decides the target.</p>
+      @if (operation.error) {
+        <p class="small mb-1 operation-error" [class.text-danger]="operation.status === 'failed'" [class.text-muted]="operation.status !== 'failed'">{{ operation.error }}</p>
       }
-      @if (sources().upload.status === 'failed') {
-        <button type="button" class="btn btn-sm btn-outline-primary retry-upload" [disabled]="retrying()" (click)="retryUpload()" i18n="@@sources.upload.retry">Try again</button>
+      @if (operation.can_retry) {
+        <button type="button" class="btn btn-sm btn-outline-primary retry-operation" [disabled]="retrying()" (click)="retry()" i18n="@@sources.operation.retry">Try again</button>
       }
     </div>
   </div>

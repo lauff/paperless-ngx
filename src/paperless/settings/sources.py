@@ -101,7 +101,7 @@ SOURCES_PHOTO_OCR_TIMEOUT: int = get_int_from_env(
     60,
 )
 
-# --- Upload path back to the sources (outbox), see _fork/UPLOADS.md ---
+# --- File operations in the sources, see _fork/FILE_OPERATIONS.md ---
 
 # Whether a source accepts files is set by its mode, where a file goes by the
 # storage location of its storage path (#187).
@@ -114,9 +114,16 @@ SOURCES_UPLOAD_DEFAULT_PATH: str = os.getenv(
     "",
 )
 
-# How often the outbox is checked for approved uploads (crontab, or "disable").
-# A removed inbox tag is also picked up right away when a document is saved.
+# How often waiting uploads, moves and renames are looked at again (crontab, or
+# "disable"). Changes of a document are picked up right away.
 SOURCES_UPLOAD_CRON: str = os.getenv("PAPERLESS_SOURCES_UPLOAD_CRON", "*/5 * * * *")
+
+# If one change would rename or move more files in the sources than this, it
+# waits until an admin confirms it on the Sources page. 0: never ask.
+SOURCES_CONFIRM_FILE_CHANGES_ABOVE: int = get_int_from_env(
+    "PAPERLESS_SOURCES_CONFIRM_FILE_CHANGES_ABOVE",
+    50,
+)
 
 
 # --- Local folder adapter, see _fork/ADAPTER.md ("Immediate changes") ---
@@ -235,7 +242,7 @@ def parse_sources_beat_schedule(value: str) -> dict:
     if SOURCES_UPLOAD_CRON.strip() != "disable":
         minute, hour, day_month, month, day_week = SOURCES_UPLOAD_CRON.split()
         schedule["Upload approved documents to sources"] = {
-            "task": "sources.tasks.process_outbox",
+            "task": "sources.tasks.process_file_operations",
             "schedule": crontab(minute, hour, day_week, day_month, month),
             "options": {"expires": 4.5 * 60.0},
         }
@@ -276,7 +283,9 @@ SOURCES_ENUM_NAME_OVERRIDES: dict[str, str] = {
     "DocumentLocationStatusEnum": "sources.models.DocumentLocation.Status",
     "PathRuleKindEnum": "sources.models.PathRule.Kind",
     "IgnoredItemReasonEnum": "sources.models.IgnoredItem.Reason",
-    "OutboxItemStatusEnum": "sources.models.OutboxItem.Status",
+    "FileOperationStatusEnum": "sources.models.FileOperation.Status",
+    "FileOperationKindEnum": "sources.models.FileOperation.Kind",
+    "FileOperationCauseEnum": "sources.models.FileOperation.Cause",
     "SourceDriveModeEnum": "sources.models.SourceDrive.Mode",
     "StorageLocationEnum": "sources.models.StoragePathTarget.Location",
     "StorageLocationReviewEnum": "sources.models.StoragePathTarget.Review",

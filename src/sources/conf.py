@@ -58,6 +58,12 @@ def upload_default_path() -> str:
     return str(getattr(settings, "SOURCES_UPLOAD_DEFAULT_PATH", "") or "").strip()
 
 
+def confirm_file_changes_above() -> int:
+    """Files one change may rename or move without a confirmation; 0 = any."""
+    value = getattr(settings, "SOURCES_CONFIRM_FILE_CHANGES_ABOVE", 50)
+    return max(0, int(value or 0))
+
+
 def consume_concurrency() -> int:
     """Backlog files consumed at the same time (at least 1).
 

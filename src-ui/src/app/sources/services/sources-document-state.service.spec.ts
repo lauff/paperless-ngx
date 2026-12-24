@@ -10,7 +10,7 @@ const indexed: DocumentSources = {
   indexed: true,
   blocked_operations: ['edit_pdf', 'remove_password', 'rotate'],
   locations: [],
-  upload: null,
+  file_operation: null,
 }
 
 const storedWithLocation: DocumentSources = {

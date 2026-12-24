@@ -6,8 +6,11 @@ import { DriveFilterOption } from '../data/source-filter'
 import {
   AvailableDrive,
   DocumentSources,
-  DocumentUpload,
   DriveTarget,
+  FileChange,
+  FileChangeSelection,
+  FileChangeSummary,
+  FileOperation,
   FolderEntry,
   IgnoredItem,
   IndexedDocuments,
@@ -352,10 +355,45 @@ export class SourcesService {
     return this.http.get<DocumentSources>(this.url(`documents/${documentId}/`))
   }
 
-  retryUpload(documentId: number): Observable<DocumentUpload> {
-    return this.http.post<DocumentUpload>(
-      this.url(`documents/${documentId}/upload/`),
+  /** Uploads, renames or moves the file of a document again now. */
+  retryFileOperation(documentId: number): Observable<FileOperation | null> {
+    return this.http.post<FileOperation | null>(
+      this.url(`documents/${documentId}/file-operation/retry/`),
       {}
+    )
+  }
+
+  // --- large changes of files (admins) ---
+
+  fileChangeSummary(): Observable<FileChangeSummary> {
+    return this.http.get<FileChangeSummary>(this.url('file-changes/summary/'))
+  }
+
+  listFileChanges(
+    page: number,
+    pageSize: number
+  ): Observable<Paginated<FileChange>> {
+    const params = new HttpParams().set('page', page).set('page_size', pageSize)
+    return this.http.get<Paginated<FileChange>>(this.url('file-changes/'), {
+      params,
+    })
+  }
+
+  confirmFileChanges(
+    selection: FileChangeSelection
+  ): Observable<{ count: number }> {
+    return this.http.post<{ count: number }>(
+      this.url('file-changes/confirm/'),
+      selection
+    )
+  }
+
+  rejectFileChanges(
+    selection: FileChangeSelection
+  ): Observable<{ count: number }> {
+    return this.http.post<{ count: number }>(
+      this.url('file-changes/reject/'),
+      selection
     )
   }
 

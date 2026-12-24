@@ -5,7 +5,7 @@ This is a fork of paperless-ngx with its own goals. **Read [FORK.md](FORK.md) be
 Summary:
 
 - Goal: index documents in the existing folder structure instead of importing them.
-- paperless must never move, rename or delete original files. Archive, thumbnails and index are stored separately.
+- What paperless may do with original files is set per source (Read Only is the default). File operations go only through `src/sources/fileops.py` and the adapters; they never overwrite a file and never change its content. See [FILE_OPERATIONS.md](FILE_OPERATIONS.md). Archive, thumbnails and index are stored separately.
 - Keep the REST API compatible (mobile apps, paperless-ai, paperless-gpt).
 - Keep changes to upstream code minimal; encapsulate new logic where possible.
 - Language: all development artifacts (code, comments, docs, issues, commits, PRs) are in **English**. Only the UI is German (English i18n source strings plus a German translation). Chat with the owner is in German.

@@ -78,9 +78,9 @@ SOURCE_APPS: Final[tuple[str, ...]] = (
 
 #: Models that are not exported, with the reason.
 NOT_EXPORTED_MODELS: Final[dict[str, str]] = {
-    "sources.outboxitem": (
-        "transient upload queue; done items are only a record, pending uploads "
-        "keep their stored original, which the upstream exporter exports"
+    "sources.fileoperation": (
+        "work queue; after an import the current targets are recorded again, and "
+        "pending uploads keep their stored original, which the exporter exports"
     ),
     "sources_windows_agent.pairingcode": (
         "single use and valid for minutes; a new code is created when pairing"

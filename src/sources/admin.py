@@ -3,8 +3,8 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from sources.models import DocumentLocation
+from sources.models import FileOperation
 from sources.models import IgnoredItem
-from sources.models import OutboxItem
 from sources.models import PathRule
 from sources.models import PendingItem
 from sources.models import PhotoCheckExemption
@@ -92,13 +92,23 @@ class StoragePathTargetAdmin(admin.ModelAdmin):
     list_filter = ("location", "review")
 
 
-@admin.register(OutboxItem)
-class OutboxItemAdmin(admin.ModelAdmin):
-    """Read-only: the outbox is driven by the documents and the upload task."""
+@admin.register(FileOperation)
+class FileOperationAdmin(admin.ModelAdmin):
+    """Read-only: driven by the documents and the file operation tasks."""
 
-    list_display = ("document", "status", "drive", "folder", "file_name", "attempts")
-    list_filter = ("status", "drive")
-    readonly_fields = tuple(f.name for f in OutboxItem._meta.get_fields() if f.concrete)
+    list_display = (
+        "document",
+        "kind",
+        "status",
+        "drive",
+        "folder",
+        "file_name",
+        "attempts",
+    )
+    list_filter = ("status", "kind", "cause", "drive")
+    readonly_fields = tuple(
+        f.name for f in FileOperation._meta.get_fields() if f.concrete
+    )
 
     def has_add_permission(self, request) -> bool:
         return False
