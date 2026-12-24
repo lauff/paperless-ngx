@@ -1,4 +1,5 @@
-"""Renaming and moving files on a PC through the queue of the core (#192)."""
+"""Renaming, moving and deleting files on a PC through the queue of the core
+(#192, #194)."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from documents.models import Document
 from documents.tasks import consume_file
 from sources import fileops
 from sources import tasks
+from sources.models import DeletedFile
 from sources.models import FileOperation
 from sources.testing.cloud import Cloud
 from sources_windows_agent import protocol
@@ -29,6 +31,7 @@ if TYPE_CHECKING:
     from sources_windows_agent.testing.sim_agent import SimShare
 
 Status = FileOperation.Status
+Place = DeletedFile.Place
 
 
 class _Folder:
@@ -228,3 +231,110 @@ def test_upload_picks_a_free_name(
     assert location.path == "/scan (PPL-1).pdf"
     assert location.sha256 == hashlib.sha256(b"content").hexdigest()
     assert pc.operation(document).status == Status.DONE
+
+
+@pytest.fixture(params=["recycle_bin", "trash_folder"])
+def deleting(
+    request: pytest.FixtureRequest,
+    pc: Pc,
+    online: SimAgent,
+    sim_share: SimShare,
+    tmp_path: Path,
+) -> Pc:
+    sim_share.mode = "move_rename_delete"
+    if request.param == "trash_folder":
+        sim_share.recycle_bin = False
+        online.trash_folder = tmp_path / "trash"
+        online.trash_volume = "E"
+    harness.run(online.shares_changed())
+    harness.run(online.settle())
+    pc.drive.refresh_from_db()
+    pc.expected_place = request.param
+    return pc
+
+
+def test_delete_and_restore(deleting: Pc) -> None:
+    document = deleting.indexed("/Bills/a.pdf")
+    deleting.sync()
+    deleting.delete(document)
+    deleting.work()
+    assert deleting.contents == {}
+    assert deleting.deleted_file(document).place == deleting.expected_place
+    deleting.sync()
+    assert Document.global_objects.get().deleted_at is not None
+
+    deleting.restore(document)
+    deleting.work()
+    assert deleting.contents == {"/Bills/a.pdf": b"content"}
+    assert deleting.deleted_file(document) is None
+    assert_same_document(deleting, document, "/Bills/a.pdf")
+
+
+def test_empty_trash(deleting: Pc, online: SimAgent) -> None:
+    document = deleting.indexed("/a.pdf")
+    deleting.delete(document)
+    deleting.work()
+    deleting.empty_trash(document)
+    deleting.work()
+    if deleting.expected_place == Place.RECYCLE_BIN:
+        assert len(online.recycle_bin) == 1  # Windows decides
+    else:
+        assert not [p for p in online.trash_folder.rglob("*") if p.is_file()]
+    deleting.sync()
+    assert not Document.global_objects.exists()
+
+
+@pytest.mark.parametrize("lost", [protocol.DELETE_RESULT, protocol.RESTORE_RESULT])
+def test_connection_lost_while_deleting(
+    deleting: Pc,
+    online: SimAgent,
+    lost: str,
+) -> None:
+    """The answer never arrives: the file is found where it is now."""
+    document = deleting.indexed("/a.pdf")
+    deleting.sync()
+    reply = online.reply
+    done: list[str] = []
+
+    async def lose_first(
+        request: dict[str, Any],
+        type_: str,
+        body: dict[str, Any],
+    ) -> None:
+        if type_ == lost and not done:
+            done.append(type_)
+        else:
+            await reply(request, type_, body)
+
+    online.reply = lose_first
+    deleting.delete(document)
+    with mock.patch("sources_windows_agent.conf.request_timeout", return_value=0.5):
+        deleting.work(raise_errors=False)
+        deleting.wake_up()
+        deleting.work()
+        assert deleting.deleted_file(document).place == deleting.expected_place
+        assert deleting.contents == {}
+        deleting.restore(document)
+        deleting.work(raise_errors=False)
+        deleting.wake_up()
+        deleting.work()
+    assert done == [lost]
+    assert deleting.contents == {"/a.pdf": b"content"}
+    assert_same_document(deleting, document, "/a.pdf")
+
+
+def test_deleted_while_the_pc_is_off(
+    deleting: Pc,
+    online: SimAgent,
+    connect,
+    sim_share: SimShare,
+) -> None:
+    document = deleting.indexed("/a.pdf")
+    harness.run(online.stop())
+    deleting.delete(document)
+    deleting.work(raise_errors=False)
+    assert deleting.contents == {"/a.pdf": b"content"}
+    connect([sim_share], trash_folder=online.trash_folder)
+    deleting.wake_up()
+    deleting.work()
+    assert deleting.contents == {}

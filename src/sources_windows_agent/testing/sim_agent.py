@@ -18,7 +18,10 @@ Features
   cleaned up on any failure).
 * ``list_folder``, ``move`` and ``delete`` within the mode of the share, only
   for a file that is still the one the server knows, never replacing one.
-  Removed files are kept in ``SimAgent.recycled``/``SimAgent.deleted``.
+  ``SimAgent.recycled`` and ``SimAgent.deleted`` list the removed files.
+* Deleted files go to a recycle bin (``SimShare.recycle_bin``, next to the
+  shared folder) or to ``SimAgent.trash_folder``; ``find_deleted``, ``restore``
+  and ``purge``. ``can_delete=False`` is an agent from before #194.
 * The mode of a share (``SimShare.mode``): ``None`` is an agent that knows no
   modes, ``""`` one that still has to take over the mode of the server.
 * Nothing here opens an existing file for writing.
@@ -68,6 +71,7 @@ import hashlib
 import json
 import logging
 import os
+import shutil
 import stat as stat_module
 import sys
 import unicodedata
@@ -83,6 +87,7 @@ from sources_windows_agent import protocol
 logger = logging.getLogger("paperless.sources.windows_agent.sim")
 
 TEMP_PREFIX = ".paperless-upload-"
+TRASH_PREFIX = ".paperless-trash"
 #: Each mode includes the ones before.
 MODES = ("read_only", "upload_only", "move_rename", "move_rename_delete")
 
@@ -185,6 +190,8 @@ class SimShare:
     mode: str | None = None
     #: Files can only be moved between shares with the same volume.
     volume: str = "D"
+    #: Whether Windows has a recycle bin on the drive.
+    recycle_bin: bool = True
     native_root: str = ""
     #: False: report ``file_id: null`` (file systems without stable IDs).
     stable_ids: bool = True
@@ -197,6 +204,8 @@ class SimShare:
     #: inode -> generation; bumped when a file is deleted, so a new file that
     #: reuses the inode gets a new ID (like the sequence number in NTFS IDs).
     generations: dict[int, int] = field(default_factory=dict)
+    #: inodes of files in the recycle bin or the trash folder: they keep their ID
+    kept: set[int] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         self.root = Path(self.root)
@@ -226,6 +235,7 @@ class SimShare:
         }
         if self.mode:
             described["mode"] = self.mode
+            described["recycle_bin"] = self.recycle_bin
         return described
 
     @property
@@ -288,6 +298,10 @@ class SimShare:
         for native in sorted(self.root.rglob("*")):
             if native.name.startswith(TEMP_PREFIX) or native.is_symlink():
                 continue
+            if any(
+                p.startswith(TRASH_PREFIX) for p in native.relative_to(self.root).parts
+            ):
+                continue
             item = self.item_for(native)
             if item is not None:
                 found[item["path"]] = item
@@ -318,9 +332,10 @@ class SimShare:
                 changes.append({"kind": "created", "item": item})
         for path, item in before.items():
             if path not in current and path not in moved_from:
-                self.generations[item["_ino"]] = (
-                    self.generations.get(item["_ino"], 0) + 1
-                )
+                if item["_ino"] not in self.kept:
+                    self.generations[item["_ino"]] = (
+                        self.generations.get(item["_ino"], 0) + 1
+                    )
                 changes.append(
                     {
                         "kind": "deleted",
@@ -360,6 +375,17 @@ def _time(value: str) -> datetime.datetime:
     return datetime.datetime.fromisoformat(value)
 
 
+def _move_file(source: Path, destination: Path, *, copy: bool) -> None:
+    """Fails instead of replacing a file. ``copy``: to another volume."""
+    if copy:
+        if destination.exists():
+            raise FileExistsError(destination)
+        shutil.copy2(source, destination)
+    else:
+        os.link(source, destination)
+    source.unlink()
+
+
 def _create_folder(folder: Path) -> list[Path]:
     """Create ``folder``; returns the created folders, innermost first."""
     created: list[Path] = []
@@ -397,6 +423,9 @@ class SimAgent:
         max_parallel_streams: int = 4,
         heartbeat_interval: float | None = None,
         rotate_ack: bool = True,
+        trash_folder: Path | None = None,
+        trash_volume: str = "D",
+        can_delete: bool = True,
     ) -> None:
         self.transport = transport
         self.shares = {s.share_id: s for s in shares}
@@ -429,6 +458,12 @@ class SimAgent:
         self.uploaded: set[Path] = set()
         self.recycled: list[Path] = []
         self.deleted: list[Path] = []
+        #: False: an agent without the feature ``delete`` (before #194).
+        self.can_delete = can_delete
+        self.trash_folder = trash_folder
+        self.trash_volume = trash_volume
+        #: Files in the recycle bin: old path -> where it is now.
+        self.recycle_bin: dict[Path, Path] = {}
         # streams
         self._credit: dict[str, int] = {}
         self._credit_event: dict[str, asyncio.Event] = {}
@@ -456,7 +491,9 @@ class SimAgent:
                     "range",
                     "upload",
                     *(["move"] if self.knows_modes else []),
+                    *([protocol.FEATURE_DELETE] if self.deletes else []),
                 ],
+                **self._describe_trash(),
                 "max_parallel_streams": self.max_parallel_streams,
             },
         )
@@ -479,6 +516,15 @@ class SimAgent:
     @property
     def knows_modes(self) -> bool:
         return any(s.mode is not None for s in self.shares.values())
+
+    @property
+    def deletes(self) -> bool:
+        return self.knows_modes and self.can_delete
+
+    def _describe_trash(self) -> dict[str, Any]:
+        if not self.deletes:
+            return {}
+        return {"trash_folder": str(self.trash_folder) if self.trash_folder else None}
 
     async def stop(self, code: int = 1000) -> None:
         await self.transport.close(code)
@@ -541,7 +587,10 @@ class SimAgent:
         await self.send(
             protocol.envelope(
                 protocol.SHARES_CHANGED,
-                {"shares": [s.describe() for s in self.shares.values()]},
+                {
+                    "shares": [s.describe() for s in self.shares.values()],
+                    **self._describe_trash(),
+                },
             ),
         )
 
@@ -657,7 +706,10 @@ class SimAgent:
             await self._stat(message)
         elif kind == protocol.LIST_FOLDER and self.knows_modes:
             await self._list_folder(message)
-        elif kind in protocol.MOVE_REQUESTS and self.knows_modes:
+        elif (kind in {protocol.MOVE, protocol.DELETE} and self.knows_modes) or (
+            kind in {protocol.FIND_DELETED, protocol.RESTORE, protocol.PURGE}
+            and self.deletes
+        ):
             await self._change(message)
         elif kind == protocol.DOWNLOAD:
             self._spawn(self._download(message))
@@ -793,16 +845,14 @@ class SimAgent:
             },
         )
 
-    # -- move and delete --
+    # -- move, delete and restore --
 
     async def _change(self, message: dict[str, Any]) -> None:
         code, result = self._apply_change(message["type"], message["body"])
         if code is not None:
             await self.error(message, code)
-        elif message["type"] == protocol.MOVE:
-            await self.reply(message, protocol.MOVE_RESULT, result)
         else:
-            await self.reply(message, protocol.DELETE_RESULT, result)
+            await self.reply(message, f"{message['type']}_result", result)
 
     def _apply_change(
         self,
@@ -819,18 +869,17 @@ class SimAgent:
         target = self._share({"share_id": target_id})
         if share is None or target is None:
             return protocol.SHARE_UNKNOWN, {}
-        undo = body.get("reason") == protocol.REASON_UNDO_UPLOAD
-        if type_ == protocol.DELETE and body.get("reason") not in {
-            protocol.REASON_MOVED,
-            protocol.REASON_UNDO_UPLOAD,
-        }:
-            return protocol.MODE_NOT_ALLOWED, {}
-        if not share.allows("upload_only" if undo else "move_rename"):
+        needed = self._needed_mode(type_, body.get("reason"))
+        if needed is None or not share.allows(needed):
             return protocol.MODE_NOT_ALLOWED, {}
         if target is not share and not target.allows("upload_only"):
             return protocol.MODE_NOT_ALLOWED, {}
         if self.paused:
             return protocol.BUSY, {}
+        if type_ == protocol.FIND_DELETED:
+            return None, self._find_deleted(share, body)
+        if type_ in {protocol.RESTORE, protocol.PURGE}:
+            return self._change_deleted(type_, share, body)
         native = share.resolve(body.get("path"))
         if native is None:
             return protocol.OUTSIDE_SHARE, {}
@@ -842,9 +891,34 @@ class SimAgent:
         ):
             return protocol.CHANGED, {}
         if type_ == protocol.DELETE:
-            return self._remove(native, undo=undo)
+            return self._remove(share, native, body["reason"])
         if target.volume != share.volume:
             return protocol.OTHER_VOLUME, {}
+        return self._put(native, target, body)
+
+    def _needed_mode(self, type_: str, reason: Any) -> str | None:
+        if type_ == protocol.FIND_DELETED:
+            return "read_only"
+        if type_ != protocol.DELETE:
+            return "move_rename"
+        modes = {
+            protocol.REASON_UNDO_UPLOAD: "upload_only",
+            protocol.REASON_MOVED: "move_rename",
+        }
+        if self.deletes:
+            modes[protocol.REASON_IDENTICAL] = "move_rename"
+            modes[protocol.REASON_DOCUMENT] = "move_rename_delete"
+        return modes.get(reason)
+
+    @staticmethod
+    def _put(
+        native: Path,
+        target: SimShare,
+        body: dict[str, Any],
+        *,
+        copy: bool = False,
+    ) -> tuple[str | None, dict[str, Any]]:
+        """Move ``native`` to ``folder`` and ``name`` without replacing a file."""
         name = body.get("name") or ""
         folder = target.resolve(body.get("folder"))
         if folder is None or target.resolve(f"/{name}") is None or "/" in name:
@@ -852,26 +926,132 @@ class SimAgent:
         created = _create_folder(folder)
         destination = folder / name
         try:
-            # fails instead of replacing
-            os.link(native, destination)
+            _move_file(native, destination, copy=copy)
         except FileExistsError:
             _remove_folders(created)
             return protocol.NAME_TAKEN, {}
-        native.unlink()
         moved = target.item_for(destination)
         return None, {"path": moved["path"], "item": public(moved)}
 
     def _remove(
         self,
+        share: SimShare,
         native: Path,
-        *,
-        undo: bool,
+        reason: str,
     ) -> tuple[str | None, dict[str, Any]]:
+        undo = reason == protocol.REASON_UNDO_UPLOAD
         if undo and native not in self.uploaded:
             return protocol.REFUSED, {}
+        if share.recycle_bin and not undo:
+            place = share.root.parent / ".recycle-bin" / uuid.uuid4().hex
+            place.parent.mkdir(exist_ok=True)
+            share.kept.add(native.stat().st_ino)
+            native.rename(place)
+            self.recycle_bin[native] = place
+            self.recycled.append(native)
+            return None, {"location": protocol.RECYCLE_BIN, "trash_path": None}
+        if self.trash_folder is not None and reason in {
+            protocol.REASON_IDENTICAL,
+            protocol.REASON_DOCUMENT,
+        }:
+            return None, self._trash(share, native)
         native.unlink()
-        (self.deleted if undo else self.recycled).append(native)
-        return None, {"location": "deleted" if undo else "recycle_bin"}
+        self.deleted.append(native)
+        return None, {"location": protocol.DELETED, "trash_path": None}
+
+    def _trash_root(self, share: SimShare) -> Path:
+        return self.trash_folder / f"{TRASH_PREFIX} {share.name} ({share.share_id})"
+
+    def _trash(self, share: SimShare, native: Path) -> dict[str, Any]:
+        wanted = self._trash_root(share) / native.relative_to(share.root)
+        _create_folder(wanted.parent)
+        place, number = wanted, 0
+        while place.exists():
+            number += 1
+            place = wanted.with_name(f"{wanted.stem} (PPL-{number}){wanted.suffix}")
+        _move_file(native, place, copy=self.trash_volume != share.volume)
+        share.kept.add(place.stat().st_ino)
+        return self._in_trash(share, place)
+
+    def _in_trash(self, share: SimShare, place: Path) -> dict[str, Any]:
+        return {
+            "location": protocol.TRASH_FOLDER,
+            "trash_path": "/" + place.relative_to(self.trash_folder).as_posix(),
+            **self._state(share, place),
+        }
+
+    @staticmethod
+    def _state(share: SimShare, place: Path) -> dict[str, Any]:
+        st = place.stat()
+        modified = datetime.datetime.fromtimestamp(st.st_mtime, tz=datetime.UTC)
+        return {
+            "file_id": share._file_id(st) if share.stable_ids else None,
+            "size": st.st_size,
+            "modified": modified.isoformat().replace("+00:00", "Z"),
+        }
+
+    def _is(self, share: SimShare, place: Path, body: dict[str, Any]) -> bool:
+        state = self._state(share, place)
+        return (state["file_id"], state["size"], _time(state["modified"])) == (
+            body.get("file_id"),
+            body.get("size"),
+            _time(body["modified"]),
+        )
+
+    def _recycled(self, share: SimShare, body: dict[str, Any]) -> Path | None:
+        """The old path of a file of ``share`` in the recycle bin."""
+        return next(
+            (
+                native
+                for native, place in self.recycle_bin.items()
+                if native.is_relative_to(share.root) and self._is(share, place, body)
+            ),
+            None,
+        )
+
+    def _find_deleted(self, share: SimShare, body: dict[str, Any]) -> dict[str, Any]:
+        if self._recycled(share, body) is not None:
+            return {"location": protocol.RECYCLE_BIN, "trash_path": None}
+        if self.trash_folder is not None:
+            wanted = self._trash_root(share) / body["path"].lstrip("/")
+            # after a copy the file has another ID
+            expected = (body["size"], _time(body["modified"]))
+            for place in sorted(wanted.parent.glob("*")):
+                state = self._state(share, place)
+                if (state["size"], _time(state["modified"])) == expected:
+                    return self._in_trash(share, place)
+        return {"location": None, "trash_path": None}
+
+    def _change_deleted(
+        self,
+        type_: str,
+        share: SimShare,
+        body: dict[str, Any],
+    ) -> tuple[str | None, dict[str, Any]]:
+        native = None
+        if body.get("trash_path") is None:
+            native = self._recycled(share, body)
+            place = self.recycle_bin.get(native)
+        else:
+            root = self.trash_folder and self._trash_root(share)
+            place = root and self.trash_folder / body["trash_path"].lstrip("/")
+            if place and not place.resolve().is_relative_to(root.resolve()):
+                return protocol.REFUSED, {}
+        if place is None or not place.is_file():
+            return protocol.NOT_FOUND, {}
+        if not self._is(share, place, body):
+            return protocol.CHANGED, {}
+        inode = place.stat().st_ino
+        if type_ == protocol.PURGE:
+            place.unlink()
+            code, result = None, {}
+        else:
+            other_volume = native is None and self.trash_volume != share.volume
+            code, result = self._put(place, share, body, copy=other_volume)
+        if code is None:
+            self.recycle_bin.pop(native, None)
+            share.kept.discard(inode)
+        return code, result
 
     async def _take_credit(self, stream_id: str, want: int) -> int:
         while self._credit[stream_id] <= 0:

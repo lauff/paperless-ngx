@@ -177,7 +177,7 @@ Personal OneDrive, OneDrive for Business and SharePoint document libraries throu
 
 ### Windows agent (`windows_agent`, `src/sources_windows_agent/`)
 
-Folders on Windows PCs, served read-only by the [Windows agent](https://github.com/lauff/paperless-windows-agent) over an outbound WebSocket. Setup: [WINDOWS_AGENT.md](WINDOWS_AGENT.md); protocol and server internals: [WINDOWS_AGENT_PROTOCOL.md](WINDOWS_AGENT_PROTOCOL.md). One `SourceAccount` per paired PC (`AgentDevice`), one `SourceDrive` per enabled folder (`AgentShare`); `external_id` is the share ID chosen by the agent.
+Folders on Windows PCs, served by the [Windows agent](https://github.com/lauff/paperless-windows-agent) over an outbound WebSocket. Setup: [WINDOWS_AGENT.md](WINDOWS_AGENT.md); protocol and server internals: [WINDOWS_AGENT_PROTOCOL.md](WINDOWS_AGENT_PROTOCOL.md). One `SourceAccount` per paired PC (`AgentDevice`), one `SourceDrive` per enabled folder (`AgentShare`); `external_id` is the share ID chosen by the agent.
 
 - **Accounts** are created by pairing (code → device token, `services.pair`), not by `capabilities.interactive_auth`. Folders reported by the agent are `pending` until an admin enables them (`services.enable_share`), which creates the drive with the default rules.
 - **Requests** go through `bridge.py` (channel layer, one reply channel per request) to the `AgentConsumer` that holds the PC's connection. The consumer refuses requests for folders that are not enabled before they reach the agent.
@@ -185,5 +185,6 @@ Folders on Windows PCs, served read-only by the [Windows agent](https://github.c
 - **Content** is streamed with credit-based flow control (`AgentDownload`, chunks ≤ 256 KiB) and checked against size and SHA-256; a file that changes during the download is retried once. `source_hash` = `quickXorHash`, so files moved from or to other sources are recognized.
 - **Offline**: `AgentOffline` (a `SourceOffline`, i.e. `SourceUnavailable`); the sync is skipped with status `offline`, no deletions are inferred, downloads answer `503`.
 - **Upload**: `can_upload()` is true for enabled folders whose mode allows uploads, independent of the online state, so the queue retries while the PC is off. The mode follows the folder's setting on the PC (`uploads_allowed`, `capabilities.external_mode`). The agent creates the file once and never replaces anything.
+- **Deleting**: `delete`, `find_removed`, `restore` and `purge` are requests to agents with the feature `delete` (`AgentDevice.features`). `AgentShare.recycle_bin` and `AgentDevice.trash_folder`, both reported by the agent, decide `removes_to`. Older agents only delete a file to complete a move.
 - **Path rules** accept native Windows paths (`D:\Scans\**`, UNC paths), case-insensitive.
 - Tests: `testing/sim_agent.py` (Python implementation of the agent side, fault injection) and `testing/harness.py` run the `AdapterContract` suite and the end-to-end test without a PC.

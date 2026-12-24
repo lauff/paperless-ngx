@@ -170,13 +170,15 @@ With **Move-Rename-Delete**, the file is deleted right away when its document go
 
 ### Where deleted files go
 
-| Source              | Place                                                                       |
-| ------------------- | --------------------------------------------------------------------------- |
-| OneDrive/SharePoint | Microsoft's recycle bin                                                     |
-| Local folder        | the Paperless trash folder if it is switched on, otherwise deleted for good |
-| Windows PC          | see [WINDOWS_AGENT_PROTOCOL.md](WINDOWS_AGENT_PROTOCOL.md)                  |
+| Source              | Place                                                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| OneDrive/SharePoint | Microsoft's recycle bin                                                                                                       |
+| Local folder        | the Paperless trash folder if it is switched on, otherwise deleted for good                                                   |
+| Windows PC          | the Recycle Bin of Windows; on drives without one the trash folder of the PC if it is switched on, otherwise deleted for good |
 
 The **Paperless trash folder** is a folder in the source, by default `/.paperless-trash`. It is switched on when Move-Rename-Delete is selected; path and switch are next to the mode on the Sources page. It is never indexed, whatever the path rules say, and can't be the target of a storage path. A folder with indexed files can't be selected. After changing it, files in the old folder are still found and still not indexed. An identical file that is removed in a move (see above) goes there too, also with Move-Rename.
+
+A Windows PC has one trash folder for all its folders, which is selected in the agent ([WINDOWS_AGENT.md](WINDOWS_AGENT.md#deleting)).
 
 ### Restoring and emptying the trash
 
@@ -184,6 +186,7 @@ The **Paperless trash folder** is a folder in the source, by default `/.paperles
 | ------------------------------------------------ | ----------------------------------------------------------------------------------- | ---------------------------- |
 | Paperless trash folder                           | moved back to its old place, on a name conflict as `name (PPL-1).pdf`               | the file is deleted for good |
 | recycle bin of a personal OneDrive               | restored through Graph                                                              | stays in the recycle bin     |
+| Recycle Bin of a Windows PC                      | restored by the agent; only by hand on file systems without file IDs                | stays in the Recycle Bin     |
 | recycle bin of OneDrive for Business, SharePoint | only by hand, Graph can't do it; the document says so                               | stays in the recycle bin     |
 | deleted for good                                 | the document comes back without its file: metadata, text and the archive PDF remain | –                            |
 

@@ -13,6 +13,7 @@ import pytest
 
 from sources.adapters import ChangeType
 from sources.adapters import Removal
+from sources.adapters import RemovedFile
 from sources.adapters import RemovedTo
 from sources.adapters import SourceItem
 from sources.exceptions import FileChanged
@@ -22,6 +23,7 @@ from sources.exceptions import NameTaken
 from sources.exceptions import NotAtomic
 from sources.exceptions import OperationRefused
 from sources.exceptions import PreviewNotSupported
+from sources.exceptions import RestoreByHand
 from sources.exceptions import SourceOffline
 from sources.exceptions import SourceUnavailable
 from sources.exceptions import Throttled
@@ -110,6 +112,15 @@ class TestWindowsAgentContract(AdapterContract):
     @pytest.fixture
     def harness(self, share_root: Path, enabled, online) -> AdapterHarness:
         return AgentContractHarness(share_root, enabled, online)
+
+
+class TestTrashFolderContract(TestWindowsAgentContract):
+    """A drive without a recycle bin, with the trash folder of the PC (#194)."""
+
+    @pytest.fixture
+    def online(self, connect, sim_share: SimShare, enabled, tmp_path) -> SimAgent:
+        sim_share.recycle_bin = False
+        return connect([sim_share], trash_folder=tmp_path / "trash")
 
 
 @pytest.mark.usefixtures("old_agent")
@@ -673,11 +684,36 @@ class TestMove:
         (share_root / "a.pdf").write_bytes(b"a")
         item = movable.stat_path("/a.pdf")
         with pytest.raises(OperationRefused):
-            movable.delete(item, reason=Removal.DOCUMENT)  # not supported yet
+            movable.delete(item, reason=Removal.DOCUMENT)  # the mode
         assert online.recycled == []
         removed = movable.delete(item, reason=Removal.IDENTICAL)
         assert removed.place == RemovedTo.RECYCLE_BIN
         assert online.recycled == [share_root / "a.pdf"]
+
+    def test_agent_without_the_feature(
+        self,
+        connect,
+        enabled,
+        sim_share: SimShare,
+        share_root: Path,
+    ) -> None:
+        """Before #194 an agent only removes a file to complete a move."""
+        agent = connect([sim_share], can_delete=False)
+        report_mode(agent, sim_share, enabled, "move_rename_delete")
+        assert enabled.mode == "move_rename"
+        adapter = enabled.get_adapter()
+        assert not adapter.capabilities.delete
+        (share_root / "a.pdf").write_bytes(b"a")
+        item = adapter.stat_path("/a.pdf")
+        with pytest.raises(OperationRefused):
+            adapter.delete(item, reason=Removal.DOCUMENT)
+        assert adapter.find_removed(item) == RemovedFile()
+        removed = adapter.delete(item, reason=Removal.IDENTICAL)
+        assert agent.recycled == [share_root / "a.pdf"]
+        with pytest.raises(RestoreByHand):
+            adapter.restore(removed, "/", "a.pdf")
+        sent = [m["body"] for m in agent.received if m["type"] == protocol.DELETE]
+        assert [body["reason"] for body in sent] == [protocol.REASON_MOVED]
 
     def test_list_folder_is_paged(
         self,
@@ -767,6 +803,184 @@ class TestMoveDirectly:
         assert source.move_directly(item, mock.Mock(), "/", "a.pdf") is None
         target.share.device_id += 1
         assert source.move_directly(item, target, "/", "a.pdf") is None
+
+
+class TestDeleting:
+    """What the contract does not cover (#194)."""
+
+    @pytest.fixture
+    def trash(self, tmp_path: Path) -> Path:
+        return tmp_path / "trash"
+
+    @pytest.fixture
+    def deleting(self, online: SimAgent, sim_share: SimShare, enabled, trash: Path):
+        """``deleting(...)``: an adapter that may delete, after a change on the PC."""
+
+        def _set(
+            *,
+            recycle_bin: bool = False,
+            trash_folder: bool = True,
+            volume: str = "D",
+            mode: str = "move_rename_delete",
+        ) -> WindowsAgentAdapter:
+            sim_share.recycle_bin = recycle_bin
+            online.trash_folder = trash if trash_folder else None
+            online.trash_volume = volume
+            report_mode(online, sim_share, enabled, mode)
+            return type(enabled).objects.get(pk=enabled.pk).get_adapter()
+
+        return _set
+
+    @pytest.mark.parametrize(
+        ("recycle_bin", "trash_folder", "expected"),
+        [
+            (True, True, RemovedTo.RECYCLE_BIN),
+            (True, False, RemovedTo.RECYCLE_BIN),
+            (False, True, RemovedTo.TRASH_FOLDER),
+            (False, False, RemovedTo.GONE),
+        ],
+    )
+    def test_where_files_go(
+        self,
+        deleting,
+        share_root: Path,
+        *,
+        recycle_bin: bool,
+        trash_folder: bool,
+        expected: RemovedTo,
+    ) -> None:
+        adapter = deleting(recycle_bin=recycle_bin, trash_folder=trash_folder)
+        assert adapter.removes_to == expected
+        for name, reason in (("a", Removal.DOCUMENT), ("b", Removal.IDENTICAL)):
+            (share_root / name).write_bytes(b"x")
+            item = adapter.stat_path(f"/{name}")
+            assert adapter.delete(item, reason=reason).place == expected
+        assert not list(share_root.iterdir())
+
+    def test_completing_a_move_uses_no_trash_folder(
+        self,
+        deleting,
+        share_root: Path,
+        trash: Path,
+    ) -> None:
+        adapter = deleting()
+        (share_root / "a.pdf").write_bytes(b"a")
+        removed = adapter.delete(adapter.stat_path("/a.pdf"))
+        assert removed.place == RemovedTo.GONE
+        assert not trash.exists()
+
+    def test_trash_folder_on_another_volume(
+        self,
+        deleting,
+        share_root: Path,
+        trash: Path,
+    ) -> None:
+        """A copy: the file has another ID in the trash, and again afterwards."""
+        adapter = deleting(volume="E")
+        (share_root / "a.pdf").write_bytes(b"content")
+        item = adapter.stat_path("/a.pdf")
+        removed = adapter.delete(item, reason=Removal.DOCUMENT)
+        assert removed.path == "/.paperless-trash Documents (s-docs)/a.pdf"
+        assert removed.external_id != item.external_id
+        assert adapter.find_removed(item) == removed
+        restored = adapter.restore(removed, "/", "a.pdf")
+        assert (share_root / "a.pdf").read_bytes() == b"content"
+        assert restored.etag == item.etag
+        assert not [p for p in trash.rglob("*") if p.is_file()]
+
+    def test_purge(self, deleting, share_root: Path, trash: Path) -> None:
+        adapter = deleting()
+        for name in ("a.pdf", "b.pdf"):
+            (share_root / name).write_bytes(name.encode())
+        first, second = (
+            adapter.delete(adapter.stat_path(f"/{name}"), reason=Removal.DOCUMENT)
+            for name in ("a.pdf", "b.pdf")
+        )
+        adapter.purge(first)
+        adapter.purge(first)  # gone already
+        (kept,) = [p for p in trash.rglob("*") if p.is_file()]
+        assert kept.name == "b.pdf"
+        kept.write_bytes(b"changed by the user")
+        adapter.purge(second)
+        assert kept.exists()
+        with pytest.raises(ItemNotFound):
+            adapter.restore(second, "/", "b.pdf")
+
+    def test_purge_leaves_the_recycle_bin_alone(
+        self,
+        deleting,
+        online: SimAgent,
+        share_root: Path,
+    ) -> None:
+        adapter = deleting(recycle_bin=True)
+        (share_root / "a.pdf").write_bytes(b"a")
+        removed = adapter.delete(adapter.stat_path("/a.pdf"), reason=Removal.DOCUMENT)
+        adapter.purge(removed)
+        assert online.recycle_bin
+        assert protocol.PURGE not in {m["type"] for m in online.received}
+
+    def test_purge_needs_the_mode(
+        self,
+        deleting,
+        online: SimAgent,
+        share_root: Path,
+    ) -> None:
+        adapter = deleting()
+        (share_root / "a.pdf").write_bytes(b"a")
+        removed = adapter.delete(adapter.stat_path("/a.pdf"), reason=Removal.DOCUMENT)
+        adapter = deleting(mode="move_rename")
+        with pytest.raises(OperationRefused):
+            adapter.purge(removed)
+        # the consumer checks it as well
+        adapter.drive.mode = "move_rename_delete"
+        with pytest.raises(OperationRefused):
+            adapter.purge(removed)
+        assert protocol.PURGE not in {m["type"] for m in online.received}
+        assert adapter.restore(removed, "/", "a.pdf").path == "/a.pdf"
+
+    def test_restore_from_the_recycle_bin_without_stable_ids(
+        self,
+        deleting,
+        sim_share: SimShare,
+        share_root: Path,
+    ) -> None:
+        sim_share.stable_ids = False
+        adapter = deleting(recycle_bin=True)
+        (share_root / "a.pdf").write_bytes(b"a")
+        removed = adapter.delete(adapter.stat_path("/a.pdf"), reason=Removal.DOCUMENT)
+        with pytest.raises(RestoreByHand):
+            adapter.restore(removed, "/", "a.pdf")
+
+    def test_restore_whose_answer_was_lost(self, deleting, share_root: Path) -> None:
+        """Asked again while the first attempt was still running."""
+        adapter = deleting()
+        (share_root / "a.pdf").write_bytes(b"a")
+        removed = adapter.delete(adapter.stat_path("/a.pdf"), reason=Removal.DOCUMENT)
+        restored = adapter.restore(removed, "/New", "a.pdf")
+        assert adapter.restore(removed, "/New", "a.pdf") == restored
+        with pytest.raises(ItemNotFound):
+            adapter.restore(removed, "/New", "b.pdf")
+
+    def test_refused_and_paused(
+        self,
+        deleting,
+        online: SimAgent,
+        share_root: Path,
+    ) -> None:
+        adapter = deleting(recycle_bin=True)
+        (share_root / "a.pdf").write_bytes(b"a")
+        item = adapter.stat_path("/a.pdf")
+        online.fail_next_change = protocol.REFUSED  # too large for the recycle bin
+        with pytest.raises(OperationRefused):
+            adapter.delete(item, reason=Removal.DOCUMENT)
+        online.paused = True
+        harness.run(online.heartbeat())
+        harness.run(online.settle())
+        with pytest.raises(Throttled):
+            adapter.delete(item, reason=Removal.DOCUMENT)
+        with pytest.raises(Throttled):
+            adapter.find_removed(item)
+        assert (share_root / "a.pdf").exists()
 
 
 class TestDiscardUpload:

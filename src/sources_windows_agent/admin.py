@@ -14,6 +14,7 @@ class AgentShareInline(admin.TabularInline):
         "native_root",
         "mode",
         "uploads_allowed",
+        "recycle_bin",
         "state",
         "present",
         "drive",
@@ -23,6 +24,7 @@ class AgentShareInline(admin.TabularInline):
         "native_root",
         "mode",
         "uploads_allowed",
+        "recycle_bin",
         "present",
         "drive",
     )

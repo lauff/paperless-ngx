@@ -36,7 +36,7 @@ Pairing again with the same PC (e.g. after reinstalling the agent) keeps the dev
 - After the PC reconnects, the next sync continues where it stopped; changes made in between are picked up. Pending uploads are retried.
 - While the agent is **paused** (tray menu), Paperless does not list or download; the state shows as **Paused**.
 
-## 4. Modes: uploads, renaming and moving
+## 4. Modes: uploads, renaming, moving and deleting
 
 The mode of a folder is selected in the agent. Paperless shows it but can't change it, and the agent checks it for every request.
 
@@ -45,12 +45,23 @@ The mode of a folder is selected in the agent. Paperless shows it but can't chan
 | Read Only (default) | read the files                                                                      |
 | Upload Only         | also create new files                                                               |
 | Move-Rename         | also rename and move files when the title or the storage path of a document changes |
+| Move-Rename-Delete  | also delete the file when its document is deleted                                   |
 
 - When and where files are moved is described in [FILE_OPERATIONS.md](FILE_OPERATIONS.md). The content of a file never changes, and no file is ever replaced (`name (PPL-1).pdf` on conflict).
 - A file that is open in a program that locks it, or was changed since the last sync, is left alone and tried again later. The same applies while the PC is offline or the agent is paused.
-- **After an update**, folders with "uploads allowed" get Upload Only, all others Read Only. Update server and agent in any order; Move-Rename is available once both are updated.
+- **After an update**, folders with "uploads allowed" get Upload Only, all others Read Only. Update server and agent in any order; Move-Rename and Move-Rename-Delete are available once both are updated.
 
 Documents added in Paperless (web, mobile apps, scanner, mail) can be written back as a **new** file ([FILE_OPERATIONS.md](FILE_OPERATIONS.md)). The target is chosen by the storage path, whose storage location is the source. A Windows folder can be a target only if its mode is at least **Upload Only**. The agent creates the file once, never replaces an existing one and removes partial files on failure. While the PC is offline, the upload waits in the outbox.
+
+### Deleting
+
+With **Move-Rename-Delete**, deleting a document deletes its file on the PC, and restoring the document brings it back.
+
+- Deleted files go to the **Recycle Bin** of Windows. Emptying the trash in Paperless leaves them there.
+- Drives without a Recycle Bin, such as network drives, use the **trash folder**. There is one per PC, on any drive, and it is selected in the agent. Emptying the trash in Paperless deletes its files there for good.
+- Without a trash folder, files on such drives are **deleted for good**. The agent says so when you select the mode, and Paperless when you delete a document.
+- A file that is too large for the Recycle Bin goes to the trash folder; without one it stays, and the Sources page lists it.
+- While the PC is offline or the agent is paused, the file is deleted later.
 
 ## 5. Remove a PC
 

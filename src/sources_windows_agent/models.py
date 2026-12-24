@@ -18,6 +18,7 @@ from django.utils.translation import gettext_lazy as _
 
 from sources.models import SourceAccount
 from sources.models import SourceDrive
+from sources_windows_agent import protocol
 
 
 class AgentDevice(models.Model):
@@ -37,6 +38,10 @@ class AgentDevice(models.Model):
         null=True,
         blank=True,
     )
+    # What the connected agent can do (``features`` of ``hello``).
+    features = models.JSONField(_("features"), default=list, blank=True)
+    # For drives without a recycle bin, one per PC, set in the tray app.
+    trash_folder = models.CharField(_("trash folder"), max_length=1024, blank=True)
     # The agent speaks no protocol version this server supports.
     update_required = models.BooleanField(_("update required"), default=False)
     # SHA-256 of the current device token; empty = revoked.
@@ -91,6 +96,11 @@ class AgentDevice(models.Model):
     def is_revoked(self) -> bool:
         return not self.token_hash
 
+    @property
+    def can_delete(self) -> bool:
+        """Whether the agent deletes and restores files of documents (#194)."""
+        return protocol.FEATURE_DELETE in self.features
+
     def accepts_previous_token(self) -> bool:
         return bool(
             self.previous_token_hash
@@ -120,6 +130,8 @@ class AgentShare(models.Model):
     # if the agent does not know modes; then ``uploads_allowed`` decides.
     mode = models.CharField(_("mode"), max_length=32, blank=True)
     uploads_allowed = models.BooleanField(_("uploads allowed"), default=False)
+    # Deleted files go to the recycle bin of Windows. Null: not reported.
+    recycle_bin = models.BooleanField(_("recycle bin"), null=True, blank=True)
     state = models.CharField(
         _("state"),
         max_length=16,
