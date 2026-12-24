@@ -279,6 +279,24 @@ class TestInvalidTarget:
         cloud.work()
         assert cloud.paths == ["/Private/a.pdf"]
 
+    @pytest.mark.parametrize(
+        ("mode", "status"),
+        [("move_rename", Status.FAILED), ("read_only", Status.IDLE)],
+    )
+    def test_path_without_a_name(
+        self,
+        cloud: Cloud,
+        mode: str,
+        status: str,
+    ) -> None:
+        document = cloud.indexed("/a.pdf")
+        cloud.set_mode(mode)
+        cloud.change(document, storage_path=cloud.storage_path("..", "current"))
+        operation = cloud.operation(document)
+        assert operation.status == status
+        assert ("could not be rendered" in operation.error) == (status == Status.FAILED)
+        assert cloud.paths == ["/a.pdf"]
+
     def test_removed_source(self, cloud: Cloud) -> None:
         other = Cloud(cloud.capture, "Private")
         path = other.storage_path("X/{{ title }}")

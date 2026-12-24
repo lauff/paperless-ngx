@@ -217,6 +217,11 @@ class SourceDrive(models.Model):
         """Whether the mode allows creating new files."""
         return self.mode != self.Mode.READ_ONLY
 
+    @property
+    def may_move(self) -> bool:
+        """Whether the mode allows moving and renaming files."""
+        return self.mode in {self.Mode.MOVE_RENAME, self.Mode.MOVE_RENAME_DELETE}
+
     def get_adapter(self):
         """Instantiate the registered adapter for this drive."""
         from sources.registry import registry
