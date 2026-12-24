@@ -12,12 +12,20 @@ class AgentShareInline(admin.TabularInline):
         "name",
         "share_id",
         "native_root",
+        "mode",
         "uploads_allowed",
         "state",
         "present",
         "drive",
     )
-    readonly_fields = ("share_id", "native_root", "uploads_allowed", "present", "drive")
+    readonly_fields = (
+        "share_id",
+        "native_root",
+        "mode",
+        "uploads_allowed",
+        "present",
+        "drive",
+    )
 
 
 @admin.register(AgentDevice)

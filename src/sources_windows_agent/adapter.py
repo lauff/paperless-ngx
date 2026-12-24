@@ -9,8 +9,11 @@ PC. Every call becomes a protocol request over the agent's WebSocket (see
 * ``changes(cursor)`` → paged ``changes`` (``has_more``).
 * ``open_stream``/``fetch`` → ``download`` with size and SHA-256 checks;
   ``exists`` → ``stat``.
-* ``upload`` → the ``upload`` flow into the share (only if the user allowed
-  uploads for the folder on the PC); conflicts get a new name on the PC.
+* ``upload`` → the ``upload`` flow into the share; ``move``, ``delete`` and
+  ``list_folder`` → the requests of the same name. The mode the user selected
+  for the folder on the PC decides, and the agent checks it again.
+* Agents that do not report a mode yet only accept uploads and pick another
+  name themselves if one is taken (:data:`OLD_AGENT`).
 * External IDs are the NTFS file IDs (stable across moves and renames),
   ``path:<path>`` on file systems without them.
 
@@ -22,6 +25,7 @@ and the index, OCR text, thumbnails and archive versions stay available.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime
 import hashlib
 import logging
@@ -44,8 +48,12 @@ from sources.adapters import ChangeEvent
 from sources.adapters import ChangeType
 from sources.adapters import SourceAdapter
 from sources.adapters import SourceItem
+from sources.adapters import checked_name
 from sources.adapters import normalize_path
+from sources.exceptions import FileChanged
 from sources.exceptions import ItemNotFound
+from sources.exceptions import NotAtomic
+from sources.exceptions import OperationRefused
 from sources.exceptions import PreviewNotSupported
 from sources.exceptions import SourceOffline
 from sources.exceptions import SourceUnavailable
@@ -119,20 +127,39 @@ def to_event(raw: dict[str, Any]) -> ChangeEvent:
         raise bridge.AgentError(protocol.INVALID_REQUEST, msg) from None
 
 
+CURRENT_AGENT = Capabilities(
+    stable_ids=True,
+    push_notifications=True,
+    upload=True,
+    move=True,
+    streaming=True,
+    # only for enabled shares: the agent serves no others (#154)
+    preview=True,
+    # set per folder in the agent, see services.update_shares
+    external_mode=True,
+)
+#: An agent that does not know modes (#192).
+OLD_AGENT = dataclasses.replace(CURRENT_AGENT, move=False, renames_uploads=True)
+
+
+class _AgentCapabilities:
+    """On the class what a current agent can do, on an adapter what the agent
+    of its PC can do."""
+
+    def __get__(
+        self,
+        adapter: WindowsAgentAdapter | None,
+        owner: type[WindowsAgentAdapter],
+    ) -> Capabilities:
+        if adapter is None or adapter.share is None or adapter.share.mode:
+            return CURRENT_AGENT
+        return OLD_AGENT
+
+
 class WindowsAgentAdapter(SourceAdapter):
     type_key = ADAPTER_TYPE
     display_name = _("Windows PC")
-    capabilities = Capabilities(
-        stable_ids=True,
-        push_notifications=True,
-        upload=True,
-        renames_uploads=True,
-        streaming=True,
-        # only for enabled shares: the agent serves no others (#154)
-        preview=True,
-        # set per folder in the agent, see services.update_shares
-        external_mode=True,
-    )
+    capabilities = _AgentCapabilities()  # type: ignore[assignment]
 
     def __init__(self, drive: Any) -> None:
         super().__init__(drive)
@@ -169,10 +196,20 @@ class WindowsAgentAdapter(SourceAdapter):
             raise AgentOffline(msg)
         return share.device_id, share.share_id
 
-    def _request(self, type_: str, body: dict[str, Any]) -> dict[str, Any]:
+    def _request(
+        self,
+        type_: str,
+        body: dict[str, Any],
+        **kwargs: Any,
+    ) -> dict[str, Any]:
         device_pk, share_id = self._target()
         try:
-            return bridge.request(device_pk, type_, {"share_id": share_id, **body})
+            return bridge.request(
+                device_pk,
+                type_,
+                {"share_id": share_id, **body},
+                **kwargs,
+            )
         except SourceUnavailable as exc:
             if not presence.is_online(device_pk):
                 raise AgentOffline(str(exc)) from exc
@@ -315,11 +352,120 @@ class WindowsAgentAdapter(SourceAdapter):
             shutil.rmtree(workdir, ignore_errors=True)
 
     def exists(self, item: SourceItem) -> bool:
-        body = self._request(
-            protocol.STAT,
-            {"path": item.path, "file_id": self._file_id(item)},
+        return self._stat(item.path, self._file_id(item)) is not None
+
+    def _stat(self, path: str, file_id: str | None) -> SourceItem | None:
+        body = self._request(protocol.STAT, {"path": path, "file_id": file_id})
+        raw = body.get("item")
+        return to_item(raw) if body.get("exists") and raw else None
+
+    def stat(self, item: SourceItem) -> SourceItem:
+        current = self._stat(item.path, self._file_id(item))
+        if current is None:
+            raise ItemNotFound(item.path)
+        return current
+
+    def stat_path(self, path: str) -> SourceItem | None:
+        return self._stat(normalize_path(path), None)
+
+    def list_folder(self, folder: str) -> list[SourceItem]:
+        items: list[SourceItem] = []
+        page_token: str | None = None
+        while True:
+            body = self._request(
+                protocol.LIST_FOLDER,
+                {
+                    "folder": normalize_path(folder),
+                    "page_token": page_token,
+                    "page_size": PAGE_SIZE,
+                },
+            )
+            items.extend(to_item(raw) for raw in body.get("items") or [])
+            page_token = body.get("page_token") or None
+            if page_token is None:
+                return items
+
+    # ------------------------------------------------------------------
+    # moving and removing (#192)
+    # ------------------------------------------------------------------
+
+    def _change(
+        self,
+        type_: str,
+        item: SourceItem,
+        body: dict[str, Any],
+    ) -> dict[str, Any]:
+        """A request that changes ``item``, if it is still the same file."""
+        if item.size is None or item.modified is None:
+            msg = f"The state of {item.path} is not known"
+            raise FileChanged(msg)
+        return self._request(
+            type_,
+            {
+                "path": item.path,
+                "file_id": self._file_id(item),
+                "size": item.size,
+                "modified": item.modified.isoformat(),
+                **body,
+            },
+            error=bridge.map_move_error,
         )
-        return bool(body.get("exists"))
+
+    def move(self, item: SourceItem, folder: str, name: str) -> SourceItem:
+        self._check_may_move()
+        return self._move(item, folder, name)
+
+    def _move(
+        self,
+        item: SourceItem,
+        folder: str,
+        name: str,
+        **body: Any,
+    ) -> SourceItem:
+        result = self._change(
+            protocol.MOVE,
+            item,
+            {"folder": normalize_path(folder), "name": checked_name(name), **body},
+        )
+        return to_item(result.get("item") or {})
+
+    def move_directly(
+        self,
+        item: SourceItem,
+        target: SourceAdapter,
+        folder: str,
+        name: str,
+    ) -> SourceItem | None:
+        """Between folders of the same PC that are on the same volume."""
+        if (
+            not isinstance(target, WindowsAgentAdapter)
+            or self.share is None
+            or target.share is None
+            or self.share.device_id != target.share.device_id
+        ):
+            return None
+        self._check_may_move()
+        if not target.can_upload():
+            msg = "The mode of the target does not allow new files."
+            raise OperationRefused(msg)
+        try:
+            return self._move(
+                item,
+                folder,
+                name,
+                target_share_id=target.share.share_id,
+            )
+        except NotAtomic:
+            return None
+
+    def delete(self, item: SourceItem) -> None:
+        self._check_may_move()
+        self._change(protocol.DELETE, item, {"reason": protocol.REASON_MOVED})
+
+    def discard_upload(self, item: SourceItem) -> None:
+        if not self.can_upload() or not self.capabilities.move:
+            raise OperationRefused(self.type_key)
+        self._change(protocol.DELETE, item, {"reason": protocol.REASON_UNDO_UPLOAD})
 
     # ------------------------------------------------------------------
     # upload (#92)
@@ -330,7 +476,7 @@ class WindowsAgentAdapter(SourceAdapter):
         share = self.share
         if share is None or not super().can_upload():
             return False
-        share.refresh_from_db(fields=["uploads_allowed", "state", "present"])
+        share.refresh_from_db(fields=["mode", "uploads_allowed", "state", "present"])
         return bool(
             share.uploads_allowed
             and share.present
@@ -340,18 +486,17 @@ class WindowsAgentAdapter(SourceAdapter):
     def upload(self, folder: str, name: str, file: Path) -> SourceItem:
         """Create a **new** file ``name`` in ``folder`` (relative to the share).
 
-        The agent never replaces a file: on a conflict it picks
-        ``name (1).pdf``. Raises ``UploadNotSupported`` when the folder does
-        not allow uploads and ``SourceUnavailable`` (retry later) when the
-        PC is offline or its disk is full.
+        The agent never replaces a file: on a conflict it answers with
+        ``NameTaken`` (old agents pick ``name (1).pdf``). Raises
+        ``UploadNotSupported`` when the folder does not allow uploads and
+        ``SourceUnavailable`` (retry later) when the PC is offline or its disk
+        is full.
         """
         if not self.can_upload():
             msg = "Uploads are not allowed for this folder"
             raise UploadNotSupported(msg)
         folder = normalize_path(folder)
-        if not name or "/" in name or "\\" in name or name in {".", ".."}:
-            msg = f"Invalid file name {name!r}"
-            raise ValueError(msg)
+        checked_name(name)
         device_pk, share_id = self._target()
         digest = hashlib.sha256()
         with file.open("rb") as handle:
@@ -364,6 +509,7 @@ class WindowsAgentAdapter(SourceAdapter):
             "name": name,
             "size": size,
             "sha256": digest.hexdigest(),
+            "conflict": "fail",
         }
         try:
             with file.open("rb") as handle:

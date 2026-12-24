@@ -51,8 +51,16 @@ def sim_share(share_root: Path) -> SimShare:
         root=share_root,
         name="Documents",
         native_root="D:\\Documents",
-        uploads_allowed=True,
+        mode="upload_only",
     )
+
+
+@pytest.fixture
+def old_agent(sim_share: SimShare) -> SimShare:
+    """``sim_share`` of an agent that knows no modes (before #192)."""
+    sim_share.mode = None
+    sim_share.uploads_allowed = True
+    return sim_share
 
 
 @pytest.fixture

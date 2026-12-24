@@ -346,10 +346,7 @@ def update_shares(
             share.name = str(entry.get("name") or share_id)[:256]
             share.native_root = str(entry.get("native_root") or "")[:1024]
             share.file_system = str(entry.get("file_system") or "")[:32]
-            uploads_allowed = entry.get("uploads_allowed") is True
-            if share.uploads_allowed != uploads_allowed:
-                share.uploads_allowed = uploads_allowed
-                _apply_mode(share)
+            _update_mode(share, entry)
             share.present = True
             share.last_reported = now
             share.save()
@@ -361,7 +358,34 @@ def update_shares(
     return sorted(existing.values(), key=lambda s: (s.name, s.pk))
 
 
+#: Modes an agent can report. Any other value counts as not reported.
+REPORTABLE_MODES = {
+    "read_only": SourceDrive.Mode.READ_ONLY,
+    "upload_only": SourceDrive.Mode.UPLOAD_ONLY,
+    "move_rename": SourceDrive.Mode.MOVE_RENAME,
+    # Paperless does not delete originals yet (#194).
+    "move_rename_delete": SourceDrive.Mode.MOVE_RENAME,
+}
+
+
+def _update_mode(share: AgentShare, entry: dict[str, Any]) -> None:
+    # Empty: an agent that is not updated yet, or a newer one
+    mode = str(REPORTABLE_MODES.get(str(entry.get("mode")), ""))
+    uploads_allowed = (
+        mode != SourceDrive.Mode.READ_ONLY
+        if mode
+        else entry.get("uploads_allowed") is True
+    )
+    if (share.mode, share.uploads_allowed) != (mode, uploads_allowed):
+        share.mode = mode
+        share.uploads_allowed = uploads_allowed
+        _apply_mode(share)
+
+
 def reported_mode(share: AgentShare) -> str:
+    """The mode set on the PC."""
+    if share.mode:
+        return share.mode
     return (
         SourceDrive.Mode.UPLOAD_ONLY
         if share.uploads_allowed
@@ -546,12 +570,17 @@ def mark_disconnected(device_pk: int) -> None:
 
 
 def share_states(device: AgentDevice) -> list[dict[str, Any]]:
-    """``welcome``/``shares_state`` entries: state and drive per share."""
+    """``welcome``/``shares_state`` entries: state, drive and mode per share.
+
+    An updated agent takes over ``mode`` once, see the protocol.
+    """
     result = []
     for share in device.shares.filter(present=True).select_related("drive"):
         entry: dict[str, Any] = {"share_id": share.share_id, "state": share.state}
         if share.state == AgentShare.State.ENABLED and share.drive_id:
             entry["drive_id"] = share.drive_id
+        if share.drive is not None:
+            entry["mode"] = share.drive.mode
         result.append(entry)
     return result
 
@@ -580,6 +609,7 @@ def share_hints(device: AgentDevice) -> dict[str, dict[str, list[str]]]:
 class ShareAccess:
     enabled: bool
     uploads_allowed: bool
+    may_move: bool
 
 
 def share_access(device_pk: int, share_id: str) -> ShareAccess:
@@ -599,6 +629,9 @@ def share_access(device_pk: int, share_id: str) -> ShareAccess:
     return ShareAccess(
         enabled=enabled,
         uploads_allowed=enabled and share.uploads_allowed and share.drive.accepts_files,
+        may_move=enabled
+        and share.mode == SourceDrive.Mode.MOVE_RENAME
+        and share.drive.mode == SourceDrive.Mode.MOVE_RENAME,
     )
 
 

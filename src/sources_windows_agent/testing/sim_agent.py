@@ -14,9 +14,14 @@ Features
   listing), ``changes`` (paged, ``reset`` for unknown or truncated cursors),
   ``stat``, ``download`` (ranges, credit-based flow control, cancel) and
   ``upload`` (temp file created exclusively, renamed without replacing,
-  ``name (1).pdf`` on conflicts, cleaned up on any failure).
-* Read-only towards existing files: nothing here opens an existing file
-  for writing, moves, renames or deletes one. The only write is an upload.
+  ``name (PPL-1).pdf`` on conflicts or ``name_taken`` with ``conflict: fail``,
+  cleaned up on any failure).
+* ``list_folder``, ``move`` and ``delete`` within the mode of the share, only
+  for a file that is still the one the server knows, never replacing one.
+  Removed files are kept in ``SimAgent.recycled``/``SimAgent.deleted``.
+* The mode of a share (``SimShare.mode``): ``None`` is an agent that knows no
+  modes, ``""`` one that still has to take over the mode of the server.
+* Nothing here opens an existing file for writing.
 
 Fault injection (attributes of :class:`SimAgent`)
 --------------------------------------------------
@@ -48,7 +53,7 @@ package)::
 
     python -m sources_windows_agent.testing.sim_agent \\
         --url wss://paperless.example.com/ws/sources/agent/ --token <token> \\
-        --share Docs=/path/to/folder [--uploads Docs]
+        --share Docs=/path/to/folder [--mode Docs=move_rename]
 
 or pair first with ``--pair https://paperless.example.com --code ABCD-EFGH``.
 """
@@ -78,6 +83,8 @@ from sources_windows_agent import protocol
 logger = logging.getLogger("paperless.sources.windows_agent.sim")
 
 TEMP_PREFIX = ".paperless-upload-"
+#: Each mode includes the ones before.
+MODES = ("read_only", "upload_only", "move_rename", "move_rename_delete")
 
 
 # --------------------------------------------------------------------------
@@ -173,7 +180,11 @@ class SimShare:
     share_id: str
     root: Path
     name: str = ""
+    #: The setting of agents without modes.
     uploads_allowed: bool = False
+    mode: str | None = None
+    #: Files can only be moved between shares with the same volume.
+    volume: str = "D"
     native_root: str = ""
     #: False: report ``file_id: null`` (file systems without stable IDs).
     stable_ids: bool = True
@@ -192,14 +203,30 @@ class SimShare:
         self.name = self.name or self.root.name
         self.native_root = self.native_root or str(self.root)
 
+    def allows(self, mode: str) -> bool:
+        current = self.mode or ("upload_only" if self.uploads_allowed else "read_only")
+        return MODES.index(current) >= MODES.index(mode)
+
+    def take_over(self, server_mode: Any) -> bool:
+        """Once after the update: the lower of the old setting and the mode the
+        server knows."""
+        if self.mode != "" or server_mode not in MODES:
+            return False
+        setting = "upload_only" if self.uploads_allowed else "read_only"
+        self.mode = min(server_mode, setting, key=MODES.index)
+        return True
+
     def describe(self) -> dict[str, Any]:
-        return {
+        described = {
             "share_id": self.share_id,
             "name": self.name,
             "native_root": self.native_root,
             "file_system": "NTFS",
-            "uploads_allowed": self.uploads_allowed,
+            "uploads_allowed": self.allows("upload_only"),
         }
+        if self.mode:
+            described["mode"] = self.mode
+        return described
 
     @property
     def cursor(self) -> str:
@@ -322,16 +349,33 @@ def public(item: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in item.items() if not k.startswith("_")}
 
 
-def _free_name(folder: Path, name: str) -> Path:
+def _numbered(name: str, number: str) -> str:
     stem, dot, suffix = name.rpartition(".")
     if not dot or not stem:
         stem, suffix = name, ""
-    candidate = folder / name
-    n = 1
-    while candidate.exists():
-        candidate = folder / (f"{stem} ({n}).{suffix}" if suffix else f"{stem} ({n})")
-        n += 1
-    return candidate
+    return f"{stem} {number}.{suffix}" if suffix else f"{stem} {number}"
+
+
+def _time(value: str) -> datetime.datetime:
+    return datetime.datetime.fromisoformat(value)
+
+
+def _create_folder(folder: Path) -> list[Path]:
+    """Create ``folder``; returns the created folders, innermost first."""
+    created: list[Path] = []
+    missing = folder
+    while not missing.exists():
+        created.append(missing)
+        missing = missing.parent
+    for path in reversed(created):
+        path.mkdir()
+    return created
+
+
+def _remove_folders(created: list[Path]) -> None:
+    for folder in created:
+        with contextlib.suppress(OSError):
+            folder.rmdir()
 
 
 # --------------------------------------------------------------------------
@@ -378,7 +422,13 @@ class SimAgent:
         self.paused = False
         self.heartbeats = True
         self.ignore: set[str] = set()
+        #: Error code for the next ``move`` or ``delete``.
+        self.fail_next_change: str | None = None
         self.rotate_ack = rotate_ack
+        # native paths
+        self.uploaded: set[Path] = set()
+        self.recycled: list[Path] = []
+        self.deleted: list[Path] = []
         # streams
         self._credit: dict[str, int] = {}
         self._credit_event: dict[str, asyncio.Event] = {}
@@ -402,7 +452,11 @@ class SimAgent:
                 "os": "Simulated Windows",
                 "hostname": self.hostname,
                 "shares": [s.describe() for s in self.shares.values()],
-                "features": ["range", "upload"],
+                "features": [
+                    "range",
+                    "upload",
+                    *(["move"] if self.knows_modes else []),
+                ],
                 "max_parallel_streams": self.max_parallel_streams,
             },
         )
@@ -421,6 +475,10 @@ class SimAgent:
             if not self.welcomed.is_set():
                 msg = f"no welcome (close code {self.transport.close_code})"
                 raise ConnectionError(msg)
+
+    @property
+    def knows_modes(self) -> bool:
+        return any(s.mode is not None for s in self.shares.values())
 
     async def stop(self, code: int = 1000) -> None:
         await self.transport.close(code)
@@ -560,6 +618,13 @@ class SimAgent:
                     self.heartbeat_interval or body.get("heartbeat_interval") or 30
                 )
                 self._spawn(self._heartbeat_loop(float(interval)))
+            taken_over = [
+                self.shares[s["share_id"]].take_over(s.get("mode"))
+                for s in body.get("shares", [])
+                if s["share_id"] in self.shares
+            ]
+            if any(taken_over):
+                await self.shares_changed()
         elif kind == protocol.ROTATE_TOKEN:
             self.tokens.append(body.get("token"))
             if self.rotate_ack:
@@ -590,6 +655,10 @@ class SimAgent:
             await self._changes(message)
         elif kind == protocol.STAT:
             await self._stat(message)
+        elif kind == protocol.LIST_FOLDER and self.knows_modes:
+            await self._list_folder(message)
+        elif kind in protocol.MOVE_REQUESTS and self.knows_modes:
+            await self._change(message)
         elif kind == protocol.DOWNLOAD:
             self._spawn(self._download(message))
         elif kind == protocol.UPLOAD:
@@ -694,6 +763,115 @@ class SimAgent:
             protocol.STAT_RESULT,
             {"exists": item is not None, "item": public(item) if item else None},
         )
+
+    async def _list_folder(self, message: dict[str, Any]) -> None:
+        body = message["body"]
+        share = self._share(body)
+        if share is None:
+            await self.error(message, protocol.SHARE_UNKNOWN)
+            return
+        folder = share.resolve(body.get("folder"))
+        if folder is None:
+            await self.error(message, protocol.OUTSIDE_SHARE)
+            return
+        files = sorted(folder.iterdir()) if folder.is_dir() else []
+        items = [
+            public(item)
+            for path in files
+            if not path.name.startswith(TEMP_PREFIX)
+            and (item := share.item_for(path)) is not None
+        ]
+        size = max(1, min(int(body.get("page_size") or 1000), 1000))
+        start = int(body.get("page_token") or 0)
+        more = start + size < len(items)
+        await self.reply(
+            message,
+            protocol.LIST_FOLDER_RESULT,
+            {
+                "items": items[start : start + size],
+                "page_token": str(start + size) if more else None,
+            },
+        )
+
+    # -- move and delete --
+
+    async def _change(self, message: dict[str, Any]) -> None:
+        code, result = self._apply_change(message["type"], message["body"])
+        if code is not None:
+            await self.error(message, code)
+        elif message["type"] == protocol.MOVE:
+            await self.reply(message, protocol.MOVE_RESULT, result)
+        else:
+            await self.reply(message, protocol.DELETE_RESULT, result)
+
+    def _apply_change(
+        self,
+        type_: str,
+        body: dict[str, Any],
+    ) -> tuple[str | None, dict[str, Any]]:
+        """``(error code, result)``. Everything is checked before the one step
+        that changes something."""
+        if self.fail_next_change is not None:
+            code, self.fail_next_change = self.fail_next_change, None
+            return code, {}
+        share = self._share(body)
+        target_id = body.get("target_share_id") or body.get("share_id")
+        target = self._share({"share_id": target_id})
+        if share is None or target is None:
+            return protocol.SHARE_UNKNOWN, {}
+        undo = body.get("reason") == protocol.REASON_UNDO_UPLOAD
+        if type_ == protocol.DELETE and body.get("reason") not in {
+            protocol.REASON_MOVED,
+            protocol.REASON_UNDO_UPLOAD,
+        }:
+            return protocol.MODE_NOT_ALLOWED, {}
+        if not share.allows("upload_only" if undo else "move_rename"):
+            return protocol.MODE_NOT_ALLOWED, {}
+        if target is not share and not target.allows("upload_only"):
+            return protocol.MODE_NOT_ALLOWED, {}
+        if self.paused:
+            return protocol.BUSY, {}
+        native = share.resolve(body.get("path"))
+        if native is None:
+            return protocol.OUTSIDE_SHARE, {}
+        item = share.item_for(native)
+        if item is None or item["file_id"] != body.get("file_id"):
+            return protocol.NOT_FOUND, {}
+        if item["size"] != body["size"] or _time(item["modified"]) != _time(
+            body["modified"],
+        ):
+            return protocol.CHANGED, {}
+        if type_ == protocol.DELETE:
+            return self._remove(native, undo=undo)
+        if target.volume != share.volume:
+            return protocol.OTHER_VOLUME, {}
+        name = body.get("name") or ""
+        folder = target.resolve(body.get("folder"))
+        if folder is None or target.resolve(f"/{name}") is None or "/" in name:
+            return protocol.REFUSED, {}
+        created = _create_folder(folder)
+        destination = folder / name
+        try:
+            # fails instead of replacing
+            os.link(native, destination)
+        except FileExistsError:
+            _remove_folders(created)
+            return protocol.NAME_TAKEN, {}
+        native.unlink()
+        moved = target.item_for(destination)
+        return None, {"path": moved["path"], "item": public(moved)}
+
+    def _remove(
+        self,
+        native: Path,
+        *,
+        undo: bool,
+    ) -> tuple[str | None, dict[str, Any]]:
+        if undo and native not in self.uploaded:
+            return protocol.REFUSED, {}
+        native.unlink()
+        (self.deleted if undo else self.recycled).append(native)
+        return None, {"location": "deleted" if undo else "recycle_bin"}
 
     async def _take_credit(self, stream_id: str, want: int) -> int:
         while self._credit[stream_id] <= 0:
@@ -804,7 +982,7 @@ class SimAgent:
         if share is None:
             await self.error(message, protocol.SHARE_UNKNOWN)
             return
-        if not share.uploads_allowed:
+        if not share.allows("upload_only"):
             await self.error(message, protocol.UPLOAD_NOT_ALLOWED)
             return
         name = body.get("name")
@@ -819,13 +997,11 @@ class SimAgent:
         ):
             await self.error(message, protocol.OUTSIDE_SHARE)
             return
-        created: list[Path] = []
-        missing = folder
-        while not missing.exists():
-            created.append(missing)
-            missing = missing.parent
-        for path in reversed(created):
-            path.mkdir()
+        fail = body.get("conflict") == "fail" and self.knows_modes
+        if fail and (folder / name).exists():
+            await self.error(message, protocol.NAME_TAKEN)
+            return
+        created = _create_folder(folder)
         stream_id = protocol.new_id()
         temp = folder / f"{TEMP_PREFIX}{stream_id}.tmp"
         handle = temp.open("xb")  # CreateNew: never an existing file
@@ -834,6 +1010,7 @@ class SimAgent:
             "share": share,
             "folder": folder,
             "name": name,
+            "fail": fail,
             "temp": temp,
             "handle": handle,
             "created": created,
@@ -895,14 +1072,23 @@ class SimAgent:
             self._discard_upload(upload)
             await self.error(upload["request"], protocol.HASH_MISMATCH)
             return
-        target = _free_name(upload["folder"], upload["name"])
-        try:
-            # link + unlink of the temp file: fails instead of replacing
-            os.link(upload["temp"], target)
-        except FileExistsError:  # pragma: no cover - race with the user
-            target = _free_name(upload["folder"], upload["name"])
-            os.link(upload["temp"], target)
+        target = upload["folder"] / upload["name"]
+        n = 0
+        while True:
+            try:
+                # link + unlink of the temp file: fails instead of replacing
+                os.link(upload["temp"], target)
+                break
+            except FileExistsError:
+                if upload["fail"]:
+                    self._discard_upload(upload)
+                    await self.error(upload["request"], protocol.NAME_TAKEN)
+                    return
+                n += 1
+                number = f"(PPL-{n})" if self.knows_modes else f"({n})"
+                target = upload["folder"] / _numbered(upload["name"], number)
         upload["temp"].unlink()
+        self.uploaded.add(target)
         share: SimShare = upload["share"]
         share.refresh()
         item = share.item_for(target)
@@ -918,9 +1104,7 @@ class SimAgent:
             upload["handle"].close()
         with contextlib.suppress(FileNotFoundError):
             upload["temp"].unlink()
-        for folder in upload["created"]:
-            with contextlib.suppress(OSError):
-                folder.rmdir()
+        _remove_folders(upload["created"])
 
 
 # --------------------------------------------------------------------------
@@ -939,7 +1123,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:  # pragma: no cover
     )
     parser.add_argument("--code", help="pairing code for --pair")
     parser.add_argument("--share", action="append", default=[], metavar="NAME=FOLDER")
-    parser.add_argument("--uploads", action="append", default=[], metavar="NAME")
+    parser.add_argument("--mode", action="append", default=[], metavar="NAME=MODE")
     parser.add_argument("--device-id", default="d-sim-cli")
     parser.add_argument("--hostname", default="SIM-PC")
     return parser.parse_args(argv)
@@ -969,6 +1153,7 @@ async def _main(args: argparse.Namespace) -> int:  # pragma: no cover
         token, url = data["device_token"], url or data["ws_url"]
         print(f"Paired as device {data['device']}; token: {token}")  # noqa: T201
     shares = []
+    modes = dict(spec.split("=", 1) for spec in args.mode)
     for spec in args.share:
         name, _, folder = spec.partition("=")
         shares.append(
@@ -976,7 +1161,7 @@ async def _main(args: argparse.Namespace) -> int:  # pragma: no cover
                 share_id=f"s-{hashlib.sha256(name.encode()).hexdigest()[:8]}",
                 root=Path(folder),
                 name=name,
-                uploads_allowed=name in args.uploads,
+                mode=modes.get(name, MODES[0]),
             ),
         )
     async with websockets.connect(

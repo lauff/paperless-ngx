@@ -13,29 +13,43 @@ import pytest
 
 from sources.adapters import ChangeType
 from sources.adapters import SourceItem
+from sources.exceptions import FileChanged
+from sources.exceptions import FileLocked
 from sources.exceptions import ItemNotFound
+from sources.exceptions import NameTaken
+from sources.exceptions import NotAtomic
+from sources.exceptions import OperationRefused
 from sources.exceptions import PreviewNotSupported
 from sources.exceptions import SourceOffline
 from sources.exceptions import SourceUnavailable
+from sources.exceptions import Throttled
 from sources.exceptions import UploadNotSupported
 from sources.testing.contract import AdapterContract
 from sources.testing.contract import AdapterHarness
 from sources.testing.contract import drain
 from sources_windows_agent import adapter as adapter_module
+from sources_windows_agent import protocol
 from sources_windows_agent import services
 from sources_windows_agent.adapter import AgentOffline
 from sources_windows_agent.adapter import WindowsAgentAdapter
 from sources_windows_agent.adapter import to_event
 from sources_windows_agent.adapter import to_item
 from sources_windows_agent.testing import harness
+from sources_windows_agent.testing.sim_agent import SimAgent
+from sources_windows_agent.testing.sim_agent import SimShare
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from sources_windows_agent.testing.sim_agent import SimAgent
-    from sources_windows_agent.testing.sim_agent import SimShare
-
 pytestmark = pytest.mark.usefixtures("agent_settings")
+
+
+def report_mode(agent: SimAgent, share: SimShare, drive: Any, mode: str) -> None:
+    """The user selects another mode on the PC."""
+    share.mode = mode
+    harness.run(agent.shares_changed())
+    harness.run(agent.settle())
+    drive.refresh_from_db()
 
 
 class AgentContractHarness(AdapterHarness):
@@ -63,6 +77,13 @@ class AgentContractHarness(AdapterHarness):
     def delete(self, path: str) -> None:
         self._p(path).unlink()
 
+    def set_mode(self, mode: str) -> None:
+        (share,) = self.agent.shares.values()
+        if share.mode is None:  # an agent without modes
+            share.uploads_allowed = mode != "read_only"
+            mode = None
+        report_mode(self.agent, share, self.adapter.drive, mode)
+
     def snapshot(self) -> Any:
         return {
             p.relative_to(self.root).as_posix(): hashlib.sha256(
@@ -87,6 +108,11 @@ class TestWindowsAgentContract(AdapterContract):
     @pytest.fixture
     def harness(self, share_root: Path, enabled, online) -> AdapterHarness:
         return AgentContractHarness(share_root, enabled, online)
+
+
+@pytest.mark.usefixtures("old_agent")
+class TestOldAgentContract(TestWindowsAgentContract):
+    """An agent that does not know modes yet (#192)."""
 
 
 class TestChanges:
@@ -384,11 +410,32 @@ class TestUpload:
         (share_root / "scan.pdf").write_bytes(b"original")
         file = tmp_path / "scan.pdf"
         file.write_bytes(b"new")
-        first = adapter.upload("/", "scan.pdf", file)
-        second = adapter.upload("/", "scan.pdf", file)
-        assert first.path == "/scan (1).pdf"
-        assert second.path == "/scan (2).pdf"
+        with pytest.raises(NameTaken):
+            adapter.upload("/", "scan.pdf", file)
+        assert [p.name for p in share_root.iterdir()] == ["scan.pdf"]
         assert (share_root / "scan.pdf").read_bytes() == b"original"
+
+    def test_name_taken_while_uploading(
+        self,
+        adapter: WindowsAgentAdapter,
+        share_root: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The user saves a file with the name after the upload has started."""
+        file = tmp_path / "scan.pdf"
+        file.write_bytes(b"new")
+        finish = SimAgent._finish_upload
+
+        async def finish_late(agent: SimAgent, message: dict[str, Any]) -> None:
+            (share_root / "In" / "scan.pdf").write_bytes(b"original")
+            await finish(agent, message)
+
+        monkeypatch.setattr(SimAgent, "_finish_upload", finish_late)
+        with pytest.raises(NameTaken):
+            adapter.upload("/In", "scan.pdf", file)
+        assert [p.name for p in (share_root / "In").iterdir()] == ["scan.pdf"]
+        assert (share_root / "In" / "scan.pdf").read_bytes() == b"original"
 
     def test_uploaded_file_shows_up_as_created(
         self,
@@ -412,7 +459,7 @@ class TestUpload:
         sim_share,
         tmp_path: Path,
     ) -> None:
-        sim_share.uploads_allowed = False
+        sim_share.mode = "read_only"
         harness.run(online.shares_changed())
         harness.run(_until(lambda: not pairing.device.shares.get().uploads_allowed))
         assert not adapter.can_upload()
@@ -480,6 +527,335 @@ class TestUpload:
         ):
             adapter.upload("/In", "a.pdf", file)
         harness.run(_until(lambda: not list(share_root.rglob("*"))))
+
+
+@pytest.fixture
+def movable(adapter: WindowsAgentAdapter, online: SimAgent, sim_share: SimShare):
+    report_mode(online, sim_share, adapter.drive, "move_rename")
+    return adapter
+
+
+@pytest.fixture
+def second(
+    pairing,
+    enabled,
+    sim_share: SimShare,
+    tmp_path: Path,
+) -> SimShare:
+    """Another enabled folder of the same PC."""
+    root = tmp_path / "second"
+    root.mkdir()
+    share = SimShare(share_id="s-2", root=root, name="Second", mode="upload_only")
+    services.update_shares(pairing.device, [sim_share.describe(), share.describe()])
+    services.enable_share(pairing.device.shares.get(share_id="s-2"), rules=[])
+    return share
+
+
+class TestMove:
+    @pytest.mark.parametrize(
+        ("code", "error"),
+        [
+            (protocol.NAME_TAKEN, NameTaken),
+            (protocol.CHANGED, FileChanged),
+            (protocol.LOCKED, FileLocked),
+            (protocol.NOT_FOUND, ItemNotFound),
+            (protocol.MODE_NOT_ALLOWED, OperationRefused),
+            (protocol.ACCESS_DENIED, OperationRefused),
+            (protocol.OUTSIDE_SHARE, OperationRefused),
+            (protocol.REFUSED, OperationRefused),
+            (protocol.OTHER_VOLUME, NotAtomic),
+            (protocol.BUSY, Throttled),
+        ],
+    )
+    @pytest.mark.parametrize("change", ["move", "delete"])
+    def test_errors(
+        self,
+        movable: WindowsAgentAdapter,
+        online: SimAgent,
+        share_root: Path,
+        change: str,
+        code: str,
+        error: type[Exception],
+    ) -> None:
+        (share_root / "a.pdf").write_bytes(b"a")
+        item = movable.stat_path("/a.pdf")
+        online.fail_next_change = code
+        with pytest.raises(error):
+            if change == "move":
+                movable.move(item, "/", "b.pdf")
+            else:
+                movable.delete(item)
+        assert [p.name for p in share_root.iterdir()] == ["a.pdf"]
+
+    def test_the_server_refuses_what_the_pc_does_not_allow(
+        self,
+        adapter: WindowsAgentAdapter,
+        online: SimAgent,
+        share_root: Path,
+    ) -> None:
+        """Even if the drive in memory says otherwise."""
+        (share_root / "a.pdf").write_bytes(b"a")
+        item = adapter.stat_path("/a.pdf")
+        adapter.drive.mode = "move_rename"
+        with pytest.raises(OperationRefused):
+            adapter.move(item, "/", "b.pdf")
+        with pytest.raises(OperationRefused):
+            adapter.delete(item)
+        sent = {m["type"] for m in online.received}
+        assert not sent & protocol.MOVE_REQUESTS
+
+    def test_the_agent_refuses_what_its_user_does_not_allow(
+        self,
+        movable: WindowsAgentAdapter,
+        sim_share: SimShare,
+        share_root: Path,
+    ) -> None:
+        """The mode was lowered on the PC, the server does not know it yet."""
+        (share_root / "a.pdf").write_bytes(b"a")
+        item = movable.stat_path("/a.pdf")
+        sim_share.mode = "upload_only"
+        with pytest.raises(OperationRefused):
+            movable.move(item, "/", "b.pdf")
+        with pytest.raises(OperationRefused):
+            movable.delete(item)
+        assert (share_root / "a.pdf").exists()
+
+    def test_paused(
+        self,
+        movable: WindowsAgentAdapter,
+        online: SimAgent,
+        share_root: Path,
+    ) -> None:
+        (share_root / "a.pdf").write_bytes(b"a")
+        item = movable.stat_path("/a.pdf")
+        online.paused = True
+        harness.run(online.settle())
+        with pytest.raises(Throttled):
+            movable.move(item, "/", "b.pdf")
+        with pytest.raises(Throttled):
+            movable.delete(item)
+
+    def test_offline(
+        self,
+        movable: WindowsAgentAdapter,
+        online: SimAgent,
+        share_root: Path,
+    ) -> None:
+        (share_root / "a.pdf").write_bytes(b"a")
+        item = movable.stat_path("/a.pdf")
+        harness.run(online.stop())
+        with pytest.raises(AgentOffline):
+            movable.move(item, "/", "b.pdf")
+
+    def test_unknown_state_is_not_moved(self, movable: WindowsAgentAdapter) -> None:
+        with pytest.raises(FileChanged):
+            movable.move(SourceItem(external_id="1", path="/a.pdf"), "/", "b.pdf")
+
+    def test_file_system_without_ids(
+        self,
+        movable: WindowsAgentAdapter,
+        sim_share: SimShare,
+        share_root: Path,
+    ) -> None:
+        sim_share.stable_ids = False
+        (share_root / "a.pdf").write_bytes(b"a")
+        moved = movable.move(movable.stat_path("/a.pdf"), "/B", "b.pdf")
+        assert moved.external_id == "path:/B/b.pdf"
+
+    def test_deleted_file_goes_to_the_recycle_bin(
+        self,
+        movable: WindowsAgentAdapter,
+        online: SimAgent,
+        share_root: Path,
+    ) -> None:
+        (share_root / "a.pdf").write_bytes(b"a")
+        movable.delete(movable.stat_path("/a.pdf"))
+        assert online.recycled == [share_root / "a.pdf"]
+
+    def test_list_folder_is_paged(
+        self,
+        adapter: WindowsAgentAdapter,
+        share_root: Path,
+    ) -> None:
+        for i in range(5):
+            (share_root / f"{i}.pdf").write_bytes(b"x")
+        with mock.patch.object(adapter_module, "PAGE_SIZE", 2):
+            listed = adapter.list_folder("/")
+        assert [item.path for item in listed] == [f"/{i}.pdf" for i in range(5)]
+
+
+class TestMoveDirectly:
+    @pytest.fixture
+    def pair(
+        self,
+        second: SimShare,
+        sim_share: SimShare,
+        connect,
+        enabled,
+        pairing,
+    ) -> tuple[WindowsAgentAdapter, WindowsAgentAdapter, SimAgent]:
+        agent = connect([sim_share, second])
+        report_mode(agent, sim_share, enabled, "move_rename")
+        target = pairing.device.shares.get(share_id="s-2").drive
+        return enabled.get_adapter(), target.get_adapter(), agent
+
+    def test_within_the_pc(self, pair, sim_share: SimShare, second: SimShare) -> None:
+        source, target, _ = pair
+        (sim_share.root / "a.pdf").write_bytes(b"content")
+        item = source.stat_path("/a.pdf")
+        moved = source.move_directly(item, target, "/New", "b.pdf")
+        assert moved.path == "/New/b.pdf"
+        assert (second.root / "New" / "b.pdf").read_bytes() == b"content"
+        assert not (sim_share.root / "a.pdf").exists()
+        assert target.stat(moved).external_id == moved.external_id
+
+    def test_never_replaces(self, pair, sim_share: SimShare, second: SimShare) -> None:
+        source, target, _ = pair
+        (sim_share.root / "a.pdf").write_bytes(b"a")
+        (second.root / "a.pdf").write_bytes(b"b")
+        with pytest.raises(NameTaken):
+            source.move_directly(source.stat_path("/a.pdf"), target, "/", "a.pdf")
+        assert (sim_share.root / "a.pdf").read_bytes() == b"a"
+        assert (second.root / "a.pdf").read_bytes() == b"b"
+
+    def test_other_volume_has_to_be_copied(
+        self,
+        pair,
+        sim_share: SimShare,
+        second: SimShare,
+    ) -> None:
+        source, target, _ = pair
+        second.volume = "E"
+        (sim_share.root / "a.pdf").write_bytes(b"a")
+        item = source.stat_path("/a.pdf")
+        assert source.move_directly(item, target, "/New", "a.pdf") is None
+        assert (sim_share.root / "a.pdf").exists()
+        assert not list(second.root.iterdir())
+
+    def test_target_has_to_accept_files(
+        self,
+        pair,
+        sim_share: SimShare,
+        second: SimShare,
+    ) -> None:
+        source, target, agent = pair
+        (sim_share.root / "a.pdf").write_bytes(b"a")
+        item = source.stat_path("/a.pdf")
+        report_mode(agent, second, target.drive, "read_only")
+        with pytest.raises(OperationRefused):
+            source.move_directly(item, target, "/", "a.pdf")
+        # the consumer refuses it as well
+        with (
+            mock.patch.object(WindowsAgentAdapter, "can_upload", return_value=True),
+            pytest.raises(OperationRefused),
+        ):
+            source.move_directly(item, target, "/", "a.pdf")
+        assert not any(m["type"] == protocol.MOVE for m in agent.received)
+        assert (sim_share.root / "a.pdf").exists()
+
+    def test_other_sources_and_pcs(self, pair, sim_share: SimShare) -> None:
+        source, target, _ = pair
+        (sim_share.root / "a.pdf").write_bytes(b"a")
+        item = source.stat_path("/a.pdf")
+        assert source.move_directly(item, mock.Mock(), "/", "a.pdf") is None
+        target.share.device_id += 1
+        assert source.move_directly(item, target, "/", "a.pdf") is None
+
+
+class TestDiscardUpload:
+    def _upload(self, adapter: WindowsAgentAdapter, tmp_path: Path) -> SourceItem:
+        file = tmp_path / "scan.pdf"
+        file.write_bytes(b"scan")
+        return adapter.upload("/", "scan.pdf", file)
+
+    def test_removes_the_upload(
+        self,
+        adapter: WindowsAgentAdapter,
+        online: SimAgent,
+        share_root: Path,
+        tmp_path: Path,
+    ) -> None:
+        adapter.discard_upload(self._upload(adapter, tmp_path))
+        assert online.deleted == [share_root / "scan.pdf"]
+        assert not list(share_root.iterdir())
+
+    def test_keeps_files_of_the_user(
+        self,
+        adapter: WindowsAgentAdapter,
+        share_root: Path,
+        tmp_path: Path,
+    ) -> None:
+        (share_root / "own.pdf").write_bytes(b"own")
+        with pytest.raises(OperationRefused):
+            adapter.discard_upload(adapter.stat_path("/own.pdf"))
+        item = self._upload(adapter, tmp_path)
+        (share_root / "scan.pdf").write_bytes(b"changed since")
+        with pytest.raises(FileChanged):
+            adapter.discard_upload(item)
+        assert len(list(share_root.iterdir())) == 2
+
+
+@pytest.mark.usefixtures("old_agent")
+class TestOldAgent:
+    def test_uploads_only(
+        self,
+        adapter: WindowsAgentAdapter,
+        online: SimAgent,
+        share_root: Path,
+        tmp_path: Path,
+    ) -> None:
+        assert adapter.can_upload()
+        assert not adapter.capabilities.move
+        assert WindowsAgentAdapter.capabilities.move
+        (share_root / "scan.pdf").write_bytes(b"original")
+        file = tmp_path / "scan.pdf"
+        file.write_bytes(b"new")
+        item = adapter.upload("/", "scan.pdf", file)
+        assert item.path == "/scan (1).pdf"
+        with pytest.raises(OperationRefused):
+            adapter.move(item, "/", "b.pdf")
+        with pytest.raises(OperationRefused):
+            adapter.delete(item)
+        with pytest.raises(OperationRefused):
+            adapter.discard_upload(item)
+        assert not {m["type"] for m in online.received} & {
+            protocol.LIST_FOLDER,
+            *protocol.MOVE_REQUESTS,
+        }
+
+    @pytest.mark.parametrize(
+        ("uploads_allowed", "server_mode", "expected"),
+        [
+            (True, "upload_only", "upload_only"),
+            (False, "read_only", "read_only"),
+            # uploads were switched off on the server (#190)
+            (True, "read_only", "read_only"),
+        ],
+    )
+    def test_update_takes_over_the_mode(
+        self,
+        connect,
+        sim_share: SimShare,
+        enabled,
+        *,
+        uploads_allowed: bool,
+        server_mode: str,
+        expected: str,
+    ) -> None:
+        sim_share.uploads_allowed = uploads_allowed
+        services.update_shares(
+            enabled.agent_share.device,
+            [sim_share.describe()],
+        )
+        type(enabled).objects.filter(pk=enabled.pk).update(mode=server_mode)
+        sim_share.mode = ""  # the agent was updated
+        agent = connect([sim_share])
+        harness.run(agent.settle())
+        assert sim_share.mode == expected
+        enabled.refresh_from_db()
+        assert enabled.mode == expected
+        assert enabled.agent_share.mode == expected
+        assert enabled.get_adapter().capabilities.move
 
 
 class TestMapping:
