@@ -13,9 +13,11 @@ from __future__ import annotations
 import posixpath
 import re
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 from documents.file_handling import format_filename
+from documents.file_handling import generate_filename
 from sources import conf
 from sources import storage_paths
 from sources.adapters import normalize_path
@@ -63,6 +65,9 @@ class Target:
     drive: SourceDrive
     folder: str
     name: str
+    #: Into paperless' own storage. ``drive`` is the source of the file then, and
+    #: folder and name are a preview: upstream picks the final name.
+    to_paperless: bool = False
 
     @property
     def path(self) -> str:
@@ -71,6 +76,8 @@ class Target:
     @property
     def display(self) -> str:
         """``/<short name><path>``, the form workflow path filters see."""
+        if self.to_paperless:
+            return self.path
         return f"/{self.drive.short_name}{self.path}"
 
 
@@ -124,6 +131,15 @@ def is_at(path: str, target: Target) -> bool:
     stem, extension = posixpath.splitext(target.name)
     pattern = rf"{re.escape(stem)} \(PPL-[0-9]+\){re.escape(extension)}"
     return re.fullmatch(pattern, name) is not None
+
+
+def is_current(location: DocumentLocation, target: Target) -> bool:
+    """Whether the file already is where it belongs."""
+    return (
+        not target.to_paperless
+        and target.drive.pk == location.drive_id
+        and is_at(location.path, target)
+    )
 
 
 # --------------------------------------------------------------------------
@@ -223,14 +239,7 @@ def upload_target(document: Document, wish: Wanted) -> Target:
             msg = "The path needs a file name after the short name of the source."
             raise TargetError(msg)
     target = _target(drive, segments, document.file_type)
-    adapter = _adapter(drive)
-    if not drive.accepts_files:
-        msg = f"The source {drive.name!r} is read only."
-        raise NotAllowed(msg)
-    _check_sign_in(drive, adapter)
-    if not adapter.can_upload():
-        msg = f"The source {drive.name!r} does not accept files."
-        raise TargetError(msg)
+    _check_accepts(drive)
     _check_rules(target)
     return target
 
@@ -240,38 +249,68 @@ def move_target(
     location: DocumentLocation,
     wish: Wanted,
 ) -> Target:
-    """Target of a file in a source."""
+    """Target of a file in a source, also in another one or in paperless."""
     extension = posixpath.splitext(location.path)[1]
+    drive = location.drive
+    if wish.path.startswith(f"{Location.PAPERLESS}:"):
+        return _paperless_target(document, drive)
     if wish.path:
-        drive = location.drive
         if not wish.path.startswith(f"{Location.CURRENT}:"):
-            to_paperless = wish.path.startswith(f"{Location.PAPERLESS}:")
-            if to_paperless or _existing_drive(document, wish).pk != drive.pk:
-                msg = (
-                    "The storage path belongs to another storage location. "
-                    "Files can't be moved between sources yet."
-                )
-                raise NotAllowed(msg)
+            drive = _existing_drive(document, wish)
         target = _target(drive, wish.segments, extension)
     else:
         if not wish.name:
             msg = "The title can't be used as a file name."
             raise TargetError(msg)
-        drive = location.drive
         target = Target(
             drive,
             posixpath.dirname(location.path),
             file_name(wish.name, extension),
         )
-    if is_at(location.path, target):
+    if is_current(location, target):
         return target
-    adapter = _adapter(drive)
-    if not adapter.may_move or not adapter.capabilities.move:
-        msg = f"The mode of the source {drive.name!r} does not allow moving files."
-        raise NotAllowed(msg)
-    _check_sign_in(drive, adapter)
+    _check_may_leave(location.drive)
+    if drive.pk != location.drive_id:
+        _check_accepts(drive)
     _check_rules(target)
     return target
+
+
+def _paperless_target(document: Document, drive: SourceDrive) -> Target:
+    """Upstream decides where files in paperless' own storage go."""
+    if document.versions.exists():
+        msg = (
+            "A document with several versions can't be moved into the storage "
+            "of Paperless."
+        )
+        raise NotAllowed(msg)
+    _check_may_leave(drive)
+    path = PurePosixPath("/") / generate_filename(document)
+    return Target(drive, str(path.parent), path.name, to_paperless=True)
+
+
+def _check_may_leave(drive: SourceDrive) -> None:
+    """Whether files may be moved within ``drive`` and out of it."""
+    if not drive.may_move:
+        msg = f"The mode of the source {drive.name!r} does not allow moving files."
+        raise NotAllowed(msg)
+    adapter = _adapter(drive)
+    if not adapter.capabilities.move:
+        msg = f"The source {drive.name!r} can't move files."
+        raise NotAllowed(msg)
+    _check_sign_in(drive, adapter)
+
+
+def _check_accepts(drive: SourceDrive) -> None:
+    """Whether ``drive`` takes new files."""
+    adapter = _adapter(drive)
+    if not drive.accepts_files:
+        msg = f"The source {drive.name!r} is read only."
+        raise NotAllowed(msg)
+    _check_sign_in(drive, adapter)
+    if not adapter.can_upload():
+        msg = f"The source {drive.name!r} does not accept files."
+        raise TargetError(msg)
 
 
 def _existing_drive(document: Document, wish: Wanted) -> SourceDrive:

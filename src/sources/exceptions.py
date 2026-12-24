@@ -54,6 +54,13 @@ class OperationRefused(SourceError):
     help (mode, missing rights, a name it does not allow)."""
 
 
+class NotAtomic(OperationRefused):
+    """The file can't be moved there in one step (e.g. another file system).
+
+    Nothing was changed; the core copies and verifies the file instead.
+    """
+
+
 class PreviewNotSupported(SourceError):
     """The adapter cannot list the paths of a source without syncing it."""
 

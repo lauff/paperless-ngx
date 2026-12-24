@@ -190,6 +190,8 @@
   "sources.agent.disableFailed": "Der Ordner konnte nicht deaktiviert werden.",
   "sources.operation.upload": "Upload in eine Quelle",
   "sources.operation.move": "Datei umbenennen oder verschieben",
+  "sources.operation.transfer": "Datei in eine andere Quelle verschieben",
+  "sources.operation.store": "Datei nach Paperless verschieben",
   "sources.operation.waiting": "wartet",
   "sources.operation.planned": "eingeplant",
   "sources.operation.running": "läuft",

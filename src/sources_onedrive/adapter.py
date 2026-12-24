@@ -53,6 +53,7 @@ from sources.adapters import SourceItem
 from sources.adapters import checked_name
 from sources.adapters import normalize_path
 from sources.exceptions import ItemNotFound
+from sources.exceptions import OperationRefused
 from sources.exceptions import SourceUnavailable
 from sources.exceptions import UploadNotSupported
 from sources_onedrive import discovery
@@ -685,9 +686,51 @@ class OneDriveAdapter(SourceAdapter):
             parent_id=parent_id,
         )
 
+    def move_directly(
+        self,
+        item: SourceItem,
+        target: SourceAdapter,
+        folder: str,
+        name: str,
+    ) -> SourceItem | None:
+        """Between two sources that are folders of the same drive.
+
+        Graph can't move files to another drive.
+        """
+        if not isinstance(target, OneDriveAdapter) or target.drive_id != self.drive_id:
+            return None
+        self._check_may_move()
+        if not target.accepts_files:
+            raise OperationRefused("The mode of the target does not allow new files.")
+        checked_name(name)
+        with moving.existing_folder(
+            self.client,
+            self.drive_id,
+            target._full(folder),
+        ) as parent_id:
+            data = self._move(item, name, parent_id)
+        moved = target._item_from(data)
+        if moved is None:
+            moved = dataclasses.replace(
+                item,
+                path=normalize_path(f"{normalize_path(folder)}/{name}"),
+                etag=data.get("eTag"),
+                ctag=data.get("cTag") or item.ctag,
+            )
+        logger.info("Moved %s to %s in %s", item.path, moved.path, self.drive_id)
+        return moved
+
     def delete(self, item: SourceItem) -> None:
         """Into Microsoft's recycle bin."""
         self._check_may_move()
+        self._remove(item)
+
+    def discard_upload(self, item: SourceItem) -> None:
+        if not self.accepts_files:
+            raise OperationRefused("This source is read only.")
+        self._remove(item)
+
+    def _remove(self, item: SourceItem) -> None:
         moving.delete_item(
             self.client,
             self.drive_id,

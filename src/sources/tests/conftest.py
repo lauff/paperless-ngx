@@ -4,15 +4,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from documents.tasks import consume_file
-from sources import conf
-from sources import fileops
-from sources import tasks
 from sources.registry import registry
 from sources.testing import migration_rows
 from sources.testing.cloud import BACKENDS
 from sources.testing.cloud import Cloud
 from sources.testing.cloud import CloudAdapter
+from sources.testing.cloud import isolate_queue
 from sources.testing.row_locks import row_lock_guard  # noqa: F401
 
 if TYPE_CHECKING:
@@ -35,6 +32,7 @@ def cloud_adapter() -> Iterator[type[CloudAdapter]]:
     BACKENDS.clear()
     CloudAdapter.hook = None
     CloudAdapter.allow_upload = True
+    CloudAdapter.direct = False
     yield CloudAdapter
     registry.unregister(CloudAdapter.type_key)
     BACKENDS.clear()
@@ -50,15 +48,5 @@ def cloud(
     django_capture_on_commit_callbacks: Callable[..., Any],
 ) -> Cloud:
     """A source with files that can be moved; the test runs its queue."""
-    settings.SOURCES_ENABLED = True
-    settings.SOURCES_UPLOAD_DEFAULT_PATH = ""
-    # Locks of its own: tests run in parallel, and all have a source with ID 1.
-    monkeypatch.setattr(conf, "state_dir", lambda: tmp_path / "state")
-    monkeypatch.setattr(fileops, "SETTLE_SECONDS", 0)
-    monkeypatch.setattr(fileops, "request_dispatch", lambda: None)
-    monkeypatch.setattr(tasks.run_file_operations, "apply_async", lambda **kwargs: None)
-    monkeypatch.setattr(consume_file, "apply_async", lambda **kwargs: None)
-    monkeypatch.setattr(tasks.update_index, "delay", lambda *args: None)
-    monkeypatch.setattr(tasks.trash_document, "delay", lambda *args: None)
-    monkeypatch.setattr(tasks.sync_drive, "delay", lambda *args: None)
+    isolate_queue(settings, monkeypatch, tmp_path / "state")
     return Cloud(django_capture_on_commit_callbacks)

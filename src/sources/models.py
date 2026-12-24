@@ -489,6 +489,10 @@ class FileOperation(SoftDeleteModel):
     class Kind(models.TextChoices):
         UPLOAD = "upload", _("Upload")
         MOVE = "move", _("Move or rename")
+        #: From one source to another one.
+        TRANSFER = "transfer", _("Move to another source")
+        #: From a source into paperless' own storage.
+        STORE = "store", _("Move into Paperless")
 
     class Cause(models.TextChoices):
         CHANGE = "change", _("Change of a document")
@@ -527,7 +531,8 @@ class FileOperation(SoftDeleteModel):
     wanted_name = models.TextField(_("wanted name"), blank=True)
     # Being indexed: evaluated once all workflows ran.
     indexing = models.BooleanField(_("being indexed"), default=False)
-    # Target.
+    # Target. For STORE the source of the file: every operation belongs to the
+    # queue of one source.
     drive = models.ForeignKey(
         SourceDrive,
         on_delete=models.SET_NULL,
@@ -539,7 +544,18 @@ class FileOperation(SoftDeleteModel):
     folder = models.TextField(_("target folder"), blank=True)
     file_name = models.CharField(_("target file name"), max_length=1024, blank=True)
     # Where the file was before: source path, empty for uploads.
+    old_drive = models.ForeignKey(
+        SourceDrive,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name=_("old drive"),
+    )
     old_path = models.TextField(_("old path"), blank=True)
+    # The document already uses the copy at the target; this file (a
+    # sources.consumer.LocationSpec) still has to be removed.
+    old_file = models.JSONField(_("file to remove"), null=True, blank=True)
     # The path being tried, stored before; the final one afterwards.
     path = models.TextField(_("new path"), blank=True)
     external_id = models.CharField(_("external ID"), max_length=1024, blank=True)

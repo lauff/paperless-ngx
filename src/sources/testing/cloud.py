@@ -9,15 +9,19 @@ from __future__ import annotations
 
 import hashlib
 import posixpath
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 from typing import Any
 
 from documents.models import Document
 from documents.models import StoragePath
 from documents.models import Tag
+from documents.tasks import consume_file
 from paperless_testing.factories import DocumentFactory
+from sources import conf
 from sources import fileops
 from sources import targets
+from sources import tasks
 from sources.consumer import LocationSpec
 from sources.locations import store_location
 from sources.models import DocumentLocation
@@ -32,8 +36,12 @@ from sources.testing.dummy import DummyBackend
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from collections.abc import Iterator
     from pathlib import Path
 
+    import pytest
+
+    from sources.adapters import SourceAdapter
     from sources.adapters import SourceItem
 
 BACKENDS: dict[int, DummyBackend] = {}
@@ -49,6 +57,8 @@ class CloudAdapter(DummyAdapter):
     hook: Callable[[str, Any], None] | None = None
     #: ``False`` simulates a drive or share that does not accept uploads.
     allow_upload = True
+    #: Whether files can move to another source of this type in one step.
+    direct = False
 
     @property
     def backend(self) -> DummyBackend:
@@ -73,10 +83,62 @@ class CloudAdapter(DummyAdapter):
         self._step("after-move", moved)
         return moved
 
+    def move_directly(
+        self,
+        item: SourceItem,
+        target: SourceAdapter,
+        folder: str,
+        name: str,
+    ) -> SourceItem | None:
+        if not type(self).direct:
+            return None
+        self._step("before-direct", item)
+        file = self._unchanged(item)
+        moved = DummyAdapter.upload(target, folder, name, self._content_of(file))
+        self.backend.delete(file.path)
+        self._step("after-direct", moved)
+        return moved
+
+    def _content_of(self, file: Any) -> Path:
+        path = conf.tmp_dir() / "direct"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(file.content)
+        return path
+
+    @contextmanager
+    def fetch(self, item: SourceItem) -> Iterator[Path]:
+        self._step("before-fetch", item)
+        with super().fetch(item) as path:
+            yield path
+
     def delete(self, item: SourceItem) -> None:
         self._step("before-delete", item)
         super().delete(item)
         self._step("after-delete", item)
+
+    def discard_upload(self, item: SourceItem) -> None:
+        self._step("before-discard", item)
+        super().discard_upload(item)
+        self._step("after-discard", item)
+
+
+def isolate_queue(
+    settings: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    state_dir: Path,
+) -> None:
+    """No background tasks, no waiting, and locks of its own: tests run in
+    parallel, and all have a source with ID 1."""
+    settings.SOURCES_ENABLED = True
+    settings.SOURCES_UPLOAD_DEFAULT_PATH = ""
+    monkeypatch.setattr(conf, "state_dir", lambda: state_dir)
+    monkeypatch.setattr(fileops, "SETTLE_SECONDS", 0)
+    monkeypatch.setattr(fileops, "request_dispatch", lambda: None)
+    monkeypatch.setattr(tasks.run_file_operations, "apply_async", lambda **kwargs: None)
+    monkeypatch.setattr(consume_file, "apply_async", lambda **kwargs: None)
+    monkeypatch.setattr(tasks.update_index, "delay", lambda *args: None)
+    monkeypatch.setattr(tasks.trash_document, "delay", lambda *args: None)
+    monkeypatch.setattr(tasks.sync_drive, "delay", lambda *args: None)
 
 
 class Crash(BaseException):
@@ -100,8 +162,13 @@ class Cloud:
         name: str = "Business",
         *,
         mode: str = SourceDrive.Mode.MOVE_RENAME,
+        drive: SourceDrive | None = None,
     ) -> None:
+        """``drive``: an existing one, also of another adapter."""
         self.capture = capture
+        if drive is not None:
+            self.drive = drive
+            return
         account, _ = SourceAccount.objects.get_or_create(
             adapter_type=CloudAdapter.type_key,
             name="Cloud",

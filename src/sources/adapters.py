@@ -283,9 +283,36 @@ class SourceAdapter(abc.ABC):
         Raises :class:`~sources.exceptions.NameTaken`,
         :class:`~sources.exceptions.ItemNotFound`,
         :class:`~sources.exceptions.FileChanged` (it differs from ``item``),
-        :class:`~sources.exceptions.FileLocked` or
-        :class:`~sources.exceptions.OperationRefused`, all without having
-        changed anything, besides the errors of :meth:`changes`.
+        :class:`~sources.exceptions.FileLocked`,
+        :class:`~sources.exceptions.NotAtomic` (only possible by copying, which
+        the core does then) or :class:`~sources.exceptions.OperationRefused`,
+        all without having changed anything, besides the errors of
+        :meth:`changes`.
+        """
+        raise OperationRefused(self.type_key)
+
+    def move_directly(
+        self,
+        item: SourceItem,
+        target: SourceAdapter,
+        folder: str,
+        name: str,
+    ) -> SourceItem | None:
+        """Move ``item`` of this source into the source ``target`` in one step.
+
+        Like :meth:`move`, but returns the file as ``target`` reports it.
+        ``None`` if that is not possible: the core copies the file then, checks
+        the copy and removes the old file. Only a shortcut, so optional.
+        """
+        return None
+
+    def discard_upload(self, item: SourceItem) -> None:
+        """Remove a file that paperless has just created with :meth:`upload`.
+
+        Called when a move between sources is undone, because the old file was
+        changed meanwhile. Allowed in every mode that accepts files, but only as
+        long as the file still is the one described by ``item``; same errors as
+        :meth:`delete`. With the default the copy stays and is indexed.
         """
         raise OperationRefused(self.type_key)
 

@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from pathlib import Path
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 from django.conf import settings
@@ -125,6 +127,33 @@ def _document_of(
         return location.document
     msg = "The same file is in the target folder already, but not indexed yet."
     raise NotIndexedYet(msg)
+
+
+def is_stored(document: Document) -> bool:
+    """Whether paperless has the original of ``document``, unchanged."""
+    if not document.filename:
+        return False
+    path = Path(document.source_path)
+    return path.is_file() and compute_checksum(path) == document.checksum
+
+
+def find_stored_twin(document: Document, sha256: str, folder: str) -> Twin | None:
+    """The document with the same file in ``folder`` of paperless' own storage."""
+    others = Document.objects.filter(
+        checksum=sha256,
+        filename__isnull=False,
+        root_document__isnull=True,
+    ).exclude(filename="")
+    for other in others.order_by("pk"):
+        path = PurePosixPath("/") / other.filename
+        if (
+            str(path.parent) == folder
+            and may_merge(document, other)
+            and not other.versions.exists()
+            and is_stored(other)
+        ):
+            return Twin(other.pk, str(path))
+    return None
 
 
 def may_merge(document: Document, twin: Document) -> bool:

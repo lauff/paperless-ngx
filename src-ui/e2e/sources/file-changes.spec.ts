@@ -12,6 +12,7 @@ test('confirms and rejects large changes of files', async ({ page }) => {
     status: 'confirm',
     drive: 10,
     drive_name: 'Business',
+    old_drive_name: 'Business',
     old_path: `/Inbox/scan ${i + 1}.pdf`,
     new_path: `/Invoices/Invoice ${i + 1}.pdf`,
     identical_file: i === 1 ? '/Invoices/copy.pdf' : null,

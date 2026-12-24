@@ -1242,7 +1242,7 @@ class FileChangeViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     def get_queryset(self):
         return (
             fileops.to_confirm()
-            .select_related("document", "drive")
+            .select_related("document", "drive", "old_drive")
             .order_by("drive_id", "folder", "file_name", "pk")
         )
 
