@@ -68,6 +68,9 @@ class AdapterHarness(abc.ABC):
     def snapshot(self) -> Any:
         """A comparable picture of the whole source (paths and contents)."""
 
+    def set_mode(self, mode: str) -> None:
+        self.adapter.drive.mode = mode
+
     def settle(self) -> None:
         """Wait until changes are observable (e.g. mtime granularity)."""
 
@@ -242,7 +245,7 @@ class AdapterContract:
         before = _find(initial, old)
         harness.move(old, new)
         events, _ = self._next(harness, cursor)
-        if type(harness.adapter).capabilities.stable_ids:
+        if harness.adapter.capabilities.stable_ids:
             assert len(events) == 1, events
             event = events[0]
             assert event.type is ChangeType.MOVED
@@ -369,13 +372,13 @@ class AdapterContract:
         }
 
     def test_list_paths_unsupported_raises(self, harness: AdapterHarness) -> None:
-        if type(harness.adapter).capabilities.preview:
+        if harness.adapter.capabilities.preview:
             pytest.skip("adapter supports preview")
         with pytest.raises(PreviewNotSupported):
             list(harness.adapter.list_paths())
 
     def test_list_paths_matches_full_listing(self, harness: AdapterHarness) -> None:
-        if not type(harness.adapter).capabilities.preview:
+        if not harness.adapter.capabilities.preview:
             pytest.skip("adapter does not support preview")
         harness.create("/a.pdf", b"a")
         harness.create("/F/b.pdf", b"b")
@@ -389,7 +392,7 @@ class AdapterContract:
         assert set(listed) == _paths(events)
 
     def test_list_paths_limit(self, harness: AdapterHarness) -> None:
-        if not type(harness.adapter).capabilities.preview:
+        if not harness.adapter.capabilities.preview:
             pytest.skip("adapter does not support preview")
         for i in range(5):
             harness.create(f"/f{i}.pdf", b"x")
@@ -397,7 +400,7 @@ class AdapterContract:
         assert len(list(harness.adapter.list_paths(limit=10))) == 5
 
     def test_list_paths_has_no_side_effects(self, harness: AdapterHarness) -> None:
-        if not type(harness.adapter).capabilities.preview:
+        if not harness.adapter.capabilities.preview:
             pytest.skip("adapter does not support preview")
         harness.create("/a.pdf", b"a")
         _, cursor = self._initial(harness)
@@ -422,13 +425,13 @@ class AdapterContract:
         adapter = harness.adapter
         upload = tmp_path / "upload.pdf"
         upload.write_bytes(b"uploaded")
-        if not type(adapter).capabilities.upload:
+        if not adapter.capabilities.upload:
             with pytest.raises(UploadNotSupported):
                 adapter.upload("/Inbox", "upload.pdf", upload)
             return
         harness.create("/Inbox/upload.pdf", b"existing")
         before = harness.snapshot()
-        if type(adapter).capabilities.renames_uploads:
+        if adapter.capabilities.renames_uploads:
             item = adapter.upload("/Inbox", "upload.pdf", upload)
             assert item.path != "/Inbox/upload.pdf"
         else:
@@ -450,9 +453,9 @@ class AdapterContract:
 
     @pytest.fixture
     def movable(self, harness: AdapterHarness) -> AdapterHarness:
-        if not type(harness.adapter).capabilities.move:
+        if not harness.adapter.capabilities.move:
             pytest.skip("adapter does not move files")
-        harness.adapter.drive.mode = "move_rename"
+        harness.set_mode("move_rename")
         return harness
 
     def _stat(self, harness: AdapterHarness, path: str) -> SourceItem:
@@ -469,7 +472,7 @@ class AdapterContract:
         movable.create("/A/a.pdf", b"a")
         before = movable.snapshot()
         item = self._stat(movable, "/A/a.pdf")
-        movable.adapter.drive.mode = mode
+        movable.set_mode(mode)
         with pytest.raises(OperationRefused):
             movable.adapter.move(item, "/B", "b.pdf")
         with pytest.raises(OperationRefused):
@@ -481,7 +484,7 @@ class AdapterContract:
         harness: AdapterHarness,
         tmp_path: Path,
     ) -> None:
-        harness.adapter.drive.mode = "read_only"
+        harness.set_mode("read_only")
         upload = tmp_path / "upload.pdf"
         upload.write_bytes(b"uploaded")
         before = harness.snapshot()
@@ -513,7 +516,7 @@ class AdapterContract:
         # The next sync reports it as the same file and nothing else.
         events, _ = self._next(movable, cursor)
         assert _paths(events) == {target}
-        if type(movable.adapter).capabilities.stable_ids:
+        if movable.adapter.capabilities.stable_ids:
             assert moved.external_id == before.external_id
             assert [e.type for e in events] == [ChangeType.MOVED]
             assert events[0].item.external_id == before.external_id

@@ -12,6 +12,7 @@ from sources_windows_agent.testing import harness
 from sources_windows_agent.tests.agent_fixtures import agent_settings  # noqa: F401
 from sources_windows_agent.tests.agent_fixtures import connect  # noqa: F401
 from sources_windows_agent.tests.agent_fixtures import enabled  # noqa: F401
+from sources_windows_agent.tests.agent_fixtures import old_agent  # noqa: F401
 from sources_windows_agent.tests.agent_fixtures import pairing  # noqa: F401
 from sources_windows_agent.tests.agent_fixtures import share_root  # noqa: F401
 from sources_windows_agent.tests.agent_fixtures import sim_share  # noqa: F401

@@ -297,6 +297,28 @@ class SourceAdapter(abc.ABC):
         """
         raise OperationRefused(self.type_key)
 
+    def move_directly(
+        self,
+        item: SourceItem,
+        target: SourceAdapter,
+        folder: str,
+        name: str,
+    ) -> SourceItem | None:
+        """Move ``item`` into another drive in one atomic step.
+
+        Returns the file as ``target`` sees it, or ``None`` if the source cannot
+        do that; nothing was changed then and the caller copies the file.
+        Otherwise like :meth:`move`.
+        """
+        return None
+
+    def discard_upload(self, item: SourceItem) -> None:
+        """Remove a file :meth:`upload` has just created, if nobody changed it.
+
+        Needs only the mode of :meth:`upload`; same errors as :meth:`move`.
+        """
+        raise OperationRefused(self.type_key)
+
     def stat(self, item: SourceItem) -> SourceItem:
         """The current state of ``item`` as the source reports it, without
         reading the content. Raises :class:`~sources.exceptions.ItemNotFound`."""

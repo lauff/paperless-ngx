@@ -474,7 +474,20 @@ class AgentConsumer(AsyncWebsocketConsumer):
                     "Uploads are not allowed for this share",
                 )
                 return
-        if self.paused and kind in {protocol.LIST, protocol.CHANGES}:
+            if kind in protocol.MOVE_REQUESTS and not await self._may_change(
+                access,
+                message,
+            ):
+                await refuse(
+                    protocol.MODE_NOT_ALLOWED,
+                    "The mode of the folder does not allow this",
+                )
+                return
+        if self.paused and kind in {
+            protocol.LIST,
+            protocol.CHANGES,
+            *protocol.MOVE_REQUESTS,
+        }:
             await refuse(protocol.BUSY, "The agent is paused", 60)
             return
         if kind in {protocol.DOWNLOAD, protocol.UPLOAD}:
@@ -493,6 +506,29 @@ class AgentConsumer(AsyncWebsocketConsumer):
         if kind == protocol.DOWNLOAD:
             self.stream_routes[request_id] = request_id
         await self._send(message)
+
+    async def _may_change(
+        self,
+        access: services.ShareAccess,
+        message: dict[str, Any],
+    ) -> bool:
+        """Whether the modes allow a ``move`` or ``delete``.
+
+        Another folder the file goes to only has to accept new files.
+        """
+        body = message["body"]
+        if message["type"] == protocol.DELETE:
+            if body.get("reason") == protocol.REASON_UNDO_UPLOAD:
+                return access.uploads_allowed
+            return access.may_move and body.get("reason") == protocol.REASON_MOVED
+        target_share_id = body.get("target_share_id")
+        if not access.may_move or target_share_id in {None, body["share_id"]}:
+            return access.may_move
+        target = await database_sync_to_async(services.share_access)(
+            self.device.pk,
+            str(target_share_id),
+        )
+        return target.uploads_allowed
 
     async def agent_send(self, event: dict[str, Any]) -> None:
         """Stream control from a requester (credit, cancel, end of upload)."""
