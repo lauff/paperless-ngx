@@ -92,6 +92,7 @@ from sources.serialisers import AvailableDriveSerializer
 from sources.serialisers import ConnectSerializer
 from sources.serialisers import DocumentSourcesSerializer
 from sources.serialisers import DriveFilterOptionSerializer
+from sources.serialisers import FileChangeDecisionResultSerializer
 from sources.serialisers import FileChangeDecisionSerializer
 from sources.serialisers import FileChangeSerializer
 from sources.serialisers import FileChangeSummarySerializer
@@ -1286,10 +1287,7 @@ class FileChangeViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
 
     @extend_schema(
         request=FileChangeDecisionSerializer,
-        responses=inline_serializer(
-            "FileChangeDecisionResult",
-            {"count": serializers.IntegerField()},
-        ),
+        responses=FileChangeDecisionResultSerializer,
     )
     @action(detail=False, methods=["post"], pagination_class=None)
     def confirm(self, request: Request) -> Response:
@@ -1298,10 +1296,7 @@ class FileChangeViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
 
     @extend_schema(
         request=FileChangeDecisionSerializer,
-        responses=inline_serializer(
-            "FileChangeDecisionResult",
-            {"count": serializers.IntegerField()},
-        ),
+        responses=FileChangeDecisionResultSerializer,
     )
     @action(detail=False, methods=["post"], pagination_class=None)
     def reject(self, request: Request) -> Response:
