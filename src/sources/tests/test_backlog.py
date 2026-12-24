@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import gc
 import tracemalloc
+from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
@@ -990,17 +991,21 @@ class TestLoad:
         gc.collect()
         tracemalloc.start()
         try:
-            assert drain(500) == 500
-            gc.collect()
-            first = tracemalloc.take_snapshot().filter_traces(ignore)
-            assert drain(2_000) == 2_000
-            gc.collect()
-            second = tracemalloc.take_snapshot().filter_traces(ignore)
+            snapshots = []
+            for n in (500, 1_000, 1_000):
+                assert drain(n) == n
+                gc.collect()
+                snapshots.append(tracemalloc.take_snapshot().filter_traces(ignore))
         finally:
             tracemalloc.stop()
-        growth = sum(stat.size_diff for stat in second.compare_to(first, "filename"))
-        # Feeding 2,000 more files leaves no more than a few hundred KB behind.
-        assert growth < 512 * 1024, growth
+        growth = [
+            sum(stat.size_diff for stat in after.compare_to(before, "filename"))
+            for before, after in pairwise(snapshots)
+        ]
+        # Feeding 1,000 more files leaves no more than a few hundred KB behind. A
+        # table of the interpreter that is enlarged once (more likely the more
+        # tests ran before) shows up in one of the two, a leak in both.
+        assert min(growth) < 256 * 1024, growth
         assert drain(10_000) == 10_000 - 6_500 - 2
         assert backlog.feed() == 0
         assert PendingItem.objects.exclude(status=Status.DONE).count() == 0
