@@ -98,7 +98,7 @@ Consumption completes a row when the consumer stores the file's location; any ot
 
 ## Deleting and renaming in paperless
 
-- Metadata changes, `FILENAME_FORMAT` and storage paths never rename or move a file in a source: indexed documents have no stored original (`filename` is empty), so upstream's file mover skips them. The storage path stays as metadata.
+- A new title or storage path renames or moves the file in its source if the mode of the source allows it ([FILE_OPERATIONS.md](FILE_OPERATIONS.md)); otherwise only the document changes. `FILENAME_FORMAT` has no effect: indexed documents have no stored original (`filename` is empty), so upstream's file mover skips them.
 - Moving a document to the trash can be undone; the sync leaves its files alone (`trashed`). Emptying the trash deletes archive, thumbnail and index entry, never the file in the source, and puts the files that were still present on the drive's ignore list (reason "Document deleted"), so the next sync does not index them again. `PAPERLESS_SOURCES_IGNORE_DELETED=false` turns this off.
 
 ## Removing a source
@@ -194,7 +194,8 @@ upstream does ("Original of document does not exist.").
 
 ## Safety net
 
-Paperless only reads source folders. In case an upstream update adds a new
+Files in sources are only changed by the queue of file operations through
+the adapters ([FILE_OPERATIONS.md](FILE_OPERATIONS.md)), never by upstream code. In case an upstream update adds a new
 write path, `sources.protection.ensure_not_in_source()` guards the upstream
 helpers that create directories, move files (file mover, trash), delete
 files (document cleanup, consumed input files) and remove empty directories:
@@ -203,10 +204,10 @@ a path inside a local source folder raises `ProtectedSourcePathError` (a
 `sources.E002` reports source folders that overlap paperless' own
 directories (data, media, consume, scratch, trash, temp).
 `src/sources/tests/test_safety_net.py` runs all document operations of the
-API against a local source and fails if any file there changes.
+API against a read-only local source and fails if any file there changes.
 
-Recommended in addition: mount local source folders read-only into the
-container (`:ro`). OneDrive/SharePoint sources have no write operations.
+Recommended in addition: mount local source folders whose mode is Read Only
+read-only into the container (`:ro`).
 
 ## Export and import
 
@@ -216,4 +217,4 @@ their originals and exports the sources tables without credentials;
 
 ## End-to-end test
 
-`src/sources/tests/test_e2e.py` runs the whole lifecycle in one scenario with a local share (local adapter) and a OneDrive (Graph adapter against the in-memory Graph fake): first sync with photos and videos filtered, PDF and image scans consumed, an identical file in both sources grouped into one document, a single scan ignored, metadata edited and blocked operations rejected through the REST API, a document deleted and the trash emptied, files moved, modified and deleted in the sources, and a new upload written once into the OneDrive. After every step a ledger compares both sources with what the user (and the one upload) changed; a failure names each file that was created, removed or changed (checksum, size, modification time).
+`src/sources/tests/test_e2e.py` runs the whole lifecycle in one scenario with a local share (local adapter) and a OneDrive (Graph adapter against the in-memory Graph fake): first sync with photos and videos filtered, PDF and image scans consumed, an identical file in both sources grouped into one document, a single scan ignored, metadata edited and blocked operations rejected through the REST API, a document deleted and the trash emptied, files moved, modified and deleted in the sources, a new upload written once into the OneDrive, and files renamed and moved in both sources once their mode allows it. After every step a ledger compares both sources with what the user and these operations changed; a failure names each file that was created, removed or changed (checksum, size, modification time).

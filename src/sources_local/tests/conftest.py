@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 class FakeDrive:
     external_id: str
     root_path: str = "/"
+    mode: str = "read_only"
 
 
 @pytest.fixture(autouse=True)

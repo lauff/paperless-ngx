@@ -126,6 +126,7 @@ class WindowsAgentAdapter(SourceAdapter):
         stable_ids=True,
         push_notifications=True,
         upload=True,
+        renames_uploads=True,
         streaming=True,
         # only for enabled shares: the agent serves no others (#154)
         preview=True,

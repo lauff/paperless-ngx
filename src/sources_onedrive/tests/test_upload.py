@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import httpx
 import pytest
 
+from sources.exceptions import NameTaken
 from sources.exceptions import SourceUnavailable
 from sources.exceptions import UploadNotSupported
 from sources.testing.contract import drain
@@ -86,7 +87,7 @@ class TestSimpleUpload:
         assert item.external_id == drive.find("/Inbox/2024/scan.pdf").id
         assert item.source_hash
         put = next(r for r in graph_httpx.requests if r.method == "PUT")
-        assert put.url.params["@microsoft.graph.conflictBehavior"] == "rename"
+        assert put.url.params["@microsoft.graph.conflictBehavior"] == "fail"
 
     def test_existing_name_is_never_overwritten(
         self,
@@ -97,13 +98,12 @@ class TestSimpleUpload:
         drive.create("/Inbox/scan.pdf", b"existing original")
         original_id = drive.find("/Inbox/scan.pdf").id
         version = drive.find("/Inbox/scan.pdf").version
-        item = adapter.upload("/Inbox", "scan.pdf", small)
-        assert item.path == "/Inbox/scan 1.pdf"
-        assert item.external_id != original_id
+        with pytest.raises(NameTaken):
+            adapter.upload("/Inbox", "scan.pdf", small)
         existing = drive.find("/Inbox/scan.pdf")
         assert existing.content == b"existing original"
-        assert existing.version == version
-        assert drive.files()["/Inbox/scan 1.pdf"] == b"%PDF new scan"
+        assert (existing.id, existing.version) == (original_id, version)
+        assert list(drive.files()) == ["/Inbox/scan.pdf"]
 
     def test_root_folder_is_respected(
         self,
@@ -185,11 +185,9 @@ class TestUploadSession:
         large: Path,
         graph_httpx: GraphMock,
     ) -> None:
-        drive.create("/Inbox/big.pdf", b"existing")
         item = adapter.upload("/Inbox", "big.pdf", large)
-        assert item.path == "/Inbox/big 1.pdf"
-        assert drive.files()["/Inbox/big 1.pdf"] == large.read_bytes()
-        assert drive.files()["/Inbox/big.pdf"] == b"existing"
+        assert item.path == "/Inbox/big.pdf"
+        assert drive.files()["/Inbox/big.pdf"] == large.read_bytes()
         chunks = [r for r in requests_to(graph_httpx, "upload") if r.method == "PUT"]
         assert len(chunks) == 4
         assert all("Authorization" not in r.headers for r in chunks)
@@ -198,7 +196,18 @@ class TestUploadSession:
             for r in graph_httpx.requests
             if r.url.path.endswith("createUploadSession")
         )
-        assert b'"rename"' in session.content
+        assert b'"fail"' in session.content
+
+    def test_name_taken_during_the_upload(
+        self,
+        adapter: OneDriveAdapter,
+        drive: FakeGraphDrive,
+        large: Path,
+    ) -> None:
+        drive.create("/Inbox/big.pdf", b"existing")
+        with pytest.raises(NameTaken):
+            adapter.upload("/Inbox", "big.pdf", large)
+        assert drive.files() == {"/Inbox/big.pdf": b"existing"}
 
     def test_failed_chunk_resumes_at_expected_offset(
         self,
@@ -312,12 +321,14 @@ class TestNeverDestructive:
     ) -> None:
         drive.create("/Inbox/scan.pdf", b"x")
         drive.create("/Inbox/big.pdf", b"y")
-        adapter.upload("/Inbox", "scan.pdf", small)
-        adapter.upload("/Inbox", "big.pdf", large)
+        for name, file in (("scan.pdf", small), ("big.pdf", large)):
+            with pytest.raises(NameTaken):
+                adapter.upload("/Inbox", name, file)
+            adapter.upload("/Inbox", f"new-{name}", file)
         drain(adapter, None)
         for request in graph_httpx.requests:
             if request.url.host == "graph.microsoft.com":
                 assert request.method in {"GET", "PUT", "POST"}
                 assert b"replace" not in request.content
                 assert "replace" not in str(request.url)
-                assert "fail" not in str(request.url)
+                assert "rename" not in str(request.url)

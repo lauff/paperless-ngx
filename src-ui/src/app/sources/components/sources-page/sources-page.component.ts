@@ -40,6 +40,7 @@ import { AddSourceDialogComponent } from '../add-source-dialog/add-source-dialog
 import { DriveRulesDialogComponent } from '../drive-rules-dialog/drive-rules-dialog.component'
 import { ProblemsDialogComponent } from '../problems-dialog/problems-dialog.component'
 import { RemoveSourceDialogComponent } from '../remove-source-dialog/remove-source-dialog.component'
+import { FileChangesComponent } from '../file-changes/file-changes.component'
 import { SourceOwnerComponent } from '../source-owner/source-owner.component'
 import { openPermissionsDialog } from '../source-permissions-dialog/open-permissions-dialog'
 import { StoragePathReviewComponent } from '../storage-path-review/storage-path-review.component'
@@ -75,6 +76,7 @@ export const browserNavigation = {
     PageHeaderComponent,
     CustomDatePipe,
     SourceOwnerComponent,
+    FileChangesComponent,
     StoragePathReviewComponent,
     WindowsAgentsComponent,
   ],

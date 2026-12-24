@@ -6,8 +6,9 @@ from rest_framework.routers import SimpleRouter
 
 from sources.views import AdapterTypesView
 from sources.views import DocumentSourcesView
-from sources.views import DocumentUploadView
 from sources.views import DriveFilterOptionsView
+from sources.views import FileChangeViewSet
+from sources.views import FileOperationRetryView
 from sources.views import IgnoredItemViewSet
 from sources.views import IndexedDocumentsView
 from sources.views import OAuthCallbackView
@@ -25,6 +26,7 @@ router.register("accounts", SourceAccountViewSet, basename="account")
 router.register("drives", SourceDriveViewSet, basename="drive")
 router.register("rules", PathRuleViewSet, basename="rule")
 router.register("ignored", IgnoredItemViewSet, basename="ignored")
+router.register("file-changes", FileChangeViewSet, basename="file-change")
 
 urlpatterns = [
     path("status/", SourcesStatusView.as_view(), name="status"),
@@ -46,9 +48,9 @@ urlpatterns = [
         name="document",
     ),
     path(
-        "documents/<int:document_id>/upload/",
-        DocumentUploadView.as_view(),
-        name="document-upload",
+        "documents/<int:document_id>/file-operation/retry/",
+        FileOperationRetryView.as_view(),
+        name="document-file-operation-retry",
     ),
     path("storage-paths/", StoragePathsView.as_view(), name="storage-paths"),
     path(

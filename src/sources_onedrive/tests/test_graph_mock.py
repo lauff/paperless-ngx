@@ -609,7 +609,7 @@ class TestInjectedFailures:
             graph_client.get("https://graph.microsoft.com/beta/me").status_code == 400
         )
         assert graph_client.get(f"{GRAPH}/users").status_code == 400
-        assert graph_client.delete(f"{GRAPH}/me/drive/root").status_code == 400
+        assert graph_client.put(f"{GRAPH}/me/drive/root").status_code == 400
 
 
 class TestPytestHttpxIntegration:

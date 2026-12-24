@@ -32,7 +32,7 @@ OneDrive / SharePoint (account 1..n)
    │    ├─ Graph source: accounts, tokens, delta sync, fetch, upload
    │    └─ DB, index, thumbnails, archive (scans only) in separate volumes
    │
-   └── upload (outbox) after classification, once no inbox tag is left
+   └── file operations (upload, rename, move), once no inbox tag is left
 ```
 
 ### 1. Connection and accounts
@@ -64,21 +64,20 @@ OneDrive / SharePoint (account 1..n)
 
 - An upload goes through classification as upstream (matching, workflows, AI tools).
 - The **storage path** determines the target: its storage location selects the source, its path the folder, e.g. `Invoices/{{ correspondent }}/{{ created_year }}`. The mode of the source must allow uploads.
-- The file stays in a local **outbox** until the document has no inbox tag. Then it is uploaded via Graph with conflict behavior "rename" (never overwrite); afterwards the document is switched to the new item ID and the outbox file is deleted.
-- **Exception to the core rule (confirmed by the owner, 2026-12-18):** paperless creates a **new** file here once, in the folder given by the storage path. From then on it is user-managed and never moved, renamed or deleted.
-- Implemented as described in [UPLOADS.md](UPLOADS.md): the outbox is paperless' own stored original in `ORIGINALS_DIR` (no consumer change).
+- The original stays paperless' own stored file in `ORIGINALS_DIR` until the document has no inbox tag. Then it is written into the source, never over an existing file; afterwards the document is switched to the new file and the stored one is deleted.
+- Since [#187](https://github.com/lauff/paperless-ngx/issues/187) the same queue also renames and moves files, if the mode of the source allows it: [FILE_OPERATIONS.md](FILE_OPERATIONS.md).
 
 ## Sources as plugins
 
 OneDrive is the first but not the only conceivable source (agreed by the owner, 2026-12-18). The fork therefore separates a **central core** from **source adapters** from the start.
 
-**Core (once in the fork):** integration with the consumer, original proxy for the REST API, outbox, blocking of editing features, management of accounts and sync state.
+**Core (once in the fork):** integration with the consumer, original proxy for the REST API, queue of file operations, blocking of editing features, management of accounts and sync state.
 
 **"Source" interface (per adapter):** implemented as `SourceAdapter` in `src/sources/adapters.py`; guide and contract tests: [ADAPTER.md](ADAPTER.md).
 
 - `changes(cursor)`: changes since the last state (created, modified, moved, deleted), each with a stable ID, plus the new cursor.
 - `fetch(item)`: provide the file temporarily (for OCR and download).
-- `upload(target, file)`: optional, for uploads from paperless.
+- `upload`, `move`, `delete`: optional, used by the queue of file operations if the mode of the source allows it.
 - `capabilities`: push notifications or polling only, stable IDs yes/no, upload yes/no.
 
 **Registration:** like upstream parsers via signal or as a separate Django app (cf. consume plugins in `src/documents/plugins/base.py`). This keeps the distance to upstream small.

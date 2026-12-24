@@ -125,21 +125,19 @@ class TestModes:
         drive.refresh_from_db()
         assert drive.accepts_files
 
-    @pytest.mark.parametrize("mode", [Mode.MOVE_RENAME, Mode.MOVE_RENAME_DELETE])
     def test_only_what_the_adapter_can_do(
         self,
         admin_client: APIClient,
         drive: SourceDrive,
-        mode: str,
     ) -> None:
-        response = self.patch(admin_client, drive, mode)
+        response = self.patch(admin_client, drive, Mode.MOVE_RENAME_DELETE)
         assert response.status_code == 400
         assert "mode" in response.json()
 
-    def test_local_folders_are_read_only(self, admin_client: APIClient) -> None:
+    @pytest.mark.parametrize("mode", ["upload_only", "move_rename", "read_only"])
+    def test_local_folders(self, admin_client: APIClient, mode: str) -> None:
         local = SourceDriveFactory(account=SourceAccountFactory(adapter_type="local"))
-        assert self.patch(admin_client, local, "upload_only").status_code == 400
-        assert self.patch(admin_client, local, "read_only").status_code == 200
+        assert self.patch(admin_client, local, mode).status_code == 200
 
     def test_windows_folders_are_set_on_the_pc(self, admin_client: APIClient) -> None:
         folder = SourceDriveFactory(
@@ -163,8 +161,9 @@ class TestModes:
             adapter["type_key"]: adapter["capabilities"]
             for adapter in admin_client.get(f"{API}/adapters/").json()
         }
-        assert adapters["dummy-modes"]["modes"] == ["read_only", "upload_only"]
-        assert adapters["local"]["modes"] == ["read_only"]
+        modes = ["read_only", "upload_only", "move_rename"]
+        assert adapters["dummy-modes"]["modes"] == modes
+        assert adapters["local"]["modes"] == modes
         assert adapters["windows_agent"]["external_mode"] is True
 
     def test_owner_without_admin_rights_cannot_change_it(

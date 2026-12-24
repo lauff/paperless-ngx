@@ -37,6 +37,23 @@ class UploadNotSupported(SourceError):
     """The adapter cannot create files."""
 
 
+class NameTaken(SourceError):
+    """Another file already has the name. Nothing was changed."""
+
+
+class FileChanged(SourceError):
+    """The file is not the one the caller knows any more; sync first."""
+
+
+class FileLocked(SourceError):
+    """The file is open, locked or checked out. Try again later."""
+
+
+class OperationRefused(SourceError):
+    """The source does not carry out the operation, and trying again does not
+    help (mode, missing rights, a name it does not allow)."""
+
+
 class PreviewNotSupported(SourceError):
     """The adapter cannot list the paths of a source without syncing it."""
 

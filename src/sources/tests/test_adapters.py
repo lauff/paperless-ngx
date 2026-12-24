@@ -15,6 +15,7 @@ from sources.adapters import SourceAdapter
 from sources.adapters import SourceItem
 from sources.adapters import normalize_path
 from sources.exceptions import ItemNotFound
+from sources.exceptions import NameTaken
 from sources.exceptions import SourceError
 from sources.exceptions import SourceUnavailable
 from sources.exceptions import Throttled
@@ -187,16 +188,15 @@ class TestDummyAdapterSpecifics:
         with pytest.raises(SourceUnavailable):
             adapter.open_stream(batch.events[0].item)
 
-    def test_upload_conflict_numbering(self, tmp_path: Path) -> None:
+    def test_upload_never_overwrites(self, tmp_path: Path) -> None:
         backend = DummyBackend()
         adapter = DummyAdapter(DummyDrive(backend))
         file = tmp_path / "f"
         file.write_bytes(b"x")
         assert adapter.upload("/In", "doc.pdf", file).path == "/In/doc.pdf"
-        assert adapter.upload("/In", "doc.pdf", file).path == "/In/doc (1).pdf"
-        assert adapter.upload("/In", "doc.pdf", file).path == "/In/doc (2).pdf"
-        assert adapter.upload("/In", "README", file).path == "/In/README"
-        assert adapter.upload("/In", "README", file).path == "/In/README (1)"
+        with pytest.raises(NameTaken):
+            adapter.upload("/in", "DOC.pdf", file)
+        assert len(backend.files) == 1
 
     def test_backend_rejects_duplicate_create_and_missing(self) -> None:
         backend = DummyBackend()

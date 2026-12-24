@@ -9,7 +9,7 @@
   stands for. Every file is a document of its own.
 * :class:`PathRule` / :class:`IgnoredItem` - which files of a drive are
   indexed.
-* :class:`OutboxItem` - an upload waiting to be written once into a source.
+* :class:`FileOperation` - what happens to the file of a document in a source.
 * :class:`PendingItem` - files waiting to be downloaded and consumed.
 * :class:`SplitProgress` - progress of splitting documents with several files.
 
@@ -452,75 +452,117 @@ class PhotoCheckExemption(models.Model):
         return f"{self.drive.short_name}:{self.external_id}"
 
 
-class OutboxItem(SoftDeleteModel):
-    """An uploaded document whose original waits to be written to a source.
+class FileOperation(SoftDeleteModel):
+    """What happens to the file of a document in a source (#191).
 
-    Soft-deletable like ``Document``, so moving a waiting upload to the trash
-    and restoring it keeps its place in the outbox.
-
-    Created when a new upload (app, scanner, mail, API) has been consumed.
-    It only leaves ``waiting`` if the document's storage path names a source as
-    storage location (:class:`StoragePathTarget`). Until the upload is
-    done, the original is paperless' own stored file in ``ORIGINALS_DIR``
-    (the outbox). After the upload the document is an indexed document like
-    any other and this row stays as a record with status ``done``; nothing is
-    ever written again. See ``sources.outbox`` and ``_fork/UPLOADS.md``.
+    One row per document: created when it was uploaded or indexed, and used
+    again for every later operation. It holds the last evaluated target, so a
+    file only moves when its target changes, and the operation that is waiting
+    or running. Recorded before anything is changed, so it can be resumed.
+    Soft-deletable like ``Document``. See ``sources.fileops`` and
+    ``_fork/FILE_OPERATIONS.md``.
     """
 
     class Status(models.TextChoices):
-        #: Waiting for approval or for a valid target.
-        WAITING = "waiting", _("Waiting for approval")
-        #: Approved, the upload task is queued.
+        #: Nothing to do: the file is where it belongs.
+        IDLE = "idle", _("Nothing to do")
+        #: The document has an inbox tag.
+        WAITING = "waiting", _("Waiting for the inbox tag")
+        #: Recorded; starts with the next dispatch, or once a source is indexed.
+        COLLECTED = "collected", _("Planned")
+        #: Part of a large change that an admin has to confirm.
+        CONFIRM = "confirm", _("Waiting for confirmation")
         QUEUED = "queued", _("Queued")
-        #: The upload has started. Also the marker that protects against a
-        #: second upload after a crash (see ``sources.outbox.upload``).
-        UPLOADING = "uploading", _("Uploading")
-        DONE = "done", _("Uploaded")
-        #: The target is invalid or does not accept uploads; re-checked when
-        #: the document changes.
+        #: Started. After a crash it is resumed from here.
+        RUNNING = "running", _("Running")
+        DONE = "done", _("Done")
+        #: The target is invalid or the source refused the operation.
         FAILED = "failed", _("Failed")
+        #: The mode of the source does not allow it: only changed in paperless.
+        REFUSED = "refused", _("Not allowed by the mode")
+
+    class Kind(models.TextChoices):
+        UPLOAD = "upload", _("Upload")
+        MOVE = "move", _("Move or rename")
+
+    class Cause(models.TextChoices):
+        CHANGE = "change", _("Change of a document")
+        INDEXING = "indexing", _("Indexing")
 
     document = models.OneToOneField(
         "documents.Document",
         on_delete=models.CASCADE,
-        related_name="outbox_item",
+        related_name="file_operation",
         verbose_name=_("document"),
     )
     status = models.CharField(
         _("status"),
         max_length=16,
         choices=Status.choices,
-        default=Status.WAITING,
+        default=Status.IDLE,
         db_index=True,
     )
-    #: When the upload was queued.
-    approved_at = models.DateTimeField(_("approved"), null=True, blank=True)
-    # Target, recorded when the upload starts (and the result afterwards).
+    kind = models.CharField(
+        _("kind"),
+        max_length=16,
+        choices=Kind.choices,
+        default=Kind.MOVE,
+    )
+    cause = models.CharField(
+        _("cause"),
+        max_length=16,
+        choices=Cause.choices,
+        default=Cause.CHANGE,
+    )
+    # The last evaluated target (sources.targets.Wanted). NULL: not known yet.
+    base_path = models.TextField(_("evaluated path"), null=True, blank=True)
+    base_name = models.TextField(_("evaluated name"), null=True, blank=True)
+    # The target this operation is for; becomes the evaluated one at its end.
+    wanted_path = models.TextField(_("wanted path"), blank=True)
+    wanted_name = models.TextField(_("wanted name"), blank=True)
+    # Being indexed: evaluated once all workflows ran.
+    indexing = models.BooleanField(_("being indexed"), default=False)
+    # Target.
     drive = models.ForeignKey(
         SourceDrive,
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
-        related_name="outbox_items",
+        related_name="file_operations",
         verbose_name=_("target drive"),
     )
     folder = models.TextField(_("target folder"), blank=True)
     file_name = models.CharField(_("target file name"), max_length=1024, blank=True)
+    # Where the file was before: source path, empty for uploads.
+    old_path = models.TextField(_("old path"), blank=True)
+    # The path being tried, stored before; the final one afterwards.
+    path = models.TextField(_("new path"), blank=True)
     external_id = models.CharField(_("external ID"), max_length=1024, blank=True)
-    path = models.TextField(_("uploaded path"), blank=True)
+    # The document at the target this one is merged into (identical files).
+    merged_into = models.PositiveIntegerField(_("merged into"), null=True, blank=True)
     error = models.TextField(_("error"), blank=True)
     attempts = models.PositiveIntegerField(_("attempts"), default=0)
+    # Confirmed by an admin: not counted again.
+    confirmed = models.BooleanField(_("confirmed"), default=False)
+    collected_at = models.DateTimeField(_("planned at"), null=True, blank=True)
+    queued_at = models.DateTimeField(_("queued at"), null=True, blank=True)
+    not_before = models.DateTimeField(_("not before"), null=True, blank=True)
+    # Waits because the source can't be reached; continues after its next sync.
+    source_down = models.BooleanField(_("source not reachable"), default=False)
     created = models.DateTimeField(_("created"), auto_now_add=True)
     modified = models.DateTimeField(_("modified"), auto_now=True)
-    uploaded_at = models.DateTimeField(_("uploaded"), null=True, blank=True)
+    finished_at = models.DateTimeField(_("finished"), null=True, blank=True)
 
     class Meta:
-        verbose_name = _("outbox item")
-        verbose_name_plural = _("outbox items")
+        verbose_name = _("file operation")
+        verbose_name_plural = _("file operations")
         ordering = ("created", "pk")
+        indexes = [
+            models.Index(fields=["drive", "status"], name="sources_fileop_drive"),
+        ]
 
     def __str__(self) -> str:
-        return f"Outbox item of document {self.document_id} ({self.status})"
+        return f"File operation of document {self.document_id} ({self.status})"
 
 
 class StoragePathTarget(models.Model):
@@ -663,7 +705,7 @@ class PendingItem(models.Model):
         blank=True,
     )
     finished_at = models.DateTimeField(_("finished"), null=True, blank=True)
-    # Not to be processed before; see waiting_for and sources.outbox.
+    # Not to be processed before; see waiting_for and sources.fileops.
     not_before = models.DateTimeField(_("not before"), null=True, blank=True)
     # The file may have been moved here from this source, which can't be
     # reached right now (sources.moves), and since when it waits for that.

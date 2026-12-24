@@ -143,7 +143,7 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src/documents/sanity_checker.py` | 4 | Check the source locations of indexed documents instead of a stored original; location/trash consistency |
 | `src/documents/signals/handlers.py` | 9 | Do not move a (non-existent) original to `EMPTY_TRASH_DIR` for indexed documents; never move or delete a file inside a source folder (safety net); task list entries of indexed files show the name of the original (#185) |
 | `src/documents/file_handling.py` | 3 | Safety net: never create or remove directories inside a source folder |
-| `src/documents/file_moves.py` | 2 | Safety net: never move files from or into a source folder |
+| `src/documents/file_moves.py` | 4 | Every change of a document may change the target of its file in a source (#191); safety net: this code never moves files from or into a source folder |
 | `.github/workflows/issue-bot.yml` | 1 | Skip upstream issue bot |
 | `.github/workflows/pr-bot.yml` | 2 | Skip anti-slop auto-close and PR bot |
 | `.github/workflows/project-actions.yml` | 1 | Skip release-drafter labeling |

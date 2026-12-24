@@ -16,12 +16,17 @@ One adapter instance is bound to one ``SourceDrive``:
 * The class methods connect accounts and list drives (#25, #27); they are
   called by the generic views of the core (``sources.connect``).
 
+* :meth:`move`, :meth:`delete` and :meth:`upload` change files as far as the
+  mode of the drive allows (:mod:`sources_onedrive.moving`,
+  :mod:`sources_onedrive.uploads`).
+
 Read operations never change anything in OneDrive. Item IDs are stable, so
 moves and renames are reported as ``MOVED`` with the same ``external_id``.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import time
@@ -45,11 +50,13 @@ from sources.adapters import ChangeType
 from sources.adapters import KnownPaths
 from sources.adapters import SourceAdapter
 from sources.adapters import SourceItem
+from sources.adapters import checked_name
 from sources.adapters import normalize_path
 from sources.exceptions import ItemNotFound
 from sources.exceptions import SourceUnavailable
 from sources.exceptions import UploadNotSupported
 from sources_onedrive import discovery
+from sources_onedrive import moving
 from sources_onedrive import oauth
 from sources_onedrive.client import GraphClient
 from sources_onedrive.client import ResyncRequired
@@ -142,6 +149,7 @@ class OneDriveAdapter(SourceAdapter):
         push_notifications=True,
         stable_ids=True,
         upload=True,
+        move=True,
         streaming=True,
         preview=True,
         interactive_auth=True,
@@ -560,7 +568,7 @@ class OneDriveAdapter(SourceAdapter):
         return self._relative(path_from_parent_reference(data)) is not None
 
     # ------------------------------------------------------------------
-    # upload (new files only)
+    # writing, only as far as the mode allows
     # ------------------------------------------------------------------
 
     def can_upload(self) -> bool:
@@ -572,9 +580,8 @@ class OneDriveAdapter(SourceAdapter):
     def upload(self, folder: str, name: str, file: Path) -> SourceItem:
         """Create a **new** file ``name`` in ``folder`` (source path).
 
-        Conflict behavior is always "rename": an existing file with that
-        name stays untouched and the upload gets a new name. Needs a mode
-        that accepts files and write permissions.
+        Raises ``NameTaken`` if there is a file with that name; it stays
+        untouched. Needs a mode that accepts files and write permissions.
         """
         if not self.accepts_files:
             msg = "This source is read only."
@@ -582,9 +589,7 @@ class OneDriveAdapter(SourceAdapter):
         if self.needs_sign_in():
             msg = "Sign in to the Microsoft account again to allow writing."
             raise UploadNotSupported(msg)
-        if not name or "/" in name or "\\" in name or name in {".", ".."}:
-            msg = f"Invalid file name: {name!r}"
-            raise ValueError(msg)
+        checked_name(name)
         folder = normalize_path(folder or "/")
         relative = folder.rstrip("/") + "/" + name
         target = normalize_path(self.root_path.rstrip("/") + relative)
@@ -603,6 +608,93 @@ class OneDriveAdapter(SourceAdapter):
             )
         logger.info("Uploaded new file %s to drive %s", rel, self.drive_id)
         return self._item(node, rel)
+
+    def _full(self, path: str) -> str:
+        """Drive path of a source path."""
+        return normalize_path(self.root_path.rstrip("/") + normalize_path(path))
+
+    def _item_from(self, data: dict[str, Any]) -> SourceItem | None:
+        """The file described by a Graph item, ``None`` if it is not a file in
+        this source."""
+        if "deleted" in data or "file" not in data:
+            return None
+        node = node_from_entry(data)
+        path = self._relative(path_from_parent_reference(data))
+        return self._item(node, path) if node is not None and path else None
+
+    def stat(self, item: SourceItem) -> SourceItem:
+        found = self._item_from(self._metadata(item))
+        if found is None:
+            raise ItemNotFound(item.path)
+        return found
+
+    def stat_path(self, path: str) -> SourceItem | None:
+        data = moving.find(self.client, self.drive_id, self._full(path))
+        return self._item_from(data) if data is not None else None
+
+    def list_folder(self, folder: str) -> list[SourceItem]:
+        entries = moving.children(self.client, self.drive_id, self._full(folder))
+        found = []
+        try:
+            for entry in entries:
+                node = node_from_entry(entry)
+                if node is not None and not node.is_folder:
+                    path = normalize_path(f"{folder}/{node.name}")
+                    found.append(self._item(node, path))
+        except ItemNotFound:
+            return []
+        return found
+
+    def move(self, item: SourceItem, folder: str, name: str) -> SourceItem:
+        self._check_may_move()
+        checked_name(name)
+        folder = normalize_path(folder)
+        if folder == item.parent:
+            data = self._move(item, name, None)
+        else:
+            with moving.existing_folder(
+                self.client,
+                self.drive_id,
+                self._full(folder),
+            ) as parent_id:
+                data = self._move(item, name, parent_id)
+        moved = self._item_from(data)
+        if moved is None:
+            # the answer has no usable path: the request says where it is now
+            moved = dataclasses.replace(
+                item,
+                path=normalize_path(f"{folder}/{name}"),
+                etag=data.get("eTag"),
+                ctag=data.get("cTag") or item.ctag,
+            )
+        logger.info("Moved %s to %s in %s", item.path, moved.path, self.drive_id)
+        return moved
+
+    def _move(
+        self,
+        item: SourceItem,
+        name: str,
+        parent_id: str | None,
+    ) -> dict[str, Any]:
+        return moving.move_item(
+            self.client,
+            self.drive_id,
+            item.external_id,
+            etag=item.etag or "",
+            name=name,
+            parent_id=parent_id,
+        )
+
+    def delete(self, item: SourceItem) -> None:
+        """Into Microsoft's recycle bin."""
+        self._check_may_move()
+        moving.delete_item(
+            self.client,
+            self.drive_id,
+            item.external_id,
+            etag=item.etag or "",
+        )
+        logger.info("Removed %s from %s", item.path, self.drive_id)
 
     # ------------------------------------------------------------------
     # links and path rules

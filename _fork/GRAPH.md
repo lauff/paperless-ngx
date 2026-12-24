@@ -31,7 +31,7 @@ Certificate credentials are not supported yet.
 | `Sites.Read.All`                             | Find SharePoint sites and read their document libraries          |
 | `Files.ReadWrite.All`, `Sites.ReadWrite.All` | Only for sources whose mode is not Read Only                     |
 
-paperless requests the read-only set as long as every source of the account is Read Only. When a source gets another mode ([UPLOADS.md](UPLOADS.md#mode-of-a-source)), the Sources page asks to sign in to the account again; the mode takes effect after that. Admin consent includes the write permissions as soon as any OneDrive source has another mode. Even with write permissions it only ever **creates new files** (conflict behavior "rename") and never changes, moves or deletes existing ones.
+paperless requests the read-only set as long as every source of the account is Read Only. When a source gets another mode ([FILE_OPERATIONS.md](FILE_OPERATIONS.md#mode-of-a-source)), the Sources page asks to sign in to the account again; the mode takes effect after that. Admin consent includes the write permissions as soon as any OneDrive source has another mode. Even with write permissions, files are only created, renamed and moved as the mode allows ([FILE_OPERATIONS.md](FILE_OPERATIONS.md)): existing files are never overwritten (conflict behavior `fail`), and a file that was changed meanwhile is left alone (`If-Match`).
 
 ## 4. Admin consent (work accounts)
 

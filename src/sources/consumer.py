@@ -263,6 +263,7 @@ def attach_location(
     A file that was indexed by another consumption meanwhile fails this one,
     so it never ends up with a second document.
     """
+    from sources.fileops import file_indexed
     from sources.locations import store_location
     from sources.models import DocumentLocation
 
@@ -279,6 +280,7 @@ def attach_location(
     ):
         msg = f"{spec.path} is already indexed"
         raise IndexOnlyError(msg)
+    file_indexed(document, spec.path)
     return store_location(
         document,
         LocationSpec(**{**spec.as_dict(), "sha256": document.checksum or ""}),

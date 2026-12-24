@@ -1,10 +1,8 @@
 """Create new files in OneDrive/SharePoint (#31).
 
-The only write operation of the adapter. It always uses the conflict
-behavior ``rename``: if the name is taken, OneDrive picks a new one
-(``scan 1.pdf``) and the existing file stays untouched. Missing folders on
-the path are created by Graph; nothing is ever renamed, moved, replaced or
-deleted.
+It always uses the conflict behavior ``fail``: if the name is taken, Graph
+refuses the upload (``NameTaken``) and the existing file stays untouched; the
+caller picks another name. Missing folders on the path are created by Graph.
 
 Files up to :data:`SIMPLE_UPLOAD_LIMIT` are sent in one ``PUT``, larger ones
 through an upload session in chunks (multiples of 320 KiB as Graph
@@ -23,9 +21,11 @@ from urllib.parse import quote
 import httpx
 
 from sources.exceptions import ItemNotFound
+from sources.exceptions import NameTaken
 from sources.exceptions import SourceUnavailable
 from sources.exceptions import Throttled
 from sources_onedrive.client import parse_retry_after
+from sources_onedrive.moving import translated_errors
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("paperless.sources.onedrive")
 
-CONFLICT = "rename"  # never "replace"
+CONFLICT = "fail"  # never "replace"
 SIMPLE_UPLOAD_LIMIT = 4 * 1024 * 1024
 CHUNK_UNIT = 320 * 1024
 CHUNK_SIZE = 32 * CHUNK_UNIT  # 10 MiB
@@ -60,23 +60,25 @@ def upload_file(
     base = f"/drives/{quote(drive_id, safe='')}/root:{_quote_path(target)}:"
     size = file.stat().st_size
     if size <= SIMPLE_UPLOAD_LIMIT:
-        response = client.request(
-            "PUT",
-            f"{base}/content",
-            params={"@microsoft.graph.conflictBehavior": CONFLICT},
-            content=file.read_bytes(),
-            headers={"Content-Type": "application/octet-stream"},
-        )
+        with translated_errors(target):
+            response = client.request(
+                "PUT",
+                f"{base}/content",
+                params={"@microsoft.graph.conflictBehavior": CONFLICT},
+                content=file.read_bytes(),
+                headers={"Content-Type": "application/octet-stream"},
+            )
         return response.json()
     chunk_size = chunk_size or CHUNK_SIZE
     if chunk_size % CHUNK_UNIT:
         msg = "chunk_size must be a multiple of 320 KiB"
         raise ValueError(msg)
-    session = client.request(
-        "POST",
-        f"{base}/createUploadSession",
-        json={"item": {"@microsoft.graph.conflictBehavior": CONFLICT}},
-    ).json()
+    with translated_errors(target):
+        session = client.request(
+            "POST",
+            f"{base}/createUploadSession",
+            json={"item": {"@microsoft.graph.conflictBehavior": CONFLICT}},
+        ).json()
     upload_url = session["uploadUrl"]
     try:
         return _send_chunks(client, upload_url, file, size, chunk_size)
@@ -140,6 +142,8 @@ def _send_chunks(
                 if ranges:
                     offset = int(str(ranges[0]).split("-")[0])
                 continue
+            if response is not None and response.status_code == 409:
+                raise NameTaken("The name was taken during the upload")
             if response is not None and response.status_code == 404:
                 msg = "The upload session expired or was cancelled"
                 raise SourceUnavailable(msg)

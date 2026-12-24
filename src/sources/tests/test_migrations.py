@@ -89,3 +89,64 @@ def test_shared_documents_are_converted() -> None:
     assert sorted(
         SavedViewFilterRule.objects.values_list("rule_type", "value"),
     ) == [(1, "7"), (1001, "7"), (1002, "7")]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_outbox_becomes_the_queue_for_all_operations() -> None:
+    """Waiting and interrupted uploads continue after the update (#191)."""
+    executor = MigrationExecutor(connection)
+    leaves = executor.loader.graph.leaf_nodes()
+    before = [("sources", "0013_modes_from_settings")]
+    states = ("waiting", "queued", "uploading", "done", "failed")
+    executor.migrate(before)
+    try:
+        executor = MigrationExecutor(connection)
+        apps = executor.loader.project_state(
+            [*before, *(leaf for leaf in leaves if leaf[0] == "documents")],
+        ).apps
+        for state in states:
+            document = apps.get_model("documents", "Document").objects.create(
+                title=state,
+                checksum=state,
+                filename=f"{state}.pdf",
+            )
+            apps.get_model("sources", "OutboxItem").objects.create(
+                document=document,
+                status=state,
+                folder="/F",
+                file_name="a.pdf",
+                external_id=state,
+                attempts=2,
+            )
+        executor = MigrationExecutor(connection)
+        executor.migrate(leaves)
+        from sources.models import FileOperation
+
+        rows = {row.document.title: row for row in FileOperation.objects.all()}
+        assert {title: row.status for title, row in rows.items()} == {
+            "waiting": "waiting",
+            "queued": "queued",
+            "uploading": "running",
+            "done": "done",
+            "failed": "failed",
+        }
+        assert {row.kind for row in rows.values()} == {"upload"}
+        assert {row.base_path for row in rows.values()} == {None}
+        assert rows["uploading"].external_id == "uploading"
+        assert rows["failed"].attempts == 0
+
+        # and back: only what the outbox knew
+        FileOperation.objects.filter(status="failed").update(kind="move")
+        FileOperation.objects.filter(status="queued").update(status="confirm")
+        executor = MigrationExecutor(connection)
+        executor.migrate(before)
+        outbox = apps.get_model("sources", "OutboxItem")._base_manager
+        assert dict(outbox.values_list("external_id", "status")) == {
+            "waiting": "waiting",
+            "queued": "waiting",
+            "uploading": "uploading",
+            "done": "done",
+        }
+    finally:
+        executor = MigrationExecutor(connection)
+        executor.migrate(leaves)

@@ -57,7 +57,8 @@ from documents.permissions import permitted_document_ids
 from documents.permissions import permitted_object_ids
 from documents.permissions import user_is_unrestricted
 from sources import conf
-from sources import outbox
+from sources import fileops
+from sources import merging
 from sources import ownership
 from sources import problems
 from sources import removal
@@ -72,14 +73,13 @@ from sources.exceptions import Throttled
 from sources.exceptions import UnknownAdapter
 from sources.locations import preferred_location
 from sources.models import DocumentLocation
+from sources.models import FileOperation
 from sources.models import IgnoredItem
-from sources.models import OutboxItem
 from sources.models import PathRule
 from sources.models import SourceAccount
 from sources.models import SourceDrive
 from sources.operations import BLOCKED_OPERATIONS
 from sources.operations import indexed_document_ids
-from sources.outbox import upload_state
 from sources.preview import PREVIEW_MAX_FILES
 from sources.preview import RuleErrors
 from sources.preview import preview
@@ -92,6 +92,10 @@ from sources.serialisers import AvailableDriveSerializer
 from sources.serialisers import ConnectSerializer
 from sources.serialisers import DocumentSourcesSerializer
 from sources.serialisers import DriveFilterOptionSerializer
+from sources.serialisers import FileChangeDecisionSerializer
+from sources.serialisers import FileChangeSerializer
+from sources.serialisers import FileChangeSummarySerializer
+from sources.serialisers import FileOperationStateSerializer
 from sources.serialisers import FolderEntrySerializer
 from sources.serialisers import IgnoredItemSerializer
 from sources.serialisers import IndexedDocumentsRequestSerializer
@@ -115,7 +119,6 @@ from sources.serialisers import SourcesStatusSerializer
 from sources.serialisers import StoragePathTargetSerializer
 from sources.serialisers import StoragePathTargetsSerializer
 from sources.serialisers import UnsavedPreviewRequestSerializer
-from sources.serialisers import UploadStateSerializer
 from sources.serialisers import validate_rule_specs
 from sources.tasks import apply_permissions
 
@@ -1156,8 +1159,8 @@ class DocumentSourcesView(APIView):
             .order_by("drive__priority", "drive_id", "pk"),
         )
         preferred = preferred_location(document)
-        outbox_item = (
-            OutboxItem.objects.select_related("drive", "document__storage_path")
+        operation = (
+            FileOperation.objects.select_related("drive")
             .filter(document=document)
             .first()
         )
@@ -1170,15 +1173,15 @@ class DocumentSourcesView(APIView):
                 "indexed": indexed,
                 "blocked_operations": sorted(BLOCKED_OPERATIONS) if indexed else [],
                 "locations": locations,
-                "upload": upload_state(outbox_item) if outbox_item else None,
+                "file_operation": fileops.state(operation) if operation else None,
             },
             context={"preferred_id": preferred.pk if preferred else None},
         ).data
         return Response(data)
 
 
-class DocumentUploadView(APIView):
-    """Try the upload of a document into its source again now (#47).
+class FileOperationRetryView(APIView):
+    """Try to upload, move or rename the file of a document again now.
 
     E.g. after changing the mode of the source. A document with an inbox tag
     still waits. Requires the right to change the document.
@@ -1186,7 +1189,7 @@ class DocumentUploadView(APIView):
 
     permission_classes = (IsAuthenticated,)
 
-    @extend_schema(request=None, responses=UploadStateSerializer)
+    @extend_schema(request=None, responses=FileOperationStateSerializer)
     def post(self, request: Request, document_id: int) -> Response:
         document = get_object_or_404(
             Document.objects.select_related("owner"),
@@ -1211,22 +1214,102 @@ class DocumentUploadView(APIView):
                     "code": "disabled",
                 },
             )
-        item = (
-            OutboxItem.objects.select_related("document", "document__storage_path")
-            .filter(document=document)
-            .first()
-        )
-        if item is None or upload_state(item) is None:
+        operation = FileOperation.objects.filter(document=document).first()
+        if operation is None or fileops.state(operation) is None:
             raise Conflict(
                 detail={
-                    "detail": _("This document is not waiting for an upload."),
-                    "code": "not_in_outbox",
+                    "detail": _("Nothing is planned for the file of this document."),
+                    "code": "no_file_operation",
                 },
             )
         with transaction.atomic():
-            outbox.retry(item)
-        item.refresh_from_db()
-        return Response(UploadStateSerializer(upload_state(item)).data)
+            fileops.retry(operation)
+        operation.refresh_from_db()
+        state = fileops.state(operation)
+        if state is None:  # the file is where it belongs already
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        return Response(FileOperationStateSerializer(state).data)
+
+
+class FileChangeViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
+    """Large changes of files that wait for a confirmation (#191)."""
+
+    serializer_class = FileChangeSerializer
+    permission_classes = (IsSourcesAdmin,)
+    pagination_class = FileListPagination
+
+    def get_queryset(self):
+        return (
+            fileops.to_confirm()
+            .select_related("document", "drive")
+            .order_by("drive_id", "folder", "file_name", "pk")
+        )
+
+    def list(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        page = self.paginate_queryset(self.get_queryset())
+        serializer = self.get_serializer(
+            page,
+            many=True,
+            context={
+                **self.get_serializer_context(),
+                "twins": merging.expected_twins(fileops.plans(page)),
+            },
+        )
+        return self.get_paginated_response(serializer.data)
+
+    @extend_schema(responses=FileChangeSummarySerializer)
+    @action(detail=False, methods=["get"], pagination_class=None)
+    def summary(self, request: Request) -> Response:
+        """How much is waiting."""
+        operations = fileops.to_confirm()
+        waiting = operations.filter(status=FileOperation.Status.CONFIRM).count()
+        return Response(
+            FileChangeSummarySerializer(
+                {
+                    "waiting": waiting,
+                    "collected": operations.count() - waiting,
+                    "merges": len(merging.expected_twins(fileops.plans(operations))),
+                    "limit": conf.confirm_file_changes_above(),
+                },
+            ).data,
+        )
+
+    def _selected(self, request: Request) -> QuerySet[FileOperation]:
+        serializer = FileChangeDecisionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        operations = fileops.to_confirm()
+        if serializer.validated_data["all"]:
+            return operations
+        return operations.filter(
+            document_id__in=serializer.validated_data["documents"],
+        )
+
+    @extend_schema(
+        request=FileChangeDecisionSerializer,
+        responses=inline_serializer(
+            "FileChangeDecisionResult",
+            {"count": serializers.IntegerField()},
+        ),
+    )
+    @action(detail=False, methods=["post"], pagination_class=None)
+    def confirm(self, request: Request) -> Response:
+        """Rename or move the selected files."""
+        return Response({"count": fileops.confirm(self._selected(request))})
+
+    @extend_schema(
+        request=FileChangeDecisionSerializer,
+        responses=inline_serializer(
+            "FileChangeDecisionResult",
+            {"count": serializers.IntegerField()},
+        ),
+    )
+    @action(detail=False, methods=["post"], pagination_class=None)
+    def reject(self, request: Request) -> Response:
+        """Leave the selected files where they are until their target changes.
+
+        What was changed in Paperless stays.
+        """
+        return Response({"count": fileops.reject(self._selected(request))})
 
 
 class StoragePathsView(APIView):
