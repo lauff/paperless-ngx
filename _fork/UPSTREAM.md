@@ -21,11 +21,12 @@ git fetch origin
 git checkout -B main origin/main
 git merge --no-ff origin/dev -m "Release v3.6.3-fork.N"
 echo v3.6.3-fork.N > _fork/RELEASE
-git add _fork/RELEASE && git commit --amend --no-edit   # the version change is part of the release merge
+# optional: write _fork/release-notes/v3.6.3-fork.N.md
+git add _fork/ && git commit --amend --no-edit   # part of the release merge
 git push origin main
 ```
 
-The workflow checks the format (`vX.Y.Z-fork.N`) and runs all tests once on the pushed commit: backend, live, frontend, lint and touch points, without path filters. `dev` itself has no test runs, so this is the first complete run of the merged state; it takes about 10-15 minutes. Only if everything is green, the workflow creates the tag and a GitHub pre-release with generated notes. Then it calls `fork-docker-image.yml`, which pushes `ghcr.io/lauff/paperless-ngx:v3.6.3-fork.N`, `:latest` and `:sha-<short>`. If the tag already exists, the workflow stops without running or changing anything: an existing tag is never moved or overwritten. The version file only ever changes on `main`; `dev` keeps whatever value it had, so merging `dev` into `main` never touches it.
+The workflow checks the format (`vX.Y.Z-fork.N`) and runs all tests once on the pushed commit: backend, live, frontend, lint and touch points, without path filters. `dev` itself has no test runs, so this is the first complete run of the merged state; it takes about 10-15 minutes. Only if everything is green, the workflow creates the tag and a GitHub pre-release with generated notes. Hand-written notes for the owner (steps before the update, settings to keep, what is not yet tested) go into `_fork/release-notes/<tag>.md`, committed with the release merge; the workflow puts them above the generated notes. Claude sessions cannot edit a release afterwards. Then it calls `fork-docker-image.yml`, which pushes `ghcr.io/lauff/paperless-ngx:v3.6.3-fork.N`, `:latest` and `:sha-<short>`. If the tag already exists, the workflow stops without running or changing anything: an existing tag is never moved or overwritten. The version file only ever changes on `main`; `dev` keeps whatever value it had, so merging `dev` into `main` never touches it.
 
 **If the tests are red,** nothing is published and `main` holds an untagged commit. For a flaky test or a runner problem, use "Re-run failed jobs" on that run: the release continues where it stopped. For a real failure, fix it in `dev` with a PR and merge `dev` into `main` again. `_fork/RELEASE` keeps the version, because its tag does not exist yet, and the push starts the release again. Never push the fix directly to `main`.
 

@@ -106,6 +106,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Check out release notes
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: _fork/release-notes
+          persist-credentials: false
       - name: Create tag and pre-release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -113,8 +118,15 @@ jobs:
           SHA: ${{ github.sha }}
           TAG: ${{ needs.version.outputs.tag }}
         run: |
+          # hand-written notes for this tag, if any, go above the generated ones
+          notes="_fork/release-notes/${TAG}.md"
+          body=()
+          if [ -f "${notes}" ]; then
+            body=(-F "body=@${notes}")
+          fi
           # creates the lightweight tag on the pushed commit; fails if it appeared meanwhile
           gh api "repos/${REPO}/releases" \
+            "${body[@]}" \
             -f tag_name="${TAG}" \
             -f target_commitish="${SHA}" \
             -f name="${TAG}" \
