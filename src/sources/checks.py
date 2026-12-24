@@ -7,9 +7,11 @@ from typing import Any
 
 from django.conf import settings
 from django.core.checks import Error
+from django.core.checks import Warning as CheckWarning
 from django.core.checks import register
 
 from sources import conf
+from sources import legacy
 
 
 def _overlaps(a: Path, b: Path) -> bool:
@@ -34,6 +36,23 @@ def tmp_dir_check(app_configs: Any = None, **kwargs: Any) -> list[Error]:
                 ),
             )
     return errors
+
+
+@register()
+def obsolete_settings_check(app_configs: Any = None, **kwargs: Any) -> list:
+    """Variables that the mode of a source replaced (#187)."""
+    return [
+        CheckWarning(
+            f"{name} has no effect any more.",
+            hint=(
+                "The update read it once to set the modes of the sources. "
+                "Remove it; whether a source accepts files is now set by its "
+                "mode on the Sources page."
+            ),
+            id="sources.W001",
+        )
+        for name in legacy.obsolete_variables()
+    ]
 
 
 @register()

@@ -1,4 +1,5 @@
 // Data models of /api/sources/agent/ (Windows agent, see _fork/API.md).
+import { SourceMode } from './storage-location'
 
 /** Adapter type key of sources served by a Windows agent. */
 export const WINDOWS_AGENT_ADAPTER = 'windows_agent'
@@ -29,6 +30,8 @@ export interface AgentShare {
   file_system: string
   /** Set per folder on the PC; read-only in Paperless */
   uploads_allowed: boolean
+  /** Mode of the source, or the one it would get */
+  mode: SourceMode
   state: AgentShareState
   /** False once the agent no longer reports the folder */
   present: boolean

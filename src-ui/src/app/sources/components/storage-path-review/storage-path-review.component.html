@@ -1,0 +1,38 @@
+@if (entries().length) {
+  <div class="card mb-4 storage-path-review">
+    <div class="card-header">
+      <h5 class="mb-0" i18n="@@sources.review.title">Check storage paths</h5>
+      <div class="small text-muted mt-1" i18n="@@sources.review.intro">Storage paths used to select a source with its short name at the beginning. Now each storage path has its own storage location.</div>
+    </div>
+    <ul class="list-group list-group-flush">
+      @for (entry of entries(); track entry.id) {
+        <li class="list-group-item d-flex align-items-center flex-wrap gap-2 review-entry">
+          <div class="me-auto">
+            <div class="fw-semibold">{{ entry.name }}</div>
+            @if (entry.review === 'converted') {
+              <div class="small text-muted review-converted">
+                <ng-container i18n="@@sources.review.converted">Converted:</ng-container>
+                <code class="ms-1">{{ entry.original_path }}</code> → {{ locationLabel(entry) }}: <code>{{ entry.path }}</code>
+              </div>
+            } @else {
+              <div class="small text-muted review-candidate">
+                <code>{{ entry.path }}</code>
+                @if (entry.suggested_drive) {
+                  → {{ driveName(entry.suggested_drive) }}: <code>{{ entry.suggested_path }}</code>
+                }
+              </div>
+            }
+          </div>
+          @if (entry.review === 'converted') {
+            <button type="button" class="btn btn-sm btn-outline-secondary review-done" [disabled]="saving()" (click)="keep(entry)" i18n="@@sources.review.done">Done</button>
+          } @else {
+            @if (entry.suggested_drive) {
+              <button type="button" class="btn btn-sm btn-outline-primary review-convert" [disabled]="saving()" (click)="convert(entry)" i18n="@@sources.review.convert">Convert</button>
+            }
+            <button type="button" class="btn btn-sm btn-outline-secondary review-keep" [disabled]="saving()" (click)="keep(entry)" i18n="@@sources.review.keep">Leave as it is</button>
+          }
+        </li>
+      }
+    </ul>
+  </div>
+}

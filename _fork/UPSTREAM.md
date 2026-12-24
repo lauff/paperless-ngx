@@ -134,7 +134,7 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src/paperless/parsers/tesseract.py` | 4 | CMYK images are parsed from a temporary RGB copy (`sources.cmyk`), OCRmyPDF rejects them (#158) |
 | `src/documents/data_models.py` | 2 | `ConsumableDocument.source_location` for index-only consumption |
 | `src/documents/tasks.py` | 10 | Validate index-only requests, skip barcode splitting and collation; reprocess reads the original via `local_original` |
-| `src/documents/views.py` | 18 | Metadata, email and download/preview read originals of indexed documents from their source (`local_original`, `open_original`, `original_size`, `Content-Length`); page/file operations on indexed documents are rejected (`reject_file_operations`); OCR zone replacement and "Remove all whitespace" (#162) |
+| `src/documents/views.py` | 21 | Metadata, email and download/preview read originals of indexed documents from their source (`local_original`, `open_original`, `original_size`, `Content-Length`); page/file operations on indexed documents are rejected (`reject_file_operations`); changes to storage paths that lead into a source need access to it (`check_path_change`, #187); OCR zone replacement and "Remove all whitespace" (#162) |
 | `src/documents/bulk_download.py` | 4 | Bulk download reads originals via `local_original` |
 | `src/documents/management/commands/document_thumbnails.py` | 5 | Thumbnail regeneration reads originals via `local_original`, releases them per document |
 | `src/documents/workflows/actions.py` | 5 | Email and webhook actions attach the original of indexed documents |
@@ -167,6 +167,9 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src-ui/src/app/components/manage/ocr-templates/ocr-template-editor/ocr-template-editor.component.html` | 2 | OCR zone replacement and "Remove all whitespace" (#162) |
 | `src-ui/src/app/components/manage/ocr-templates/ocr-template-editor/ocr-template-editor.component.spec.ts` | 2 | Tests: OCR zone replacement and "Remove all whitespace" (#162) |
 | `src-ui/src/app/components/manage/ocr-templates/ocr-template-editor/ocr-template-editor.component.ts` | 4 | OCR zone replacement and "Remove all whitespace" (#162) |
+| `src-ui/src/app/components/common/edit-dialog/storage-path-edit-dialog/storage-path-edit-dialog.component.html` | 1 | Storage location field (`pngx-sources-storage-location`) |
+| `src-ui/src/app/components/common/edit-dialog/storage-path-edit-dialog/storage-path-edit-dialog.component.ts` | 5 | Storage location field (imports, component, form control); save through `LocatedStoragePathService` |
+| `src-ui/src/app/components/manage/document-attributes/management-list/storage-path-list/storage-path-list.component.ts` | 5 | Column with the storage location (import, two begin/end blocks) |
 | `src-ui/src/app/data/ocr-template.ts` | 3 | OCR zone replacement and "Remove all whitespace" (#162) |
 | `src/documents/migrations/0032_ocrtemplatezone_validation_replacement_and_more.py` | 1 | Migration for the OCR zone replacement and "Remove all whitespace" (#162); see [below](#changes-offered-to-upstream) if upstream releases another `0032` |
 | `src/documents/models.py` | 3 | OCR zone replacement and "Remove all whitespace" (#162) |

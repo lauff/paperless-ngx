@@ -32,7 +32,7 @@ OneDrive / SharePoint (account 1..n)
    │    ├─ Graph source: accounts, tokens, delta sync, fetch, upload
    │    └─ DB, index, thumbnails, archive (scans only) in separate volumes
    │
-   └── upload (outbox) after classification and approval
+   └── upload (outbox) after classification, once no inbox tag is left
 ```
 
 ### 1. Connection and accounts
@@ -63,16 +63,16 @@ OneDrive / SharePoint (account 1..n)
 ### 5. Uploads back to OneDrive
 
 - An upload goes through classification as upstream (matching, workflows, AI tools).
-- The **storage path** determines the target, with the account as first path segment, e.g. `business/Invoices/{{ correspondent }}/{{ created_year }}`.
-- The file stays in a local **outbox** until the document is approved (inbox tag removed). Then it is uploaded via Graph with conflict behavior "rename" (never overwrite); afterwards the document is switched to the new item ID and the outbox file is deleted.
-- **Exception to the core rule (confirmed by the owner, 2026-12-18):** paperless creates a **new** file here once, after approval and in the folder given by the storage path. From then on it is user-managed and never moved, renamed or deleted.
-- Implemented as described in [UPLOADS.md](UPLOADS.md): the outbox is paperless' own stored original in `ORIGINALS_DIR` (no consumer change), approval by default when the inbox tag is removed.
+- The **storage path** determines the target: its storage location selects the source, its path the folder, e.g. `Invoices/{{ correspondent }}/{{ created_year }}`. The mode of the source must allow uploads.
+- The file stays in a local **outbox** until the document has no inbox tag. Then it is uploaded via Graph with conflict behavior "rename" (never overwrite); afterwards the document is switched to the new item ID and the outbox file is deleted.
+- **Exception to the core rule (confirmed by the owner, 2026-12-18):** paperless creates a **new** file here once, in the folder given by the storage path. From then on it is user-managed and never moved, renamed or deleted.
+- Implemented as described in [UPLOADS.md](UPLOADS.md): the outbox is paperless' own stored original in `ORIGINALS_DIR` (no consumer change).
 
 ## Sources as plugins
 
 OneDrive is the first but not the only conceivable source (agreed by the owner, 2026-12-18). The fork therefore separates a **central core** from **source adapters** from the start.
 
-**Core (once in the fork):** integration with the consumer, original proxy for the REST API, outbox and upload approval, blocking of editing features, management of accounts and sync state.
+**Core (once in the fork):** integration with the consumer, original proxy for the REST API, outbox, blocking of editing features, management of accounts and sync state.
 
 **"Source" interface (per adapter):** implemented as `SourceAdapter` in `src/sources/adapters.py`; guide and contract tests: [ADAPTER.md](ADAPTER.md).
 

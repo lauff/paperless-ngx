@@ -123,6 +123,15 @@ class SourceDrive(models.Model):
         LOCAL = "local", _("Local folder")
         OTHER = "other", _("Other")
 
+    class Mode(models.TextChoices):
+        """What paperless may do with the files; each includes the ones before."""
+
+        READ_ONLY = "read_only", _("Read only")
+        #: Accepts new files.
+        UPLOAD_ONLY = "upload_only", _("Upload only")
+        MOVE_RENAME = "move_rename", _("Move and rename")
+        MOVE_RENAME_DELETE = "move_rename_delete", _("Move, rename and delete")
+
     account = models.ForeignKey(
         SourceAccount,
         on_delete=models.CASCADE,
@@ -140,10 +149,16 @@ class SourceDrive(models.Model):
     # Selected root folder inside the drive (source path), "/" = whole drive.
     root_path = models.CharField(_("root folder"), max_length=1024, default="/")
     name = models.CharField(_("name"), max_length=256)
-    # First segment of storage paths for uploads, e.g. "business".
+    # First segment of paths in workflow filters and the default upload path.
     short_name = models.SlugField(_("short name"), max_length=64, unique=True)
     web_url = models.URLField(_("web URL"), max_length=2048, blank=True)
     active = models.BooleanField(_("active"), default=True)
+    mode = models.CharField(
+        _("mode"),
+        max_length=20,
+        choices=Mode.choices,
+        default=Mode.READ_ONLY,
+    )
     # Unused since every file has its own document (#188), except for choosing
     # the copy that keeps the document when old ones are split.
     priority = models.IntegerField(_("priority"), default=100)
@@ -196,6 +211,11 @@ class SourceDrive(models.Model):
     def removing(self) -> bool:
         """Being removed together with its documents (see ``sources.removal``)."""
         return self.removal_requested_at is not None
+
+    @property
+    def accepts_files(self) -> bool:
+        """Whether the mode allows creating new files."""
+        return self.mode != self.Mode.READ_ONLY
 
     def get_adapter(self):
         """Instantiate the registered adapter for this drive."""
@@ -438,8 +458,9 @@ class OutboxItem(SoftDeleteModel):
     Soft-deletable like ``Document``, so moving a waiting upload to the trash
     and restoring it keeps its place in the outbox.
 
-    Created when a new upload (app, scanner, mail, API) has been consumed
-    while ``PAPERLESS_SOURCES_UPLOAD_ENABLED`` is on. Until the upload is
+    Created when a new upload (app, scanner, mail, API) has been consumed.
+    It only leaves ``waiting`` if the document's storage path names a source as
+    storage location (:class:`StoragePathTarget`). Until the upload is
     done, the original is paperless' own stored file in ``ORIGINALS_DIR``
     (the outbox). After the upload the document is an indexed document like
     any other and this row stays as a record with status ``done``; nothing is
@@ -472,8 +493,7 @@ class OutboxItem(SoftDeleteModel):
         default=Status.WAITING,
         db_index=True,
     )
-    #: Set by an explicit approval (API) in ``manual`` mode, or recorded when
-    #: an automatic approval queued the upload.
+    #: When the upload was queued.
     approved_at = models.DateTimeField(_("approved"), null=True, blank=True)
     # Target, recorded when the upload starts (and the result afterwards).
     drive = models.ForeignKey(
@@ -501,6 +521,77 @@ class OutboxItem(SoftDeleteModel):
 
     def __str__(self) -> str:
         return f"Outbox item of document {self.document_id} ({self.status})"
+
+
+class StoragePathTarget(models.Model):
+    """Where the files of a storage path go: its storage location (#187).
+
+    Kept outside upstream's ``StoragePath``. A storage path without a row stays
+    where it is ("current location").
+    """
+
+    class Location(models.TextChoices):
+        CURRENT = "current", _("Current location")
+        SOURCE = "source", _("Source")
+        PAPERLESS = "paperless", _("Paperless")
+
+    class Review(models.TextChoices):
+        """What the update did with a path that starts with a short name."""
+
+        NONE = "", _("Nothing to review")
+        #: The short name became the storage location.
+        CONVERTED = "converted", _("Converted")
+        #: Left alone, because uploads were switched off.
+        CANDIDATE = "candidate", _("May mean a source")
+
+    storage_path = models.OneToOneField(
+        "documents.StoragePath",
+        on_delete=models.CASCADE,
+        related_name="source_target",
+        verbose_name=_("storage path"),
+    )
+    location = models.CharField(
+        _("storage location"),
+        max_length=16,
+        choices=Location.choices,
+        default=Location.CURRENT,
+    )
+    # Only for SOURCE. Empty: the source was removed; files stay where they are
+    # until another location is selected.
+    drive = models.ForeignKey(
+        SourceDrive,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="storage_path_targets",
+        verbose_name=_("source"),
+    )
+    removed_drive_name = models.CharField(
+        _("name of the removed source"),
+        max_length=256,
+        blank=True,
+    )
+    review = models.CharField(
+        _("review after the update"),
+        max_length=16,
+        choices=Review.choices,
+        default=Review.NONE,
+        blank=True,
+    )
+    # The path before the update converted it.
+    original_path = models.TextField(_("path before the update"), blank=True)
+
+    class Meta:
+        verbose_name = _("storage location of a storage path")
+        verbose_name_plural = _("storage locations of storage paths")
+        ordering = ("storage_path_id",)
+
+    def __str__(self) -> str:
+        return f"{self.storage_path}: {self.drive or self.location}"
+
+    @property
+    def source_removed(self) -> bool:
+        return self.location == self.Location.SOURCE and self.drive_id is None
 
 
 class PendingItem(models.Model):

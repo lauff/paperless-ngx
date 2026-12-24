@@ -19,25 +19,19 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from pytest_django.fixtures import Settings
-
     from sources_onedrive.tests.graph_mock import FakeAccount
     from sources_onedrive.tests.graph_mock import FakeGraphDrive
     from sources_onedrive.tests.graph_mock import GraphMock
 
 
-@pytest.fixture(autouse=True)
-def _enabled(settings: Settings) -> None:
-    settings.SOURCES_ONEDRIVE_UPLOAD = True
-
-
 def make_adapter(fake: FakeAccount, root_path: str = "/") -> OneDriveAdapter:
     return OneDriveAdapter(
         MemoryDrive(
-            account=memory_account(fake),
+            account=memory_account(fake, write=True),
             external_id=fake.drive.id,
             root_path=root_path,
             web_url=fake.drive.web_url,
+            mode="upload_only",
         ),
         sleep=lambda s: None,
     )
@@ -135,17 +129,34 @@ class TestSimpleUpload:
             ("created", item.external_id),
         ]
 
-    def test_disabled_by_setting(
+    def test_read_only(
         self,
         adapter: OneDriveAdapter,
         small: Path,
-        settings: Settings,
         graph_httpx: GraphMock,
     ) -> None:
-        settings.SOURCES_ONEDRIVE_UPLOAD = False
-        with pytest.raises(UploadNotSupported, match="disabled"):
+        adapter.drive.mode = "read_only"
+        assert not adapter.can_upload()
+        assert not adapter.needs_sign_in()
+        with pytest.raises(UploadNotSupported, match="read only"):
             adapter.upload("/Inbox", "scan.pdf", small)
         assert graph_httpx.requests == []
+
+    def test_sign_in_without_write_permission(
+        self,
+        adapter: OneDriveAdapter,
+        graph_account: FakeAccount,
+        small: Path,
+        graph_httpx: GraphMock,
+    ) -> None:
+        adapter.drive.account = memory_account(graph_account)
+        assert adapter.needs_sign_in()
+        assert not adapter.can_upload()
+        with pytest.raises(UploadNotSupported, match="Sign in"):
+            adapter.upload("/Inbox", "scan.pdf", small)
+        assert graph_httpx.requests == []
+        adapter.drive.account = memory_account(graph_account, write=True)
+        assert adapter.can_upload()
 
     @pytest.mark.parametrize("name", ["", "a/b.pdf", "a\\b.pdf", "..", "."])
     def test_invalid_names(

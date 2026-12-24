@@ -55,8 +55,6 @@ function upload(overrides: Partial<DocumentUpload> = {}): DocumentSources {
     locations: [],
     upload: {
       status: 'waiting',
-      approval: 'inbox',
-      approved: false,
       target: '/business/Invoices/ACME/2026/bill.pdf',
       drive: 3,
       drive_name: 'Business',
@@ -209,35 +207,27 @@ describe('DocumentLocationsComponent', () => {
     ).toContain('/business/Invoices/ACME/2026/bill.pdf')
     expect(
       card.query(By.css('.upload-status')).nativeElement.textContent
-    ).toContain('waiting for approval')
+    ).toContain('waiting')
     expect(
       card.query(By.css('.upload-hint')).nativeElement.textContent
     ).toContain('no inbox tag is left')
-    expect(
-      card.query(By.css('.approve-upload')).nativeElement.textContent
-    ).toContain('Upload now')
+    expect(card.query(By.css('.retry-upload'))).toBeNull()
     // no locations yet
     expect(fixture.debugElement.query(By.css('.location'))).toBeNull()
   })
 
-  it('shows the manual hint and the error of a failed target', () => {
-    setup(false, of(upload({ approval: 'manual' })))
-    expect(
-      fixture.debugElement.query(By.css('.upload-hint')).nativeElement
-        .textContent
-    ).toContain('after approval')
-    ;(service.documentSources as jest.Mock).mockReturnValue(
+  it('shows the error of a failed target', () => {
+    setup(
+      false,
       of(upload({ status: 'failed', target: null, error: 'No storage path' }))
     )
-    fixture.componentRef.setInput('documentId', 13)
-    fixture.detectChanges()
     expect(
       fixture.debugElement.query(By.css('.upload-error')).nativeElement
         .textContent
     ).toContain('No storage path')
     expect(fixture.debugElement.query(By.css('.upload-target'))).toBeNull()
     expect(
-      fixture.debugElement.query(By.css('.approve-upload')).nativeElement
+      fixture.debugElement.query(By.css('.retry-upload')).nativeElement
         .textContent
     ).toContain('Try again')
   })
@@ -245,27 +235,22 @@ describe('DocumentLocationsComponent', () => {
   it.each(['queued', 'uploading'] as const)(
     'shows a %s upload without actions',
     (status) => {
-      setup(false, of(upload({ status, approved: true })))
+      setup(false, of(upload({ status })))
       expect(
         fixture.debugElement.query(By.css('.upload-status')).nativeElement
           .textContent
       ).toContain(status)
-      expect(fixture.debugElement.query(By.css('.approve-upload'))).toBeNull()
+      expect(fixture.debugElement.query(By.css('.retry-upload'))).toBeNull()
       expect(fixture.debugElement.query(By.css('.upload-hint'))).toBeNull()
     }
   )
-
-  it('does not offer approval without a target', () => {
-    setup(false, of(upload({ target: null })))
-    expect(component.canApprove()).toBe(false)
-  })
 
   it('hides the upload card once the upload is done', () => {
     setup(
       false,
       of({
         ...external,
-        upload: upload({ status: 'done', approved: true }).upload,
+        upload: upload({ status: 'done' }).upload,
       })
     )
     expect(
@@ -274,38 +259,37 @@ describe('DocumentLocationsComponent', () => {
     expect(fixture.debugElement.queryAll(By.css('.location'))).toHaveLength(1)
   })
 
-  it('approves an upload and reloads', () => {
-    setup(false, of(upload()))
-    const approve = jest
-      .spyOn(service, 'approveUpload')
+  it('retries a failed upload and reloads', () => {
+    setup(false, of(upload({ status: 'failed' })))
+    const retry = jest
+      .spyOn(service, 'retryUpload')
       .mockReturnValue(of(upload({ status: 'queued' }).upload))
     const info = jest.spyOn(TestBed.inject(ToastService), 'showInfo')
-    fixture.debugElement.query(By.css('.approve-upload')).nativeElement.click()
-    expect(approve).toHaveBeenCalledWith(12)
+    fixture.debugElement.query(By.css('.retry-upload')).nativeElement.click()
+    expect(retry).toHaveBeenCalledWith(12)
     expect(info).toHaveBeenCalled()
     expect(service.documentSources).toHaveBeenCalledTimes(2)
-    expect(component.approving()).toBe(false)
+    expect(component.retrying()).toBe(false)
   })
 
-  it('reports a failed approval', () => {
-    setup(false, of(upload()))
+  it('reports a failed retry', () => {
+    setup(false, of(upload({ status: 'failed' })))
     jest
-      .spyOn(service, 'approveUpload')
+      .spyOn(service, 'retryUpload')
       .mockReturnValue(throwError(() => ({ status: 403 })))
     const error = jest.spyOn(TestBed.inject(ToastService), 'showError')
-    component.approveUpload()
+    component.retryUpload()
     expect(error).toHaveBeenCalled()
-    expect(component.approving()).toBe(false)
+    expect(component.retrying()).toBe(false)
   })
 
-  it('does not approve without a document id', () => {
-    setup(false, of(upload()))
-    const approve = jest.spyOn(service, 'approveUpload')
+  it('does not retry without a document id', () => {
+    setup(false, of(upload({ status: 'failed' })))
+    const retry = jest.spyOn(service, 'retryUpload')
     fixture.componentRef.setInput('documentId', undefined)
     fixture.detectChanges()
-    component.approveUpload()
-    expect(approve).not.toHaveBeenCalled()
+    component.retryUpload()
+    expect(retry).not.toHaveBeenCalled()
     expect(component.uploadPending()).toBe(false)
-    expect(component.canApprove()).toBe(false)
   })
 })

@@ -87,6 +87,15 @@ describe('RemoveSourceDialogComponent', () => {
     expect(removed).toHaveBeenCalled()
   })
 
+  it('lists storage paths that point to the source', () => {
+    create({ ...summary, storage_paths: ['Invoices', 'Taxes'] })
+    expect(
+      query('.affected-storage-paths').nativeElement.textContent
+    ).toContain('Invoices, Taxes')
+    create({ ...summary, storage_paths: [] })
+    expect(query('.affected-storage-paths')).toBeNull()
+  })
+
   it('removes the documents as well when chosen', () => {
     create()
     check(true)

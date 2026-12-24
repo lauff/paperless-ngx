@@ -32,10 +32,11 @@ class GraphHarness(AdapterHarness):
         self.prefix = "" if root_path == "/" else root_path.rstrip("/")
         self.adapter = OneDriveAdapter(
             MemoryDrive(
-                account=memory_account(fake),
+                account=memory_account(fake, write=True),
                 external_id=drive.id,
                 root_path=root_path,
                 web_url=drive.web_url,
+                mode="upload_only",
             ),
             sleep=lambda s: None,
         )
@@ -57,11 +58,6 @@ class GraphHarness(AdapterHarness):
 
     def snapshot(self) -> Any:
         return self.fake_drive.files()
-
-
-@pytest.fixture(autouse=True)
-def _uploads_enabled(settings) -> None:
-    settings.SOURCES_ONEDRIVE_UPLOAD = True
 
 
 class TestOneDriveContract(AdapterContract):

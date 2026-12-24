@@ -51,8 +51,10 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from documents.models import Document
+from documents.models import StoragePath
 from documents.permissions import has_perms_owner_aware
 from documents.permissions import permitted_document_ids
+from documents.permissions import permitted_object_ids
 from documents.permissions import user_is_unrestricted
 from sources import conf
 from sources import outbox
@@ -61,6 +63,7 @@ from sources import problems
 from sources import removal
 from sources import services
 from sources import splitting
+from sources import storage_paths
 from sources.exceptions import AuthExpired
 from sources.exceptions import ConnectNotSupported
 from sources.exceptions import PreviewNotSupported
@@ -109,12 +112,15 @@ from sources.serialisers import SourceAccountSerializer
 from sources.serialisers import SourceDriveSerializer
 from sources.serialisers import SourcePermissionsSerializer
 from sources.serialisers import SourcesStatusSerializer
+from sources.serialisers import StoragePathTargetSerializer
+from sources.serialisers import StoragePathTargetsSerializer
 from sources.serialisers import UnsavedPreviewRequestSerializer
 from sources.serialisers import UploadStateSerializer
 from sources.serialisers import validate_rule_specs
 from sources.tasks import apply_permissions
 
 if TYPE_CHECKING:
+    from django.db.models import QuerySet
     from rest_framework.request import Request
 
 logger = logging.getLogger("paperless.sources.api")
@@ -424,6 +430,11 @@ def _being_removed() -> Conflict:
     )
 
 
+def _writes(drives: QuerySet[SourceDrive]) -> bool:
+    """Whether one of the sources needs write permissions."""
+    return drives.exclude(mode=SourceDrive.Mode.READ_ONLY).exists()
+
+
 class RemovalMixin:
     """``DELETE`` with ``delete_documents`` and the numbers for it (#163)."""
 
@@ -629,6 +640,8 @@ class SourceAccountViewSet(PermissionsMixin, RemovalMixin, viewsets.ModelViewSet
                 redirect_uri=oauth_redirect_uri(request),
                 state=state,
                 kind=kind,
+                write=account is not None
+                and _writes(SourceDrive.objects.filter(account=account)),
             )
         except SourceError as exc:
             raise source_error_response(exc) from exc
@@ -658,6 +671,11 @@ class SourceAccountViewSet(PermissionsMixin, RemovalMixin, viewsets.ModelViewSet
                 redirect_uri=oauth_redirect_uri(request),
                 state=state,
                 tenant=data["tenant"],
+                write=_writes(
+                    SourceDrive.objects.filter(
+                        account__adapter_type=data["adapter_type"],
+                    ),
+                ),
             )
         except SourceError as exc:
             raise source_error_response(exc) from exc
@@ -1160,11 +1178,10 @@ class DocumentSourcesView(APIView):
 
 
 class DocumentUploadView(APIView):
-    """Approve the upload of a document to its source now (#47).
+    """Try the upload of a document into its source again now (#47).
 
-    Needed in the ``manual`` approval mode; in every mode it also retries a
-    failed upload (e.g. after fixing the storage path). Requires the right to
-    change the document.
+    E.g. after changing the mode of the source. A document with an inbox tag
+    still waits. Requires the right to change the document.
     """
 
     permission_classes = (IsAuthenticated,)
@@ -1187,10 +1204,10 @@ class DocumentUploadView(APIView):
             or has_perms_owner_aware(user, "change_document", document)
         ):
             raise PermissionDenied
-        if not conf.upload_enabled():
+        if not conf.enabled():
             raise Conflict(
                 detail={
-                    "detail": _("Uploads to sources are disabled."),
+                    "detail": _("Syncing sources is switched off."),
                     "code": "disabled",
                 },
             )
@@ -1199,7 +1216,7 @@ class DocumentUploadView(APIView):
             .filter(document=document)
             .first()
         )
-        if item is None:
+        if item is None or upload_state(item) is None:
             raise Conflict(
                 detail={
                     "detail": _("This document is not waiting for an upload."),
@@ -1207,9 +1224,92 @@ class DocumentUploadView(APIView):
                 },
             )
         with transaction.atomic():
-            outbox.approve(item)
+            outbox.retry(item)
         item.refresh_from_db()
         return Response(UploadStateSerializer(upload_state(item)).data)
+
+
+class StoragePathsView(APIView):
+    """Storage locations of all storage paths the user may view (#187)."""
+
+    permission_classes = (IsAuthenticated,)
+
+    @extend_schema(
+        operation_id="sources_storage_paths_list",
+        responses=StoragePathTargetsSerializer,
+    )
+    def get(self, request: Request) -> Response:
+        user = request.user
+        if not user.has_perm("documents.view_storagepath"):
+            raise PermissionDenied
+        paths = StoragePath.objects.select_related("source_target__drive").order_by(
+            "name",
+            "pk",
+        )
+        if not user_is_unrestricted(user):
+            paths = paths.filter(
+                pk__in=permitted_object_ids(user, StoragePath, "view_storagepath"),
+            )
+        drives = ownership.selectable_drives(user).order_by("name", "pk")
+        return Response(
+            StoragePathTargetsSerializer(
+                {"storage_paths": paths, "drives": drives},
+                context={"request": request},
+            ).data,
+        )
+
+
+class StoragePathView(APIView):
+    """Storage location of one storage path.
+
+    ``PATCH`` changes path and location together, so that no file goes to a
+    target in between. ``/api/storage_paths/`` knows only the path.
+    """
+
+    permission_classes = (IsAuthenticated,)
+
+    def _get(self, request: Request, pk: int, perm: str) -> StoragePath:
+        storage_path = get_object_or_404(StoragePath, pk=pk)
+        user = request.user
+        if not user.has_perm("documents.view_storagepath"):
+            raise PermissionDenied
+        if not has_perms_owner_aware(user, "view_storagepath", storage_path):
+            raise NotFound
+        if not user.has_perm(f"documents.{perm}") or not has_perms_owner_aware(
+            user,
+            perm,
+            storage_path,
+        ):
+            raise PermissionDenied
+        return storage_path
+
+    def _response(self, request: Request, storage_path: StoragePath) -> Response:
+        storage_path.refresh_from_db()
+        return Response(
+            StoragePathTargetSerializer(
+                storage_path,
+                context={"request": request},
+            ).data,
+        )
+
+    @extend_schema(responses=StoragePathTargetSerializer)
+    def get(self, request: Request, pk: int) -> Response:
+        return self._response(request, self._get(request, pk, "view_storagepath"))
+
+    @extend_schema(
+        request=StoragePathTargetSerializer,
+        responses=StoragePathTargetSerializer,
+    )
+    def patch(self, request: Request, pk: int) -> Response:
+        storage_path = self._get(request, pk, "change_storagepath")
+        storage_paths.check_may_change(request.user, storage_path)
+        serializer = StoragePathTargetSerializer(
+            data=request.data,
+            context={"request": request},
+        )
+        serializer.is_valid(raise_exception=True)
+        storage_paths.change(storage_path, **serializer.validated_data)
+        return self._response(request, storage_path)
 
 
 class IndexedDocumentsView(APIView):

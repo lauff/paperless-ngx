@@ -28,7 +28,6 @@ from documents.permissions import get_permission_grantees
 from paperless_testing.factories import DocumentFactory
 from paperless_testing.factories import UserFactory
 from sources import backlog
-from sources import conf
 from sources import outbox
 from sources import tasks as sources_tasks
 from sources.access import open_original
@@ -41,6 +40,7 @@ from sources.models import PathRule
 from sources.models import PendingItem
 from sources.models import SourceAccount
 from sources.models import SourceDrive
+from sources.models import StoragePathTarget
 from sources.outbox import TargetError
 from sources.outbox import resolve_target
 from sources.registry import registry
@@ -75,7 +75,7 @@ class OutboxTestAdapter(DummyAdapter):
         return BACKENDS.setdefault(self.drive.pk, DummyBackend())
 
     def can_upload(self) -> bool:
-        return type(self).allow_upload
+        return super().can_upload() and type(self).allow_upload
 
     def upload(self, folder: str, name: str, file: Path):
         item = super().upload(folder, name, file)
@@ -98,8 +98,6 @@ def adapter():
 @pytest.fixture
 def upload_settings(settings: SettingsWrapper) -> SettingsWrapper:
     settings.SOURCES_ENABLED = True
-    settings.SOURCES_UPLOAD_ENABLED = True
-    settings.SOURCES_UPLOAD_APPROVAL = "inbox"
     settings.SOURCES_UPLOAD_DEFAULT_PATH = ""
     return settings
 
@@ -115,6 +113,7 @@ def drive(db: None) -> SourceDrive:
         external_id="cloud",
         name="Business",
         short_name="business",
+        mode=SourceDrive.Mode.UPLOAD_ONLY,
     )
 
 
@@ -144,11 +143,25 @@ def inbox_tag(db: None) -> Tag:
     return Tag.objects.create(name="Inbox", is_inbox_tag=True)
 
 
+def storage_path(
+    path: str,
+    drive: SourceDrive | None = None,
+    location: str = StoragePathTarget.Location.SOURCE,
+) -> StoragePath:
+    storage_path = StoragePath.objects.create(name=path, path=path)
+    StoragePathTarget.objects.create(
+        storage_path=storage_path,
+        location=location,
+        drive=drive,
+    )
+    return storage_path
+
+
 @pytest.fixture
-def invoices(db: None) -> StoragePath:
-    return StoragePath.objects.create(
-        name="Invoices",
-        path="business/Invoices/{{ correspondent }}/{{ created_year }}/{{ title }}",
+def invoices(drive: SourceDrive) -> StoragePath:
+    return storage_path(
+        "Invoices/{{ correspondent }}/{{ created_year }}/{{ title }}",
+        drive,
     )
 
 
@@ -188,39 +201,10 @@ def remove_tag(document: Document, tag: Tag, capture) -> None:
 
 
 class TestConf:
-    def test_upload_needs_sources_enabled(self, settings: SettingsWrapper) -> None:
-        settings.SOURCES_UPLOAD_ENABLED = True
-        settings.SOURCES_ENABLED = False
-        assert not conf.upload_enabled()
-        settings.SOURCES_ENABLED = True
-        assert conf.upload_enabled()
-        settings.SOURCES_UPLOAD_ENABLED = False
-        assert not conf.upload_enabled()
-
-    @pytest.mark.parametrize(
-        ("value", "expected"),
-        [
-            ("inbox", "inbox"),
-            ("IMMEDIATE", "immediate"),
-            (" manual ", "manual"),
-            ("bogus", "inbox"),
-            ("", "inbox"),
-        ],
-    )
-    def test_approval_mode(
-        self,
-        settings: SettingsWrapper,
-        value: str,
-        expected: str,
-    ) -> None:
-        settings.SOURCES_UPLOAD_APPROVAL = value
-        assert conf.upload_approval() == expected
-
     def test_beat_schedule(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from paperless.settings import sources as mod
 
         monkeypatch.setattr(mod, "SOURCES_ENABLED", True)
-        monkeypatch.setattr(mod, "SOURCES_UPLOAD_ENABLED", True)
         monkeypatch.setattr(mod, "SOURCES_UPLOAD_CRON", "*/7 * * * *")
         schedule = mod.parse_sources_beat_schedule("disable")
         entry = schedule["Upload approved documents to sources"]
@@ -228,7 +212,7 @@ class TestConf:
         monkeypatch.setattr(mod, "SOURCES_UPLOAD_CRON", "disable")
         assert mod.parse_sources_beat_schedule("disable") == {}
         monkeypatch.setattr(mod, "SOURCES_UPLOAD_CRON", "*/7 * * * *")
-        monkeypatch.setattr(mod, "SOURCES_UPLOAD_ENABLED", False)
+        monkeypatch.setattr(mod, "SOURCES_ENABLED", False)
         assert mod.parse_sources_beat_schedule("disable") == {}
 
 
@@ -259,10 +243,7 @@ class TestResolveTarget:
         assert target.display == "/business/Invoices/ACME/2026/Power bill.pdf"
 
     def test_tags_in_template(self, drive: SourceDrive) -> None:
-        path = StoragePath.objects.create(
-            name="By tag",
-            path="business/{{ tag_list }}/{{ title }}",
-        )
+        path = storage_path("{{ tag_list }}/{{ title }}", drive)
         document = DocumentFactory(title="T", storage_path=path, mime_type="image/png")
         document.tags.add(Tag.objects.create(name="tax"))
         target = resolve_target(document)
@@ -270,7 +251,7 @@ class TestResolveTarget:
         assert target.name == "T.png"
 
     def test_file_in_drive_root(self, drive: SourceDrive) -> None:
-        path = StoragePath.objects.create(name="Root", path="business/{{ title }}")
+        path = storage_path("{{ title }}", drive)
         document = DocumentFactory(
             title="scan",
             storage_path=path,
@@ -294,26 +275,59 @@ class TestResolveTarget:
         )
         assert resolve_target(document).path == "/Scans/2025/letter.pdf"
 
-    def test_no_storage_path_and_no_default(self, drive: SourceDrive) -> None:
-        with pytest.raises(TargetError, match="no storage path"):
-            resolve_target(DocumentFactory())
+    def test_stays_without_storage_path(self, drive: SourceDrive) -> None:
+        assert resolve_target(DocumentFactory()) is None
+
+    def test_stays_with_another_location(self, drive: SourceDrive) -> None:
+        """Even if the path starts with a short name: it is only a folder."""
+        plain = StoragePath.objects.create(name="P", path="business/{{ title }}")
+        assert resolve_target(DocumentFactory(storage_path=plain)) is None
+        for location in (
+            StoragePathTarget.Location.CURRENT,
+            StoragePathTarget.Location.PAPERLESS,
+        ):
+            path = storage_path(f"business/{location}/x", location=location)
+            assert resolve_target(DocumentFactory(storage_path=path)) is None
+
+    def test_removed_source(self, drive: SourceDrive, invoices: StoragePath) -> None:
+        document = DocumentFactory(storage_path=invoices)
+        drive.delete()
+        with pytest.raises(TargetError, match=r"'Business' .* was removed"):
+            resolve_target(document)
+
+    def test_read_only(self, drive: SourceDrive, invoices: StoragePath) -> None:
+        SourceDrive.objects.update(mode=SourceDrive.Mode.READ_ONLY)
+        with pytest.raises(TargetError, match="read only"):
+            resolve_target(DocumentFactory(storage_path=invoices))
+
+    def test_missing_write_permission(
+        self,
+        drive: SourceDrive,
+        invoices: StoragePath,
+        mocker,
+    ) -> None:
+        mocker.patch.object(OutboxTestAdapter, "needs_sign_in", return_value=True)
+        with pytest.raises(TargetError, match="sign in again"):
+            resolve_target(DocumentFactory(storage_path=invoices))
 
     @pytest.mark.parametrize(
         ("template", "match"),
         [
             ("nowhere/{{ title }}", "no source with the short name 'nowhere'"),
-            ("{{ title }}", "needs the short name"),
+            ("{{ title }}", "no source with the short name 't'"),
+            ("business", "needs a file name"),
         ],
     )
-    def test_invalid_templates(
+    def test_invalid_default_paths(
         self,
         drive: SourceDrive,
+        upload_settings: SettingsWrapper,
         template: str,
         match: str,
     ) -> None:
-        path = StoragePath.objects.create(name="X", path=template)
+        upload_settings.SOURCES_UPLOAD_DEFAULT_PATH = template
         with pytest.raises(TargetError, match=match):
-            resolve_target(DocumentFactory(title="t", storage_path=path))
+            resolve_target(DocumentFactory(title="t"))
 
     def test_inactive_drive(self, drive: SourceDrive, invoices: StoragePath) -> None:
         drive.active = False
@@ -327,7 +341,7 @@ class TestResolveTarget:
         invoices: StoragePath,
     ) -> None:
         OutboxTestAdapter.allow_upload = False
-        with pytest.raises(TargetError, match="does not accept uploads"):
+        with pytest.raises(TargetError, match="does not accept files"):
             resolve_target(DocumentFactory(storage_path=invoices))
 
     def test_unknown_adapter(self, drive: SourceDrive, invoices: StoragePath) -> None:
@@ -349,20 +363,22 @@ class TestResolveTarget:
         with pytest.raises(TargetError, match="excluded by the path rules"):
             resolve_target(DocumentFactory(storage_path=invoices, title="x"))
 
-    def test_local_adapter_has_no_uploads(self, invoices: StoragePath) -> None:
+    def test_local_adapter_has_no_uploads(self, db: None) -> None:
         account = SourceAccount.objects.create(adapter_type="local", name="NAS")
-        SourceDrive.objects.create(
+        local = SourceDrive.objects.create(
             account=account,
             external_id="/srv/share",
             name="NAS",
-            short_name="business",
+            short_name="nas",
+            mode=SourceDrive.Mode.UPLOAD_ONLY,
         )
-        with pytest.raises(TargetError, match="does not accept uploads"):
-            resolve_target(DocumentFactory(storage_path=invoices))
+        path = storage_path("{{ title }}", local)
+        with pytest.raises(TargetError, match="does not accept files"):
+            resolve_target(DocumentFactory(storage_path=path))
 
 
 # --------------------------------------------------------------------------
-# Approval and state machine (#45, #47)
+# Inbox tag and state machine (#45, #47)
 # --------------------------------------------------------------------------
 
 
@@ -411,50 +427,44 @@ class TestEvaluate:
         drive: SourceDrive,
         django_capture_on_commit_callbacks,
     ) -> None:
-        item = self.item()
+        path = storage_path("{{ title }}")  # its source was removed
+        item = self.item(storage_path=path)
         with django_capture_on_commit_callbacks(execute=True):
             assert outbox.evaluate(item) == Status.FAILED
         item.refresh_from_db()
-        assert "no storage path" in item.error
+        assert "was removed" in item.error
         assert item.drive is None
 
-    @pytest.mark.parametrize(
-        ("mode", "expected"),
-        [("immediate", Status.QUEUED), ("manual", Status.WAITING)],
-    )
-    def test_modes(
+    def test_without_target_nothing_happens(self, drive: SourceDrive) -> None:
+        item = self.item()
+        assert outbox.evaluate(item) == Status.WAITING
+        item.refresh_from_db()
+        assert item.error == ""
+        assert outbox.upload_state(item) is None
+        assert outbox.process_outbox() == {}  # not even looked at
+
+    def test_retry_after_the_mode_was_changed(
         self,
         drive: SourceDrive,
         invoices: StoragePath,
         inbox_tag: Tag,
-        upload_settings: SettingsWrapper,
-        django_capture_on_commit_callbacks,
-        mocker,
-        mode: str,
-        expected: str,
-    ) -> None:
-        mocker.patch.object(sources_tasks.upload_document, "delay")
-        upload_settings.SOURCES_UPLOAD_APPROVAL = mode
-        item = self.item(storage_path=invoices)
-        item.document.tags.add(inbox_tag)
-        with django_capture_on_commit_callbacks(execute=True):
-            assert outbox.evaluate(item) == expected
-
-    def test_manual_approval(
-        self,
-        drive: SourceDrive,
-        invoices: StoragePath,
-        upload_settings: SettingsWrapper,
         django_capture_on_commit_callbacks,
         mocker,
     ) -> None:
         delay = mocker.patch.object(sources_tasks.upload_document, "delay")
-        upload_settings.SOURCES_UPLOAD_APPROVAL = "manual"
+        SourceDrive.objects.update(mode=SourceDrive.Mode.READ_ONLY)
         item = self.item(storage_path=invoices)
+        item.document.tags.add(inbox_tag)
         with django_capture_on_commit_callbacks(execute=True):
-            assert outbox.evaluate(item) == Status.WAITING
-            assert outbox.approve(item) == Status.QUEUED
-        delay.assert_called_once_with(item.pk)
+            assert outbox.evaluate(item) == Status.FAILED
+            SourceDrive.objects.update(mode=SourceDrive.Mode.UPLOAD_ONLY)
+            assert outbox.retry(item) == Status.WAITING  # never skips the inbox
+        delay.assert_not_called()
+        with django_capture_on_commit_callbacks(execute=True):
+            item.document.tags.clear()
+            item.refresh_from_db()
+            assert outbox.retry(item) == Status.QUEUED
+        delay.assert_called_with(item.pk)
 
     def test_closed_items_are_not_touched(self, drive: SourceDrive) -> None:
         item = self.item()
@@ -487,7 +497,8 @@ class TestEvaluate:
     ) -> None:
         delay = mocker.patch.object(sources_tasks.upload_document, "delay")
         ready = self.item(storage_path=invoices)
-        broken = self.item()
+        broken = self.item(storage_path=storage_path("{{ title }}"))
+        self.item()  # stays with paperless
         stuck = self.item(storage_path=invoices)
         OutboxItem.objects.filter(pk=stuck.pk).update(status=Status.UPLOADING)
         done = self.item(storage_path=invoices)
@@ -505,7 +516,7 @@ class TestEvaluate:
         self,
         upload_settings: SettingsWrapper,
     ) -> None:
-        upload_settings.SOURCES_UPLOAD_ENABLED = False
+        upload_settings.SOURCES_ENABLED = False
         assert sources_tasks.process_outbox() == {}
         assert sources_tasks.upload_document.apply(args=(1,)).get() == "disabled"
 
@@ -594,10 +605,30 @@ class TestUploadEndToEnd:
 
         # Further approvals, document changes and outbox runs do nothing
         with django_capture_on_commit_callbacks(execute=True):
-            assert outbox.approve(item) == Status.DONE
+            assert outbox.retry(item) == Status.DONE
             outbox.process_outbox()
         assert sources_tasks.upload_document.apply(args=(item.pk,)).get() == "done"
         assert len(backend.files) == 1
+
+    def test_read_only_after_an_interrupted_upload(
+        self,
+        uploaded: Document,
+        backend: DummyBackend,
+        drive: SourceDrive,
+    ) -> None:
+        """The mode counts at the moment of writing."""
+        item = OutboxItem.objects.get()
+        OutboxItem.objects.filter(pk=item.pk).update(
+            status=Status.UPLOADING,
+            drive=drive,
+            folder="/Invoices",
+            file_name="a.pdf",
+        )
+        SourceDrive.objects.update(mode=SourceDrive.Mode.READ_ONLY)
+        assert outbox.upload(item.pk) == "failed"
+        assert backend.files == {}
+        item.refresh_from_db()
+        assert "read only" in item.error
 
     def test_upload_is_shared_with_the_owner_of_the_source(
         self,
@@ -631,10 +662,7 @@ class TestUploadEndToEnd:
         remove_tag(uploaded, inbox_tag, django_capture_on_commit_callbacks)
         before = backend.snapshot()
         log_length = len(backend.log)
-        other = StoragePath.objects.create(
-            name="Other",
-            path="business/Other/{{ title }}",
-        )
+        other = storage_path("Other/{{ title }}", SourceDrive.objects.get())
         uploaded.refresh_from_db()
         with django_capture_on_commit_callbacks(execute=True):
             uploaded.storage_path = other
@@ -935,6 +963,9 @@ class TestUploadEndToEnd:
     ) -> None:
         item = OutboxItem.objects.get()
         OutboxItem.objects.filter(pk=item.pk).update(status=Status.QUEUED)
+        assert outbox.upload(item.pk) == "waiting"  # still has the inbox tag
+        Document.tags.through.objects.all().delete()  # without signals
+        OutboxItem.objects.filter(pk=item.pk).update(status=Status.QUEUED)
         with mock.patch.object(
             outbox.FileLock,
             "acquire",
@@ -1002,7 +1033,7 @@ class TestRegistration:
         drive: SourceDrive,
         django_capture_on_commit_callbacks,
     ) -> None:
-        upload_settings.SOURCES_UPLOAD_ENABLED = False
+        upload_settings.SOURCES_ENABLED = False
         document = upload_file(
             simple_digital_pdf_file,
             paperless_dirs,
@@ -1034,9 +1065,9 @@ class TestRegistration:
             capture=django_capture_on_commit_callbacks,
         )
         item = OutboxItem.objects.get(document=document)
-        # No storage path and no default: waits with a readable error
-        assert item.status == Status.FAILED
-        assert "no storage path" in item.error
+        # No storage path and no default: it just stays with paperless
+        assert item.status == Status.WAITING
+        assert item.error == ""
 
     def test_index_only_documents_are_not_registered(
         self,
@@ -1091,7 +1122,7 @@ class TestApi:
         assert response.status_code == 200
         assert response.data["upload"] is None
 
-    def test_preview_and_manual_approval(
+    def test_preview_and_retry(
         self,
         client: APIClient,
         drive: SourceDrive,
@@ -1101,7 +1132,6 @@ class TestApi:
         mocker,
     ) -> None:
         delay = mocker.patch.object(sources_tasks.upload_document, "delay")
-        upload_settings.SOURCES_UPLOAD_APPROVAL = "manual"
         document = DocumentFactory(
             title="bill",
             filename="0000001.pdf",
@@ -1112,8 +1142,6 @@ class TestApi:
         OutboxItem.objects.create(document=document)
         data = client.get(f"/api/sources/documents/{document.pk}/").data["upload"]
         assert data["status"] == "waiting"
-        assert data["approval"] == "manual"
-        assert data["approved"] is False
         assert data["target"] == "/business/Invoices/none/2026/bill.pdf"
         assert data["drive"] == drive.pk
         assert data["drive_name"] == "Business"
@@ -1121,7 +1149,6 @@ class TestApi:
             response = client.post(f"/api/sources/documents/{document.pk}/upload/")
         assert response.status_code == 200, response.data
         assert response.data["status"] == "queued"
-        assert response.data["approved"] is True
         delay.assert_called_once()
 
     def test_preview_shows_target_errors(
@@ -1129,11 +1156,26 @@ class TestApi:
         client: APIClient,
         drive: SourceDrive,
     ) -> None:
-        document = DocumentFactory(filename="0000001.pdf")
+        SourceDrive.objects.update(mode=SourceDrive.Mode.READ_ONLY)
+        document = DocumentFactory(
+            filename="0000001.pdf",
+            storage_path=storage_path("{{ title }}", drive),
+        )
         OutboxItem.objects.create(document=document)
         data = client.get(f"/api/sources/documents/{document.pk}/").data["upload"]
         assert data["target"] is None
-        assert "no storage path" in data["error"]
+        assert "read only" in data["error"]
+
+    def test_document_that_stays_shows_no_upload(
+        self,
+        client: APIClient,
+        drive: SourceDrive,
+    ) -> None:
+        document = DocumentFactory(filename="0000001.pdf")
+        OutboxItem.objects.create(document=document)
+        url = f"/api/sources/documents/{document.pk}/"
+        assert client.get(url).data["upload"] is None
+        assert client.post(f"{url}upload/").data["code"] == "not_in_outbox"
 
     def test_done_item_shows_uploaded_path(
         self,
@@ -1149,9 +1191,8 @@ class TestApi:
         )
         data = client.get(f"/api/sources/documents/{document.pk}/").data["upload"]
         assert data["target"] == "/business/Scans/a (1).pdf"
-        assert data["approved"] is True
 
-    def test_approve_errors(
+    def test_retry_errors(
         self,
         client: APIClient,
         upload_settings: SettingsWrapper,
@@ -1161,12 +1202,12 @@ class TestApi:
         response = client.post(url)
         assert response.status_code == 409
         assert response.data["code"] == "not_in_outbox"
-        upload_settings.SOURCES_UPLOAD_ENABLED = False
+        upload_settings.SOURCES_ENABLED = False
         response = client.post(url)
         assert response.data["code"] == "disabled"
         assert client.post("/api/sources/documents/999999/upload/").status_code == 404
 
-    def test_approve_needs_change_permission(
+    def test_retry_needs_change_permission(
         self,
         django_user_model,
         drive: SourceDrive,
@@ -1191,19 +1232,28 @@ class TestApi:
 
 
 class TestCanUpload:
-    def test_default_follows_capabilities(self) -> None:
+    @pytest.mark.parametrize(
+        ("mode", "expected"),
+        [
+            ("read_only", False),
+            ("upload_only", True),
+            ("move_rename", True),
+            ("move_rename_delete", True),
+            ("bogus", False),
+        ],
+    )
+    def test_default_follows_mode_and_capabilities(
+        self,
+        mode: str,
+        expected: bool,  # noqa: FBT001
+    ) -> None:
         from sources.testing.dummy import DummyDrive
         from sources_local.adapter import LocalFolderAdapter
 
-        assert DummyAdapter(DummyDrive()).can_upload() is True
+        drive = DummyDrive()
+        assert DummyAdapter(drive).can_upload() is False  # no mode at all
+        drive.mode = mode
+        assert DummyAdapter(drive).can_upload() is expected
         local = object.__new__(LocalFolderAdapter)
+        local.drive = drive
         assert local.can_upload() is False
-
-    def test_onedrive_needs_write_permissions(self, settings: SettingsWrapper) -> None:
-        from sources_onedrive.adapter import OneDriveAdapter
-
-        adapter = object.__new__(OneDriveAdapter)
-        settings.SOURCES_ONEDRIVE_UPLOAD = False
-        assert adapter.can_upload() is False
-        settings.SOURCES_ONEDRIVE_UPLOAD = True
-        assert adapter.can_upload() is True

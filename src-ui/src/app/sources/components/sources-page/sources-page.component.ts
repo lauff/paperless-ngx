@@ -24,6 +24,7 @@ import {
   RemovalTarget,
   SourceAccount,
   SourceAdapterType,
+  SourceCapabilities,
   SourceDrive,
   SplitProgress,
   accountLabel,
@@ -32,6 +33,7 @@ import {
   nameErrorMessage,
   nameKey,
 } from '../../data/sources'
+import { SourceMode, modeLabel } from '../../data/storage-location'
 import { WINDOWS_AGENT_ADAPTER } from '../../data/windows-agent'
 import { SourcesService } from '../../services/sources.service'
 import { AddSourceDialogComponent } from '../add-source-dialog/add-source-dialog.component'
@@ -40,6 +42,7 @@ import { ProblemsDialogComponent } from '../problems-dialog/problems-dialog.comp
 import { RemoveSourceDialogComponent } from '../remove-source-dialog/remove-source-dialog.component'
 import { SourceOwnerComponent } from '../source-owner/source-owner.component'
 import { openPermissionsDialog } from '../source-permissions-dialog/open-permissions-dialog'
+import { StoragePathReviewComponent } from '../storage-path-review/storage-path-review.component'
 import { WindowsAgentsComponent } from '../windows-agents/windows-agents.component'
 
 /** How often the page refreshes while a drive's backlog is being worked off. */
@@ -72,6 +75,7 @@ export const browserNavigation = {
     PageHeaderComponent,
     CustomDatePipe,
     SourceOwnerComponent,
+    StoragePathReviewComponent,
     WindowsAgentsComponent,
   ],
 })
@@ -130,14 +134,10 @@ export class SourcesPageComponent implements OnInit {
     this.adapters().filter((a) => a.capabilities.interactive_auth)
   )
 
-  /**
-   * Storage path that starts with a real short name, preferably of a source
-   * that accepts uploads.
-   */
-  readonly storagePathExample = computed(() => {
-    const drives = this.drives().filter((d) => d.short_name)
-    const drive = drives.find((d) => this.acceptsUploads(d)) ?? drives[0]
-    return drive ? `${drive.short_name}/{{ created_year }}/{{ title }}` : null
+  /** Path filter that starts with a real short name. */
+  readonly pathExample = computed(() => {
+    const drive = this.drives().find((d) => d.short_name)
+    return drive ? `/${drive.short_name}/*.pdf` : null
   })
 
   ngOnInit() {
@@ -373,13 +373,52 @@ export class SourcesPageComponent implements OnInit {
     return account ? accountLabel(account) : (drive.account_name ?? '')
   }
 
-  private acceptsUploads(drive: SourceDrive): boolean {
+  readonly modeLabel = modeLabel
+
+  private capabilitiesOf(drive: SourceDrive): SourceCapabilities | undefined {
     const account = this.accounts().find((a) => a.id === drive.account)
-    return (
-      drive.active &&
-      !!account &&
-      !!this.adapterOf(account)?.capabilities.upload
-    )
+    return account && this.adapterOf(account)?.capabilities
+  }
+
+  /** Modes to choose from; only the current one where it can't be changed. */
+  modesOf(drive: SourceDrive): SourceMode[] | null {
+    if (!drive.mode) return null
+    const capabilities = this.capabilitiesOf(drive)
+    if (!capabilities?.modes || capabilities.external_mode) return [drive.mode]
+    return capabilities.modes.includes(drive.mode)
+      ? capabilities.modes
+      : [...capabilities.modes, drive.mode]
+  }
+
+  modeHint(drive: SourceDrive): string {
+    return this.capabilitiesOf(drive)?.external_mode
+      ? $localize`:@@sources.mode.setOnPc:Mode of the source, set on the PC`
+      : ''
+  }
+
+  changeMode(drive: SourceDrive, select: HTMLSelectElement) {
+    this.sourcesService
+      .updateDrive(drive.id, { mode: select.value as SourceMode })
+      .subscribe({
+        next: ({ mode, mode_needs_sign_in }) =>
+          this.drives.set(
+            this.drives().map((d) =>
+              d.id === drive.id ? { ...d, mode, mode_needs_sign_in } : d
+            )
+          ),
+        error: (e) => {
+          select.value = drive.mode
+          this.toastService.showError(
+            $localize`:@@sources.page.updateFailed:Saving failed.`,
+            e
+          )
+        },
+      })
+  }
+
+  reauthenticateDrive(drive: SourceDrive) {
+    const account = this.accounts().find((a) => a.id === drive.account)
+    if (account) this.reauthenticate(account)
   }
 
   copyShortName(drive: SourceDrive) {

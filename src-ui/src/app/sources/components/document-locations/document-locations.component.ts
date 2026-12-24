@@ -9,7 +9,7 @@ import { SourcesService } from '../../services/sources.service'
 
 /**
  * Where the original of a document lives: its file in a source, with a link to
- * open it there and an action to ignore it. For new uploads it shows the upload to the source (target preview, state, approval).
+ * open it there and an action to ignore it. For new uploads it shows the upload to the source (target preview, state).
  * Embedded in the document detail; renders nothing for other documents
  * stored by paperless.
  */
@@ -26,7 +26,7 @@ export class DocumentLocationsComponent {
 
   readonly documentId = input<number | undefined>(undefined)
   readonly sources = signal<DocumentSources | null>(null)
-  readonly approving = signal(false)
+  readonly retrying = signal(false)
 
   constructor() {
     effect(() => {
@@ -57,29 +57,20 @@ export class DocumentLocationsComponent {
     return !!upload && upload.status !== 'done'
   }
 
-  canApprove(): boolean {
-    const upload = this.sources()?.upload
-    if (!upload) return false
-    return (
-      upload.status === 'failed' ||
-      (upload.status === 'waiting' && !upload.approved && !!upload.target)
-    )
-  }
-
-  approveUpload() {
+  retryUpload() {
     const id = this.documentId()
     if (!id) return
-    this.approving.set(true)
-    this.sourcesService.approveUpload(id).subscribe({
+    this.retrying.set(true)
+    this.sourcesService.retryUpload(id).subscribe({
       next: () => {
-        this.approving.set(false)
+        this.retrying.set(false)
         this.toastService.showInfo(
           $localize`:@@sources.upload.approved:The upload to the source has been started.`
         )
         this.load(id)
       },
       error: (e) => {
-        this.approving.set(false)
+        this.retrying.set(false)
         this.toastService.showError(
           $localize`:@@sources.upload.approveFailed:The upload could not be started.`,
           e

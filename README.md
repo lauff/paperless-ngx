@@ -17,7 +17,7 @@
 > | **OneDrive and SharePoint**          | Online through the Microsoft Graph API (personal and business accounts), without a local copy of the library                                                                                                                                               | optional                   |
 > | **Folders on Windows PCs**           | Through the [Windows agent](https://github.com/lauff/paperless-windows-agent), a tray app that connects to Paperless (beta, [installer](https://github.com/lauff/paperless-windows-agent/releases) not code-signed; [setup guide](_fork/WINDOWS_AGENT.md)) | optional, per folder       |
 >
-> [Uploads](_fork/UPLOADS.md) (mobile app, scan, web) are off by default. When enabled, a new document is written to the source once as a new file and never overwrites an existing one.
+> [Uploads](_fork/UPLOADS.md) (mobile app, scan, web) stay in Paperless by default. For sources that allow it, a storage path can send new documents to the source; an existing file is never overwritten.
 >
 > Install with Docker: [DEPLOYMENT.md](_fork/DEPLOYMENT.md) (image `ghcr.io/lauff/paperless-ngx`); the installation steps further down are for upstream. Goals and architecture: [FORK.md](_fork/FORK.md), [ARCHITECTURE.md](_fork/ARCHITECTURE.md). Bugs and plans: [issues](https://github.com/lauff/paperless-ngx/issues). The fork is not affiliated with the paperless-ngx project; please do not report fork issues upstream.
 

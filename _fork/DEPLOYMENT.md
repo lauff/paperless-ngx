@@ -63,7 +63,7 @@ openssl rand -base64 48   # once for PAPERLESS_SECRET_KEY, once for PAPERLESS_SO
 
 - `.env`: `POSTGRES_PASSWORD`, `LOCAL_SOURCE_DIR`, `PAPERLESS_TAG`.
 - `fork.env`: both secret keys, `PAPERLESS_URL` = the public HTTPS URL, e.g. `https://paperless.example.org`, time zone, OCR languages, `USERMAP_UID`/`USERMAP_GID`.
-- Uploads back into the sources (documents added through the app, a scanner or the web UI): `PAPERLESS_SOURCES_UPLOAD_ENABLED=true`, for OneDrive also `PAPERLESS_SOURCES_ONEDRIVE_UPLOAD=true`. Details in [UPLOADS.md](UPLOADS.md).
+- Uploads back into the sources (documents added through the app, a scanner or the web UI) need no setting here: set the mode of the source on the Sources page and select it as storage location of a storage path. When updating from a version with `PAPERLESS_SOURCES_UPLOAD_ENABLED`, keep that variable until the update is done. Details in [UPLOADS.md](UPLOADS.md).
 - More local folders: add one read-only bind mount per folder under `webserver.volumes`, e.g. `- /mnt/nas/scans:/sources/scans:ro`. The path inside the container (`/sources/scans`) is what you enter as folder when adding the source in Paperless.
 - OneDrive and SharePoint: register the Entra app as described in [GRAPH.md](GRAPH.md) (redirect URI `<PAPERLESS_URL>/api/sources/oauth/callback/`) and fill in `PAPERLESS_SOURCES_ONEDRIVE_*`. Keep `PAPERLESS_SOURCES_ONEDRIVE_WEBHOOK_URL` only if the server is reachable from the internet.
 

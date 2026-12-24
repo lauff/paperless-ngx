@@ -22,6 +22,7 @@ function share(id: number, name: string, extra: object = {}) {
     native_root: `D:\\${name}`,
     file_system: 'NTFS',
     uploads_allowed: false,
+    mode: 'read_only',
     state: 'pending',
     present: true,
     drive: null,
@@ -37,7 +38,7 @@ class SimulatedAgent {
   paired = false
   shares = [
     share(20, 'Documents'),
-    share(21, 'Scans', { uploads_allowed: true }),
+    share(21, 'Scans', { uploads_allowed: true, mode: 'upload_only' }),
   ]
   enabled: number[] = []
   enableBodies: unknown[] = []
@@ -194,7 +195,7 @@ test('pairs a Windows PC and indexes one of its folders', async ({ page }) => {
   await expect(device.locator('.device-status')).toHaveText('Online')
   await expect(device.locator('.share')).toHaveCount(2)
   await expect(
-    device.locator('.share', { hasText: 'Scans' }).locator('.share-uploads')
+    device.locator('.share', { hasText: 'Scans' }).locator('.share-mode')
   ).toBeVisible()
 
   await device

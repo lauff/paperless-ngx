@@ -17,6 +17,7 @@ from sources.exceptions import AuthExpired
 from sources.exceptions import SourceUnavailable
 from sources_onedrive import conf
 from sources_onedrive import oauth
+from sources_onedrive.tests.conftest import memory_account
 from sources_onedrive.tests.fakes import MemoryAccount
 
 if TYPE_CHECKING:
@@ -79,11 +80,10 @@ class TestStart:
         assert a.session_data["code_verifier"] not in a.authorize_url
         assert 43 <= len(a.session_data["code_verifier"]) <= 128
 
-    def test_upload_setting_requests_write_scopes(self, settings: Settings) -> None:
-        settings.SOURCES_ONEDRIVE_UPLOAD = True
-        scopes = _query(oauth.start(redirect_uri=REDIRECT, state="x").authorize_url)[
-            "scope"
-        ].split()
+    def test_write_requests_write_scopes(self) -> None:
+        started = oauth.start(redirect_uri=REDIRECT, state="x", write=True)
+        assert started.session_data["write"] is True
+        scopes = _query(started.authorize_url)["scope"].split()
         assert "Files.ReadWrite.All" in scopes
         assert "Sites.ReadWrite.All" in scopes
         assert "Files.Read.All" not in scopes
@@ -119,6 +119,41 @@ class TestStart:
         settings.SOURCES_ONEDRIVE_CLIENT_ID = ""
         with pytest.raises(oauth.OAuthError, match="CLIENT_ID"):
             oauth.start(redirect_uri=REDIRECT, state="x")
+
+
+class TestMayWrite:
+    @pytest.mark.parametrize(
+        ("scope", "expected"),
+        [
+            ("Files.ReadWrite.All Sites.ReadWrite.All", True),
+            ("https://graph.microsoft.com/Files.ReadWrite.All openid", True),
+            ("files.readwrite.all", True),
+            ("Files.Read.All Sites.Read.All", False),
+            ("", False),
+            (None, False),
+        ],
+    )
+    def test_granted_scopes(
+        self,
+        scope: str | None,
+        expected: bool,  # noqa: FBT001
+    ) -> None:
+        assert oauth.may_write(MemoryAccount({"scope": scope})) is expected
+
+    def test_unreadable_credentials(self) -> None:
+        assert oauth.may_write(object()) is False
+
+    @pytest.mark.parametrize("write", [True, False])
+    def test_refresh_asks_for_no_more_than_granted(
+        self,
+        graph_httpx: GraphMock,
+        graph_account: FakeAccount,
+        write: bool,  # noqa: FBT001
+    ) -> None:
+        account = memory_account(graph_account, write=write)
+        oauth.TokenManager(account).access_token()
+        assert ("Files.ReadWrite.All" in account.credentials["scope"]) is write
+        assert oauth.may_write(account) is write
 
 
 class TestFinish:

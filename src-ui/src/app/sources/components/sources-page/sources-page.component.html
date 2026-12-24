@@ -97,12 +97,14 @@
   <pngx-sources-windows-agents (changed)="reload()"></pngx-sources-windows-agents>
 }
 
+<pngx-sources-storage-path-review></pngx-sources-storage-path-review>
+
 <!-- sources -->
 <div class="card">
   <div class="card-header">
     <h5 class="mb-0" i18n="@@sources.page.sources">Sources</h5>
-    @if (storagePathExample(); as example) {
-      <div class="small text-muted mt-1 short-name-hint" i18n="@@sources.page.shortNameHint">The short name tells Paperless which source is meant. Put it first in a storage path to store uploads there, for example <code>{{ example }}</code></div>
+    @if (pathExample(); as example) {
+      <div class="small text-muted mt-1 short-name-hint" i18n="@@sources.page.shortNameHint">The short name tells Paperless which source is meant in the paths of workflows and filters, for example <code>{{ example }}</code></div>
     }
   </div>
   <ul class="list-group list-group-flush drives">
@@ -119,7 +121,7 @@
               @if (renameError()) {
                 <div class="small text-danger mt-1 rename-drive-error">{{ renameError() }}</div>
               }
-              <div class="small text-muted mt-1" i18n="@@sources.page.renameHint">The short name <code>{{ drive.short_name }}</code> used in workflow and storage paths stays the same.</div>
+              <div class="small text-muted mt-1" i18n="@@sources.page.renameHint">The short name <code>{{ drive.short_name }}</code> used in workflows and filters stays the same.</div>
             }
             <div class="fw-semibold" [class.d-none]="renaming() === drive.id">
               {{ drive.name }}
@@ -154,6 +156,26 @@
                   <pngx-bs-icon [name]="copiedShortName() === drive.id ? 'clipboard-check' : 'clipboard'"></pngx-bs-icon>
                 </button>
                 <span class="text-success ms-1 short-name-copied" role="status">@if (copiedShortName() === drive.id) {<ng-container i18n="@@sources.page.shortNameCopied">Copied</ng-container>}</span>
+              </div>
+            }
+            @if (modesOf(drive); as modes) {
+              <div class="small text-muted mt-1 d-flex align-items-center flex-wrap gap-2 drive-mode">
+                <label [for]="'driveMode' + drive.id" i18n="@@sources.mode.label">Mode:</label>
+                @if (modes.length > 1) {
+                  <select class="form-select form-select-sm w-auto select-mode" [id]="'driveMode' + drive.id" (change)="changeMode(drive, $any($event.target))" [disabled]="drive.health === 'removing'">
+                    @for (mode of modes; track mode) {
+                      <option [value]="mode" [selected]="mode === drive.mode">{{ modeLabel(mode) }}</option>
+                    }
+                  </select>
+                } @else {
+                  <span class="badge text-bg-light border mode-badge" [id]="'driveMode' + drive.id" [title]="modeHint(drive)">{{ modeLabel(drive.mode) }}</span>
+                }
+                @if (drive.mode_needs_sign_in) {
+                  <span class="text-warning mode-sign-in">
+                    <ng-container i18n="@@sources.mode.signIn">Paperless needs write permission for this.</ng-container>
+                    <button type="button" class="btn btn-sm btn-link p-0 ms-1 align-baseline mode-reauth" (click)="reauthenticateDrive(drive)" i18n="@@sources.page.reauth">Sign in again</button>
+                  </span>
+                }
               </div>
             }
             <div class="small mt-1 drive-stats">

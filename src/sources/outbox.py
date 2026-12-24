@@ -5,9 +5,10 @@ upstream does it. Its original is stored in ``ORIGINALS_DIR`` like every
 upstream document; that stored file *is* the outbox. Download, preview,
 workflows, AI tools etc. therefore work unchanged while the document waits.
 
-When the upload is approved, the original is written **once** as a new file
-into the source chosen by the document's storage path (first segment = drive
-short name). Afterwards the document is switched to the new file: it gets a
+If the storage location of the document's storage path is a source that accepts
+files (``sources.storage_paths``, the mode of the drive), the original is
+written **once** as a new file into that source, as soon as the document has no
+inbox tag. Afterwards the document is switched to the new file: it gets a
 ``DocumentLocation``, ``filename`` is cleared and paperless' stored copy is
 removed. From then on it is an indexed document like any other, and nothing
 ever writes to the source again: later changes to metadata or the storage
@@ -16,10 +17,13 @@ without ``filename``).
 
 Flow of an :class:`~sources.models.OutboxItem`::
 
-    waiting ──approve──> queued ──task──> uploading ──> done
-       ^  \\                                   │
-       │   └─ invalid target ──> failed        └─ source error ──> queued (retried)
-       └────────── document changed ──────────┘
+    waiting ──no inbox tag──> queued ──task──> uploading ──> done
+       ^  \\                                        │
+       │   └─ invalid target ──> failed             └─ source error ──> queued (retried)
+       └─ document changed ───┘
+
+An item without a target (no storage path, or one with another storage location)
+just stays ``waiting``: the document lives in paperless' own storage.
 
 Guarantees:
 
@@ -46,6 +50,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from filelock import FileLock
 from filelock import Timeout
 
@@ -55,6 +60,8 @@ from documents.media_lock import media_lock
 from documents.models import Document
 from documents.utils import compute_checksum
 from sources import conf
+from sources import storage_paths
+from sources.adapters import SourceAdapter
 from sources.adapters import SourceItem
 from sources.adapters import normalize_path
 from sources.consumer import LocationSpec
@@ -67,6 +74,7 @@ from sources.models import DocumentLocation
 from sources.models import OutboxItem
 from sources.models import PendingItem
 from sources.models import SourceDrive
+from sources.models import StoragePathTarget
 from sources.ownership import share_with_source
 from sources.pathrules import RuleSet
 
@@ -114,10 +122,9 @@ def register_upload(document: Document) -> OutboxItem | None:
 
     Called from the ``document_consumption_finished`` signal, inside the
     consumer's transaction. Index-only documents (they already have a
-    location), new versions of existing documents and everything consumed
-    while uploads are disabled are left alone.
+    location) and new versions of existing documents are left alone.
     """
-    if not conf.upload_enabled():
+    if not conf.enabled():
         return None
     if document.root_document_id is not None:
         return None
@@ -128,7 +135,6 @@ def register_upload(document: Document) -> OutboxItem | None:
     # Tags (inbox tag), storage path and workflows are applied by other
     # handlers of the same signal; evaluate once everything is committed.
     transaction.on_commit(lambda: evaluate_by_id(item_id))
-    logger.info(f"Document {document.pk} waits in the upload outbox")
     return item
 
 
@@ -137,51 +143,71 @@ def register_upload(document: Document) -> OutboxItem | None:
 # --------------------------------------------------------------------------
 
 
-def target_template(document: Document) -> str:
-    if document.storage_path_id is not None:
-        return document.storage_path.path
-    return conf.upload_default_path()
+def resolve_target(document: Document) -> Target | None:
+    """Where the document's file goes, ``None`` if it stays with paperless.
 
-
-def resolve_target(document: Document) -> Target:
-    """Render the document's storage path into an upload target.
-
-    The rendered path is ``<drive short name>/<folders>/<file name>``; the
-    file extension is appended as upstream does for stored originals. Only
-    reads: rendering uses upstream's templating, nothing is moved.
+    The storage path is relative to the root of its source; the file extension
+    is appended as upstream does for stored originals. Without a storage path
+    the default upload path counts, if there is one. Only reads: rendering uses
+    upstream's templating, nothing is moved.
 
     Raises :class:`TargetError` with a readable message.
     """
-    template = target_template(document)
-    if not template:
-        msg = (
-            "The document has no storage path and no default upload path "
-            "(PAPERLESS_SOURCES_UPLOAD_DEFAULT_PATH) is set."
+    if document.storage_path_id is not None:
+        target = storage_paths.target_of(document.storage_path)
+        if target is None or target.location != StoragePathTarget.Location.SOURCE:
+            return None
+        if target.drive is None:
+            msg = (
+                f"The source {target.removed_drive_name!r} of the storage path "
+                f"{document.storage_path.name!r} was removed."
+            )
+            raise TargetError(msg)
+        drive = target.drive
+        segments = _render(document, document.storage_path.path)
+    else:
+        template = conf.upload_default_path()
+        if not template:
+            return None
+        short_name, *segments = _render(document, template)
+        drive = (
+            SourceDrive.objects.select_related("account")
+            .filter(short_name=short_name)
+            .first()
         )
-        raise TargetError(msg)
+        if drive is None:
+            msg = (
+                f"There is no source with the short name {short_name!r} "
+                "(PAPERLESS_SOURCES_UPLOAD_DEFAULT_PATH)."
+            )
+            raise TargetError(msg)
+    return _check_target(document, drive, segments)
+
+
+def _render(document: Document, template: str) -> list[str]:
     rendered = format_filename(document, template)
     if not rendered:
         msg = f"The storage path {template!r} could not be rendered."
         raise TargetError(msg)
     segments = [s for s in rendered.replace("\\", "/").split("/") if s not in {"", "."}]
     if ".." in segments:
-        msg = f"The upload path {rendered!r} must not contain '..'."
+        msg = f"The path {rendered!r} must not contain '..'."
         raise TargetError(msg)
-    if len(segments) < 2:
-        msg = (
-            f"The upload path {rendered!r} needs the short name of a source "
-            "as first segment, followed by the file name."
-        )
+    if not segments:
+        msg = f"The path {rendered!r} has no file name."
         raise TargetError(msg)
-    short_name, *folders, stem = segments
-    drive = (
-        SourceDrive.objects.select_related("account")
-        .filter(short_name=short_name)
-        .first()
-    )
-    if drive is None:
-        msg = f"There is no source with the short name {short_name!r}."
+    return segments
+
+
+def _check_target(
+    document: Document,
+    drive: SourceDrive,
+    segments: list[str],
+) -> Target:
+    if not segments:
+        msg = "The path needs a file name after the short name of the source."
         raise TargetError(msg)
+    *folders, stem = segments
     if not drive.active:
         msg = f"The source {drive.name!r} is inactive."
         raise TargetError(msg)
@@ -194,9 +220,9 @@ def resolve_target(document: Document) -> Target:
         adapter = drive.get_adapter()
     except UnknownAdapter as exc:
         raise TargetError(f"The source {drive.name!r} is not available: {exc}") from exc
-    if not adapter.can_upload():
-        msg = f"The source {drive.name!r} does not accept uploads."
-        raise TargetError(msg)
+    refusal = refuses_files(drive, adapter)
+    if refusal:
+        raise TargetError(refusal)
     if not RuleSet.from_drive(drive).is_included(target.path):
         # The sync would remove the file from the index again right away.
         msg = (
@@ -207,26 +233,28 @@ def resolve_target(document: Document) -> Target:
     return target
 
 
+def refuses_files(drive: SourceDrive, adapter: SourceAdapter) -> str:
+    """Why ``drive`` takes no new files, or an empty string."""
+    if not drive.accepts_files:
+        return f"The source {drive.name!r} is read only."
+    if adapter.needs_sign_in():
+        return (
+            f"The account of the source {drive.name!r} has to sign in again "
+            "before files can be written."
+        )
+    if not adapter.can_upload():
+        return f"The source {drive.name!r} does not accept files."
+    return ""
+
+
 # --------------------------------------------------------------------------
-# Approval (#47)
+# Inbox tag (#47)
 # --------------------------------------------------------------------------
 
 
-def is_approved(item: OutboxItem) -> bool:
-    """Whether the upload may go to the source.
-
-    An explicit approval (API) counts in every mode. ``inbox``: no inbox tag
-    left on the document (workflows can remove it too); ``immediate``:
-    always; ``manual``: only explicit approvals.
-    """
-    if item.approved_at is not None:
-        return True
-    mode = conf.upload_approval()
-    if mode == "immediate":
-        return True
-    if mode == "inbox":
-        return not item.document.tags.filter(is_inbox_tag=True).exists()
-    return False
+def is_released(document: Document) -> bool:
+    """A document with an inbox tag waits (workflows can remove the tag too)."""
+    return not document.tags.filter(is_inbox_tag=True).exists()
 
 
 def evaluate_by_id(item_id: int) -> str | None:
@@ -239,7 +267,7 @@ def evaluate_by_id(item_id: int) -> str | None:
 
 
 def evaluate(item: OutboxItem) -> str:
-    """Re-check target and approval of an open item; queue it if both fit.
+    """Re-check target and inbox tag of an open item; queue it if both fit.
 
     Returns the new status. Items that are queued, uploading or done are not
     touched: a target is fixed once the upload has been queued.
@@ -255,10 +283,9 @@ def evaluate(item: OutboxItem) -> str:
         target = resolve_target(document)
     except TargetError as exc:
         error = str(exc)
-    approved = is_approved(item)
-    if target is None:
+    if error:
         status = Status.FAILED
-    elif approved:
+    elif target is not None and is_released(document):
         status = Status.QUEUED
     else:
         status = Status.WAITING
@@ -269,7 +296,7 @@ def evaluate(item: OutboxItem) -> str:
         "folder": target.folder if target else "",
         "file_name": target.name if target else "",
     }
-    if status == Status.QUEUED and item.approved_at is None:
+    if status == Status.QUEUED:
         changes["approved_at"] = _now()
     # Conditional update: never overwrite a concurrent switch to queued/uploading
     updated = OutboxItem.objects.filter(pk=item.pk, status__in=OPEN_STATUSES).update(
@@ -284,15 +311,13 @@ def evaluate(item: OutboxItem) -> str:
     if status == Status.QUEUED:
         queue_upload(item.pk)
     elif error:
-        logger.info(f"Upload of document {document.pk} not possible yet: {error}")
+        logger.debug(f"Upload of document {document.pk} not possible yet: {error}")
     return status
 
 
-def approve(item: OutboxItem) -> str:
-    """Explicit approval (``manual`` mode, or to retry a failed item)."""
+def retry(item: OutboxItem) -> str:
+    """Try again now, e.g. after the mode of the source was changed."""
     if item.status in OPEN_STATUSES:
-        OutboxItem.objects.filter(pk=item.pk).update(approved_at=_now())
-        item.refresh_from_db()
         return evaluate(item)
     if item.status == Status.QUEUED:
         queue_upload(item.pk)
@@ -305,13 +330,27 @@ def queue_upload(item_id: int) -> None:
     transaction.on_commit(lambda: upload_document.delay(item_id))
 
 
+def _with_target() -> Q:
+    """Items whose document may go to a source. The others, i.e. everything
+    that just stays with paperless, would only make the periodic run slow."""
+    query = Q(
+        document__storage_path__source_target__location=(
+            StoragePathTarget.Location.SOURCE
+        ),
+    ) | ~Q(status=Status.WAITING)
+    if conf.upload_default_path():
+        query |= Q(document__storage_path__isnull=True)
+    return query
+
+
 def process_outbox() -> dict[str, int]:
     """Periodic run: evaluate open items, (re-)queue queued ones and pick up
-    crashed uploads. Catches approvals that sent no signal (e.g. bulk edits)
+    crashed uploads. Catches changes that sent no signal (e.g. bulk edits)
     and retries uploads that failed because a source was unavailable."""
     counts: dict[str, int] = {}
     items = (
         OutboxItem.objects.exclude(status=Status.DONE)
+        .filter(_with_target())
         .select_related("document", "document__storage_path")
         .order_by("pk")
     )
@@ -386,6 +425,12 @@ def _upload_locked(item_id: int) -> str:
         else:
             try:
                 target = resolve_target(document)
+                if target is None or not is_released(document):
+                    # changed since it was queued
+                    item.status = Status.WAITING
+                    item.error = ""
+                    item.save(update_fields=["status", "error", "modified"])
+                    return "waiting"
             except TargetError as exc:
                 item.status = Status.FAILED
                 item.error = str(exc)
@@ -408,6 +453,10 @@ def _upload_locked(item_id: int) -> str:
     source = Path(document.source_path)
     sha256 = compute_checksum(source)
     adapter = target.drive.get_adapter()
+    refusal = refuses_files(target.drive, adapter)
+    if refusal:  # e.g. switched to read only while the upload was interrupted
+        _set(item, Status.FAILED, refusal)
+        return "failed"
     try:
         uploaded = adapter.upload(target.folder, target.name, source)
     except (UploadNotSupported, ValueError) as exc:
@@ -583,8 +632,9 @@ def _now() -> datetime.datetime:
 # --------------------------------------------------------------------------
 
 
-def upload_state(item: OutboxItem) -> dict:
-    """What the document view shows about an upload.
+def upload_state(item: OutboxItem) -> dict | None:
+    """What the document view shows about an upload, ``None`` if the document
+    just stays in paperless' own storage.
 
     For open items the target is rendered live from the current storage
     path, so the preview follows edits before they are saved by a sync.
@@ -598,14 +648,14 @@ def upload_state(item: OutboxItem) -> dict:
         except TargetError as exc:
             drive, error = None, str(exc)
         else:
+            if resolved is None:
+                return None
             drive, target, error = resolved.drive, resolved.display, ""
     elif drive is not None:
         path = item.path or posixpath.join(item.folder or "/", item.file_name)
         target = f"/{drive.short_name}{path}"
     return {
         "status": item.status,
-        "approval": conf.upload_approval(),
-        "approved": item.approved_at is not None or item.status not in OPEN_STATUSES,
         "target": target,
         "drive": drive.pk if drive else None,
         "drive_name": drive.name if drive else None,

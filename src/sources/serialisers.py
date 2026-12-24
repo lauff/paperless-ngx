@@ -7,6 +7,7 @@ stay consistent with what the sync expects.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
 from typing import Any
 
 from django.contrib.auth.models import User
@@ -18,10 +19,12 @@ from rest_framework import serializers
 
 from documents.serialisers import SetPermissionsMixin
 from documents.serialisers import SetPermissionsSerializer
+from documents.serialisers import StoragePathSerializer
 from sources import naming
 from sources import ownership
 from sources import problems
 from sources import services
+from sources import storage_paths
 from sources.adapters import normalize_path
 from sources.exceptions import UnknownAdapter
 from sources.models import DocumentLocation
@@ -32,9 +35,13 @@ from sources.models import PendingItem
 from sources.models import SourceAccount
 from sources.models import SourceDrive
 from sources.models import SplitProgress
+from sources.models import StoragePathTarget
 from sources.models import SyncState
 from sources.pathrules import InvalidRule
 from sources.registry import registry
+
+if TYPE_CHECKING:
+    from documents.models import StoragePath
 
 # --------------------------------------------------------------------------
 # Status (existing endpoint, extended additively)
@@ -168,6 +175,10 @@ class RemovalSummarySerializer(serializers.Serializer):
     can_delete_documents = serializers.BooleanField(
         help_text="Whether the user may delete all documents_only_here.",
     )
+    storage_paths = serializers.ListField(
+        child=serializers.CharField(),
+        help_text="Storage paths that point to it. They move no files afterwards.",
+    )
 
 
 class DriveFilterOptionSerializer(serializers.Serializer):
@@ -195,6 +206,13 @@ class CapabilitiesSerializer(serializers.Serializer):
     streaming = serializers.BooleanField()
     preview = serializers.BooleanField()
     interactive_auth = serializers.BooleanField()
+    modes = serializers.ListField(
+        child=serializers.ChoiceField(choices=SourceDrive.Mode.choices),
+        help_text="Modes a source of this type can have.",
+    )
+    external_mode = serializers.BooleanField(
+        help_text="The mode is set outside Paperless (Windows: on the PC).",
+    )
 
 
 class AdapterTypeSerializer(serializers.Serializer):
@@ -667,6 +685,9 @@ class SourceDriveSerializer(serializers.ModelSerializer):
     owner = serializers.SerializerMethodField()
     owner_name = serializers.SerializerMethodField()
     permissions_confirmed = serializers.SerializerMethodField()
+    mode_needs_sign_in = serializers.SerializerMethodField(
+        help_text="The mode takes effect after signing in to the account again.",
+    )
 
     #: Fields that identify the source; changing them would orphan locations.
     IDENTITY_FIELDS = ("account", "external_id", "root_path")
@@ -688,6 +709,8 @@ class SourceDriveSerializer(serializers.ModelSerializer):
             "short_name",
             "web_url",
             "active",
+            "mode",
+            "mode_needs_sign_in",
             "priority",
             "case_sensitive",
             "photo_heuristic",
@@ -706,6 +729,27 @@ class SourceDriveSerializer(serializers.ModelSerializer):
             "permissions_confirmed",
         )
         read_only_fields = ("created", "inherit_permissions")
+
+    def get_mode_needs_sign_in(self, drive: SourceDrive) -> bool:
+        try:
+            return drive.get_adapter().needs_sign_in()
+        except UnknownAdapter:
+            return False
+
+    def _validate_mode(self, account: SourceAccount, mode: str) -> None:
+        """Only modes that the adapter can carry out."""
+        current = self.instance.mode if self.instance else SourceDrive.Mode.READ_ONLY
+        if mode == current:
+            return
+        capabilities = registry.get(account.adapter_type).capabilities
+        if capabilities.external_mode:
+            raise serializers.ValidationError(
+                {"mode": _("The mode of this source is set on the PC.")},
+            )
+        if mode not in capabilities.modes:
+            raise serializers.ValidationError(
+                {"mode": _("This source does not support the selected mode.")},
+            )
 
     def get_owner(self, drive: SourceDrive) -> int | None:
         return ownership.settings_holder(drive).owner_id
@@ -794,6 +838,8 @@ class SourceDriveSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"rules": _("Edit rules through the rules endpoint.")},
                 )
+            if "mode" in attrs:
+                self._validate_mode(self.instance.account, attrs["mode"])
             return attrs
         account = attrs["account"]
         if account.removing:
@@ -806,6 +852,8 @@ class SourceDriveSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"account": _("No adapter is installed for this account.")},
             ) from None
+        if "mode" in attrs:
+            self._validate_mode(account, attrs["mode"])
         root = attrs.get("root_path", "/")
         if SourceDrive.objects.filter(
             account=account,
@@ -853,6 +901,7 @@ class OwnDriveSerializer(SourceDriveSerializer):
             "name",
             "short_name",
             "active",
+            "mode",
             "health",
             "inherit_permissions",
             "owner",
@@ -1018,10 +1067,6 @@ class UploadStateSerializer(serializers.Serializer):
     """Outbox state of an uploaded document (see ``sources.outbox``)."""
 
     status = serializers.ChoiceField(choices=OutboxItem.Status.choices)
-    approval = serializers.CharField(
-        help_text="Approval mode: inbox, immediate or manual.",
-    )
-    approved = serializers.BooleanField()
     target = serializers.CharField(
         allow_null=True,
         help_text="/<drive short name>/<path>: preview while waiting, the "
@@ -1048,9 +1093,95 @@ class DocumentSourcesSerializer(serializers.Serializer):
     locations = DocumentLocationSerializer(many=True)
     upload = UploadStateSerializer(
         allow_null=True,
-        help_text="Upload back to a source; null if the document never was "
-        "in the upload outbox.",
+        help_text="Upload into a source; null if the document stays in "
+        "Paperless' own storage.",
     )
+
+
+class StoragePathTargetSerializer(serializers.Serializer):
+    """Where the files of a storage path go (#187)."""
+
+    id = serializers.IntegerField(source="pk", read_only=True)
+    name = serializers.CharField(read_only=True)
+    path = serializers.CharField(required=False)
+    location = serializers.ChoiceField(
+        choices=StoragePathTarget.Location.choices,
+        required=False,
+    )
+    drive = serializers.PrimaryKeyRelatedField(
+        queryset=SourceDrive.objects.all(),
+        required=False,
+        allow_null=True,
+        help_text="Only with the location source; null if it was removed.",
+    )
+    drive_name = serializers.CharField(read_only=True)
+    source_removed = serializers.BooleanField(read_only=True)
+    review = serializers.ChoiceField(
+        choices=StoragePathTarget.Review.choices,
+        read_only=True,
+        help_text="Paths that started with a short name before the update. "
+        "Any PATCH settles it.",
+    )
+    original_path = serializers.CharField(read_only=True)
+    suggested_drive = serializers.IntegerField(read_only=True, allow_null=True)
+    suggested_path = serializers.CharField(read_only=True)
+
+    def to_representation(self, storage_path: StoragePath) -> dict[str, Any]:
+        target = storage_paths.target_of(storage_path) or StoragePathTarget(
+            storage_path=storage_path,
+        )
+        user = self.context["request"].user
+        drive = target.drive
+        suggestion = (
+            storage_paths.suggestion(target)
+            if ownership.is_sources_admin(user)
+            else None
+        )
+        return {
+            "id": storage_path.pk,
+            "name": storage_path.name,
+            "path": storage_path.path,
+            "location": target.location,
+            "drive": drive.pk if drive else None,
+            "drive_name": drive.name if drive else target.removed_drive_name,
+            "source_removed": target.source_removed,
+            "review": target.review,
+            "original_path": target.original_path,
+            "suggested_drive": suggestion[0].pk if suggestion else None,
+            "suggested_path": suggestion[1] if suggestion else "",
+        }
+
+    def validate_path(self, value: str) -> str:
+        # upstream's rules for templates
+        return StoragePathSerializer(context=self.context).validate_path(value)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        source = StoragePathTarget.Location.SOURCE
+        if attrs.get("drive") is not None and attrs.get("location") != source:
+            raise serializers.ValidationError(
+                {"drive": _("Only with a source as storage location.")},
+            )
+        if attrs.get("location") == source:
+            drive = attrs.get("drive")
+            user = self.context["request"].user
+            if drive is None or not ownership.may_select(user, drive):
+                raise serializers.ValidationError(
+                    {"drive": _("Select a source.")},
+                )
+        return attrs
+
+
+class StorageLocationOptionSerializer(serializers.Serializer):
+    """A source that the user may select as storage location."""
+
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    mode = serializers.ChoiceField(choices=SourceDrive.Mode.choices)
+
+
+class StoragePathTargetsSerializer(serializers.Serializer):
+    storage_paths = StoragePathTargetSerializer(many=True)
+    drives = StorageLocationOptionSerializer(many=True)
 
 
 class IndexedDocumentsRequestSerializer(serializers.Serializer):

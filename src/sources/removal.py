@@ -44,6 +44,7 @@ from documents.permissions import user_is_unrestricted
 from sources.models import DocumentLocation
 from sources.models import SourceAccount
 from sources.models import SourceDrive
+from sources.storage_paths import names_of_drives
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -115,6 +116,8 @@ class RemovalSummary:
     #: Kept: paperless stores the original (or a version) itself.
     documents_stored: int
     can_delete_documents: bool
+    #: Names of storage paths that lose their storage location.
+    storage_paths: list[str]
 
 
 def summary(drive_ids: Iterable[int], user: User) -> RemovalSummary:
@@ -125,6 +128,7 @@ def summary(drive_ids: Iterable[int], user: User) -> RemovalSummary:
         documents_only_here=exclusive,
         documents_stored=total - exclusive,
         can_delete_documents=may_delete_documents(user, drive_ids),
+        storage_paths=names_of_drives(drive_ids),
     )
 
 

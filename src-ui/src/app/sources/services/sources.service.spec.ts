@@ -99,6 +99,17 @@ describe('SourcesService', () => {
       .flush([])
   })
 
+  it('reads and changes storage locations', () => {
+    service.storagePathTargets().subscribe()
+    expect(http.expectOne(`${base}storage-paths/`).request.method).toBe('GET')
+    service
+      .updateStoragePathTarget(5, { location: 'source', drive: 4 })
+      .subscribe()
+    const req = http.expectOne(`${base}storage-paths/5/`)
+    expect(req.request.method).toBe('PATCH')
+    expect(req.request.body).toEqual({ location: 'source', drive: 4 })
+  })
+
   it('manages drives', () => {
     service
       .createDrive({
@@ -221,7 +232,7 @@ describe('SourcesService', () => {
     expect(http.expectOne(`${base}ignored/9/`).request.method).toBe('DELETE')
     service.documentSources(12).subscribe()
     http.expectOne(`${base}documents/12/`).flush({})
-    service.approveUpload(12).subscribe()
+    service.retryUpload(12).subscribe()
     const approve = http.expectOne(`${base}documents/12/upload/`)
     expect(approve.request.method).toBe('POST')
     approve.flush({})
