@@ -89,20 +89,21 @@ Every request gets exactly one final answer: its result type or `error`. Streams
   "native_root": "D:\\Documents",
   "file_system": "NTFS",
   "mode": "upload_only",
+  "recycle_bin": true,
   "uploads_allowed": true
 }
 ```
 
-`share_id` is chosen by the agent and stays stable for the lifetime of the share on that PC. `mode` is selected by the user per shared folder in the tray app. `uploads_allowed` is what servers without modes read; it is `true` for every mode except `read_only`. `native_root` is used only to translate native paths in path rules (`D:\Documents\Scans\**` → `/Scans/**`, see `native_to_source_path`).
+`recycle_bin`: files deleted on this drive go to the Windows Recycle Bin (missing: unknown, an older agent). `share_id` is chosen by the agent and stays stable for the lifetime of the share on that PC. `mode` is selected by the user per shared folder in the tray app. `uploads_allowed` is what servers without modes read; it is `true` for every mode except `read_only`. `native_root` is used only to translate native paths in path rules (`D:\Documents\Scans\**` → `/Scans/**`, see `native_to_source_path`).
 
 ### Modes
 
-| `mode`               | Allows                                                                                          |
-| -------------------- | ----------------------------------------------------------------------------------------------- |
-| `read_only`          | Reading. Default for new folders.                                                               |
-| `upload_only`        | Also `upload` and undoing an upload (`delete` with `undo_upload`).                              |
-| `move_rename`        | Also `move`, and `delete` for a file whose content was moved elsewhere (`moved`).               |
-| `move_rename_delete` | Also `delete` because its document was deleted (`document`), see [Deleting](#deleting-planned). |
+| `mode`               | Allows                                                                                                      |
+| -------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `read_only`          | Reading. Default for new folders.                                                                           |
+| `upload_only`        | Also `upload` and undoing an upload (`delete` with `undo_upload`).                                          |
+| `move_rename`        | Also `move`, and `delete` for a file whose content was moved elsewhere (`moved`).                           |
+| `move_rename_delete` | Also `delete` because its document was deleted (`document`), see [Deleting documents](#deleting-documents). |
 
 Each mode includes the ones before. The server only displays the mode and stores it as the mode of the drive; it can't change it.
 
@@ -123,7 +124,8 @@ Each mode includes the ones before. The server only displays the mode and stores
      "agent_version": "1.2.0", "protocol": [1], "device_id": "d-…",
      "os": "Windows 11 23H2", "hostname": "MARKUS-PC",
      "shares": [ <Share>, … ],
-     "features": ["range", "upload", "hash_quick_xor", "move"],
+     "features": ["range", "upload", "hash_quick_xor", "move", "delete"],
+     "trash_folder": "E:\\Paperless trash",
      "max_parallel_streams": 4}}
    ```
 
@@ -304,20 +306,28 @@ Removes a file: `{"share_id", "path", "file_id", "size", "modified", "reason"}` 
 | ------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `moved`       | `move_rename`        | The server has verified that the same content exists elsewhere. The file goes to the Windows Recycle Bin; on drives without one it is deleted (`deleted`).                               |
 | `undo_upload` | `upload_only`        | Takes back an upload that is not used after all. Only for a file that this agent created and that is unchanged since, otherwise `refused` or `changed`. Deleted without the Recycle Bin. |
-| `document`    | `move_rename_delete` | The document was deleted in Paperless. Answered with `mode_not_allowed` until [#194](https://github.com/lauff/paperless-ngx/issues/194), see below.                                      |
+| `identical`   | `move_rename`        | A move ended in a folder that already had a file with this content. Like `document`, but if neither Recycle Bin nor trash folder takes the file, it is deleted.                          |
+| `document`    | `move_rename_delete` | The document was deleted in Paperless, see below.                                                                                                                                        |
 
-### Deleting (planned)
+### Deleting documents
 
-Not implemented yet; part of [#194](https://github.com/lauff/paperless-ngx/issues/194). An agent that supports it announces the feature `delete`.
+An agent that supports this section and the reason `identical` announces the feature `delete`; the server sends nothing of it to other agents.
 
-- A file always goes to the Windows Recycle Bin if its drive has one. Shares then report `"recycle_bin": true`.
+- A file goes to the Windows Recycle Bin if its drive has one (`"recycle_bin": true`).
 - For drives without one (network drives, some removable drives) the user can switch on the **Paperless trash folder**. There is **one per agent**, not one per share: the user selects a folder on the PC, and the agent reports it next to `shares` in `hello` and `shares_changed` as `"trash_folder": "E:\\Paperless trash"` (`null` if switched off).
-- A file on the volume of the trash folder is moved there in one step. From another volume it is copied under a temporary name, checked, renamed, and only then deleted at its old place. Taken names get `(PPL-n)`.
-- The trash folder is never indexed, listed or accepted as a target, even if it lies inside a share. Former trash folders stay excluded.
-- The agent never deletes such a file for good silently: without Recycle Bin and trash folder, or if Windows would not keep the file (too large), it answers `refused` and the file stays.
-- `delete_result` has `"location": "trash_folder"` and `trash_path` (relative to the trash folder) for a file that went there.
-- `restore` `{"share_id", "file_id", "size", "trash_path", "folder", "name"}` puts a file back, from the Recycle Bin without `trash_path`; `name_taken` if the name is in use. The agent only restores files that came from this share.
-- `purge` `{"share_id", "trash_path", "file_id", "size", "modified"}` deletes a file from the trash folder for good when the trash in Paperless is emptied. It never touches the Windows Recycle Bin or anything outside the trash folder.
+- Without a trash folder, files on drives without a Recycle Bin are deleted for good (`deleted`). The agent says so when the user selects the mode.
+- If the drive has a Recycle Bin but Windows would not keep the file (e.g. too large), the file goes to the trash folder; without one the agent answers `refused` and the file stays.
+- A file on the volume of the trash folder is moved there in one step. From another volume it is copied under a temporary name, read back and compared, renamed, and only then deleted at its old place. Taken names get `(PPL-n)`.
+- In the trash folder every share has its own folder `.paperless-trash <name> (<id>)`, with the folders of the share below. A folder whose name starts with `.paperless-trash` is never indexed, listed or accepted as a target, wherever it is.
+- `delete_result` for a file in the trash folder: `{"location": "trash_folder", "trash_path": "/.paperless-trash Documents (4b1e…)/Inbox/scan.pdf", "file_id", "size", "modified"}`. The last three describe the file there; after a copy it has a new `file_id`. The server stores them for `restore` and `purge`. After the user selected another trash folder, files in the former one are still found by the same `trash_path`.
+
+**`find_deleted`** `{"share_id", "path", "file_id", "size", "modified"}`, with the values the file had in the share, → `find_deleted_result`: the body of `delete_result`, with `"location": null` if the file is neither in the Recycle Bin nor in the trash folder. For the time after a lost answer; copying a large file can take longer than the server waits. It is answered after a running operation has finished.
+
+**`restore`** `{"share_id", "trash_path", "file_id", "size", "modified", "folder", "name"}` → `restore_result` `{"path", "item"}`. Puts a file back into the share it came from. Without `trash_path` it is taken from the Recycle Bin, where it is found by its `file_id`; on file systems without stable IDs only the user can restore it there. Needs `move_rename`. Folder, name and errors are those of `move`; `not_found` if the file is not there any more.
+
+**`purge`** `{"share_id", "trash_path", "file_id", "size", "modified"}` → `purge_result` `{}`. Deletes a file of this share from the trash folder for good, when the trash in Paperless is emptied. Needs `move_rename`. `not_found` if it is gone already. The agent never touches anything else in the trash folder and never empties the Windows Recycle Bin.
+
+All three answer `busy` while the agent is paused or a drive is not available.
 
 ### `configure`
 
