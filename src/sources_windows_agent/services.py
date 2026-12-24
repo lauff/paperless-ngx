@@ -346,6 +346,8 @@ def update_shares(
             share.name = str(entry.get("name") or share_id)[:256]
             share.native_root = str(entry.get("native_root") or "")[:1024]
             share.file_system = str(entry.get("file_system") or "")[:32]
+            recycle_bin = entry.get("recycle_bin")
+            share.recycle_bin = recycle_bin if isinstance(recycle_bin, bool) else None
             _update_mode(share, entry)
             share.present = True
             share.last_reported = now
@@ -363,14 +365,15 @@ REPORTABLE_MODES = {
     "read_only": SourceDrive.Mode.READ_ONLY,
     "upload_only": SourceDrive.Mode.UPLOAD_ONLY,
     "move_rename": SourceDrive.Mode.MOVE_RENAME,
-    # Paperless does not delete originals yet (#194).
-    "move_rename_delete": SourceDrive.Mode.MOVE_RENAME,
+    "move_rename_delete": SourceDrive.Mode.MOVE_RENAME_DELETE,
 }
 
 
 def _update_mode(share: AgentShare, entry: dict[str, Any]) -> None:
     # Empty: an agent that is not updated yet, or a newer one
     mode = str(REPORTABLE_MODES.get(str(entry.get("mode")), ""))
+    if mode == SourceDrive.Mode.MOVE_RENAME_DELETE and not share.device.can_delete:
+        mode = str(SourceDrive.Mode.MOVE_RENAME)
     uploads_allowed = (
         mode != SourceDrive.Mode.READ_ONLY
         if mode
@@ -519,9 +522,21 @@ def share_for_unsaved_drive(drive: Any) -> AgentShare | None:
 # --------------------------------------------------------------------------
 
 
+def update_trash_folder(device: AgentDevice, body: dict[str, Any]) -> None:
+    """The trash folder in ``hello`` or ``shares_changed``."""
+    device.trash_folder = str(body.get("trash_folder") or "")[:1024]
+    device.save(update_fields=["trash_folder"])
+
+
 def mark_connected(device: AgentDevice, hello: dict[str, Any]) -> list[AgentShare]:
     """Store what ``hello`` reports and mark the device online."""
     now = timezone.now()
+    features = hello.get("features")
+    device.features = (
+        [str(f)[:64] for f in features[:64]] if isinstance(features, list) else []
+    )
+    device.save(update_fields=["features"])
+    update_trash_folder(device, hello)
     shares = hello.get("shares")
     reported = update_shares(device, shares if isinstance(shares, list) else [])
     AgentDevice.objects.filter(pk=device.pk).update(
@@ -610,6 +625,7 @@ class ShareAccess:
     enabled: bool
     uploads_allowed: bool
     may_move: bool
+    may_delete: bool
 
 
 def share_access(device_pk: int, share_id: str) -> ShareAccess:
@@ -626,12 +642,14 @@ def share_access(device_pk: int, share_id: str) -> ShareAccess:
         and share.drive is not None
         and share.drive.active,
     )
+    delete = SourceDrive.Mode.MOVE_RENAME_DELETE
     return ShareAccess(
         enabled=enabled,
         uploads_allowed=enabled and share.uploads_allowed and share.drive.accepts_files,
         may_move=enabled
-        and share.mode == SourceDrive.Mode.MOVE_RENAME
-        and share.drive.mode == SourceDrive.Mode.MOVE_RENAME,
+        and share.mode in {SourceDrive.Mode.MOVE_RENAME, delete}
+        and share.drive.may_move,
+        may_delete=enabled and share.mode == delete and share.drive.may_delete,
     )
 
 

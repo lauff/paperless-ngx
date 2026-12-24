@@ -9,11 +9,15 @@ PC. Every call becomes a protocol request over the agent's WebSocket (see
 * ``changes(cursor)`` → paged ``changes`` (``has_more``).
 * ``open_stream``/``fetch`` → ``download`` with size and SHA-256 checks;
   ``exists`` → ``stat``.
-* ``upload`` → the ``upload`` flow into the share; ``move``, ``delete`` and
-  ``list_folder`` → the requests of the same name. The mode the user selected
-  for the folder on the PC decides, and the agent checks it again.
+* ``upload`` → the ``upload`` flow into the share; ``move``, ``delete``,
+  ``restore``, ``purge`` and ``list_folder`` → the requests of the same name,
+  ``find_removed`` → ``find_deleted``. The mode the user selected for the folder
+  on the PC decides, and the agent checks it again.
+* Deleted files go to the recycle bin of Windows or, on drives without one, to
+  the trash folder of the PC, which is set in the agent.
 * Agents that do not report a mode yet only accept uploads and pick another
-  name themselves if one is taken (:data:`OLD_AGENT`).
+  name themselves if one is taken (:data:`OLD_AGENT`). Agents without the
+  feature ``delete`` only delete a file to complete a move (:data:`MOVE_AGENT`).
 * External IDs are the NTFS file IDs (stable across moves and renames),
   ``path:<path>`` on file systems without them.
 
@@ -58,6 +62,7 @@ from sources.exceptions import ItemNotFound
 from sources.exceptions import NotAtomic
 from sources.exceptions import OperationRefused
 from sources.exceptions import PreviewNotSupported
+from sources.exceptions import RestoreByHand
 from sources.exceptions import SourceOffline
 from sources.exceptions import SourceUnavailable
 from sources.exceptions import UploadNotSupported
@@ -135,14 +140,23 @@ CURRENT_AGENT = Capabilities(
     push_notifications=True,
     upload=True,
     move=True,
+    delete=True,
     streaming=True,
     # only for enabled shares: the agent serves no others (#154)
     preview=True,
     # set per folder in the agent, see services.update_shares
     external_mode=True,
 )
+#: An agent that does not delete files of documents (#194).
+MOVE_AGENT = dataclasses.replace(CURRENT_AGENT, delete=False)
 #: An agent that does not know modes (#192).
-OLD_AGENT = dataclasses.replace(CURRENT_AGENT, move=False, renames_uploads=True)
+OLD_AGENT = dataclasses.replace(MOVE_AGENT, move=False, renames_uploads=True)
+
+REASONS = {
+    Removal.MOVED: protocol.REASON_MOVED,
+    Removal.IDENTICAL: protocol.REASON_IDENTICAL,
+    Removal.DOCUMENT: protocol.REASON_DOCUMENT,
+}
 
 
 class _AgentCapabilities:
@@ -154,9 +168,16 @@ class _AgentCapabilities:
         adapter: WindowsAgentAdapter | None,
         owner: type[WindowsAgentAdapter],
     ) -> Capabilities:
-        if adapter is None or adapter.share is None or adapter.share.mode:
+        if adapter is None or adapter.share is None:
             return CURRENT_AGENT
-        return OLD_AGENT
+        if not adapter.share.mode:
+            return OLD_AGENT
+        if not adapter.share.device.can_delete:
+            return MOVE_AGENT
+        return dataclasses.replace(
+            CURRENT_AGENT,
+            recycle_bin=adapter.share.recycle_bin is True,
+        )
 
 
 class WindowsAgentAdapter(SourceAdapter):
@@ -389,7 +410,7 @@ class WindowsAgentAdapter(SourceAdapter):
                 return items
 
     # ------------------------------------------------------------------
-    # moving and removing (#192)
+    # moving and removing (#192, #194)
     # ------------------------------------------------------------------
 
     def _change(
@@ -467,17 +488,110 @@ class WindowsAgentAdapter(SourceAdapter):
         *,
         reason: Removal = Removal.MOVED,
     ) -> RemovedFile:
-        if reason == Removal.DOCUMENT and not self.capabilities.delete:
-            raise OperationRefused(self.type_key)
+        if not self.capabilities.delete:
+            if reason == Removal.DOCUMENT:
+                raise OperationRefused(self.type_key)
+            reason = Removal.MOVED
         self._check_may_remove(reason)
-        result = self._change(
-            protocol.DELETE,
+        return self._removed(
             item,
-            {"reason": protocol.REASON_MOVED},
+            self._change(protocol.DELETE, item, {"reason": REASONS[reason]}),
         )
-        if result.get("location") == RemovedTo.RECYCLE_BIN:
-            return RemovedFile(RemovedTo.RECYCLE_BIN)
+
+    @staticmethod
+    def _removed(item: SourceItem, result: dict[str, Any]) -> RemovedFile:
+        """``item`` after it was deleted, as the agent finds it again: in the
+        recycle bin with the values it had, in the trash folder with new ones."""
+        location = result.get("location")
+        if location == protocol.RECYCLE_BIN:
+            return RemovedFile(
+                place=RemovedTo.RECYCLE_BIN,
+                external_id=item.external_id,
+                path=item.path,
+                size=item.size,
+                etag=item.etag or "",
+            )
+        if location == protocol.TRASH_FOLDER:
+            trashed = to_item({**result, "path": result.get("trash_path")})
+            return RemovedFile(
+                place=RemovedTo.TRASH_FOLDER,
+                external_id=trashed.external_id,
+                path=trashed.path,
+                size=trashed.size,
+                etag=trashed.etag or "",
+            )
         return RemovedFile()
+
+    def find_removed(self, item: SourceItem) -> RemovedFile:
+        if not self.capabilities.delete:
+            return RemovedFile()
+        return self._removed(item, self._change(protocol.FIND_DELETED, item, {}))
+
+    def _change_removed(
+        self,
+        type_: str,
+        removed: RemovedFile,
+        body: dict[str, Any],
+    ) -> dict[str, Any]:
+        """A request for a file in the recycle bin or the trash folder."""
+        # etag: "<size>-<modified>", see to_item
+        modified = _parse_time(removed.etag.partition("-")[2])
+        in_trash = removed.place == RemovedTo.TRASH_FOLDER
+        file = SourceItem(
+            external_id=removed.external_id,
+            path=removed.path,
+            size=removed.size,
+            modified=modified,
+        )
+        try:
+            return self._change(
+                type_,
+                file,
+                {"trash_path": removed.path if in_trash else None, **body},
+            )
+        except FileChanged as exc:  # not the file that was put there
+            raise ItemNotFound(removed.path) from exc
+
+    def restore(self, removed: RemovedFile, folder: str, name: str) -> SourceItem:
+        self._check_may_move()
+        if removed.place not in {RemovedTo.RECYCLE_BIN, RemovedTo.TRASH_FOLDER}:
+            raise ItemNotFound(removed.path)
+        if not self.capabilities.delete or (
+            removed.place == RemovedTo.RECYCLE_BIN
+            and removed.external_id.startswith("path:")
+        ):
+            raise RestoreByHand(self.type_key)
+        folder = normalize_path(folder)
+        try:
+            result = self._change_removed(
+                protocol.RESTORE,
+                removed,
+                {"folder": folder, "name": checked_name(name)},
+            )
+        except ItemNotFound:
+            # The answer to an earlier attempt was lost while it was running.
+            restored = self.stat_path(posixpath.join(folder, name))
+            if restored is None or restored.etag != removed.etag:
+                raise
+            return restored
+        return to_item(result.get("item") or {})
+
+    def purge(self, removed: RemovedFile) -> None:
+        self._check_may_remove(Removal.DOCUMENT)
+        if removed.place != RemovedTo.TRASH_FOLDER:
+            return
+        try:
+            self._change_removed(protocol.PURGE, removed, {})
+        except ItemNotFound:
+            return
+
+    @property
+    def removes_to(self) -> RemovedTo:
+        if self.capabilities.recycle_bin:
+            return RemovedTo.RECYCLE_BIN
+        if self.share is not None and self.share.device.trash_folder:
+            return RemovedTo.TRASH_FOLDER
+        return RemovedTo.GONE
 
     def discard_upload(self, item: SourceItem) -> None:
         if not self.can_upload() or not self.capabilities.move:

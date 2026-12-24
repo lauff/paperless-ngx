@@ -45,6 +45,12 @@ MOVE = "move"
 MOVE_RESULT = "move_result"
 DELETE = "delete"
 DELETE_RESULT = "delete_result"
+FIND_DELETED = "find_deleted"
+FIND_DELETED_RESULT = "find_deleted_result"
+RESTORE = "restore"
+RESTORE_RESULT = "restore_result"
+PURGE = "purge"
+PURGE_RESULT = "purge_result"
 STREAM_START = "stream_start"
 STREAM_END = "stream_end"
 STREAM_CREDIT = "stream_credit"
@@ -68,13 +74,16 @@ SERVER_REQUESTS = frozenset(
         UPLOAD,
         MOVE,
         DELETE,
+        FIND_DELETED,
+        RESTORE,
+        PURGE,
         CONFIGURE,
     },
 )
 #: Requests that need the share to be enabled on the server.
 SHARE_REQUESTS = SERVER_REQUESTS - {CONFIGURE}
 #: Requests that change an existing file; the mode of the share must allow them.
-MOVE_REQUESTS = frozenset({MOVE, DELETE})
+MOVE_REQUESTS = frozenset({MOVE, DELETE, RESTORE, PURGE})
 #: Stream control messages the bridge may send while a stream is open.
 SERVER_STREAM_MESSAGES = frozenset({STREAM_CREDIT, STREAM_CANCEL, STREAM_END})
 #: Answers that keep a request open (more messages follow).
@@ -100,6 +109,17 @@ REFUSED = "refused"
 # Reasons of ``delete``
 REASON_MOVED = "moved"
 REASON_UNDO_UPLOAD = "undo_upload"
+REASON_IDENTICAL = "identical"
+REASON_DOCUMENT = "document"
+
+# Places of deleted files (``location``)
+RECYCLE_BIN = "recycle_bin"
+TRASH_FOLDER = "trash_folder"
+DELETED = "deleted"
+
+#: Feature of agents that know ``identical``, ``document``, ``find_deleted``,
+#: ``restore`` and ``purge``.
+FEATURE_DELETE = "delete"
 
 # Close codes
 CLOSE_PROTOCOL_ERROR = 4400

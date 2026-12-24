@@ -363,6 +363,7 @@ class AgentConsumer(AsyncWebsocketConsumer):
             raise protocol.ProtocolError("shares_changed without shares")
 
         def update() -> dict[str, Any]:
+            services.update_trash_folder(self.device, message["body"])
             services.update_shares(self.device, shares)
             return {
                 "shares": services.share_states(self.device),
@@ -486,6 +487,7 @@ class AgentConsumer(AsyncWebsocketConsumer):
         if self.paused and kind in {
             protocol.LIST,
             protocol.CHANGES,
+            protocol.FIND_DELETED,
             *protocol.MOVE_REQUESTS,
         }:
             await refuse(protocol.BUSY, "The agent is paused", 60)
@@ -512,15 +514,22 @@ class AgentConsumer(AsyncWebsocketConsumer):
         access: services.ShareAccess,
         message: dict[str, Any],
     ) -> bool:
-        """Whether the modes allow a ``move`` or ``delete``.
+        """Whether the modes allow to move, delete or restore a file.
 
         Another folder the file goes to only has to accept new files.
         """
         body = message["body"]
         if message["type"] == protocol.DELETE:
-            if body.get("reason") == protocol.REASON_UNDO_UPLOAD:
-                return access.uploads_allowed
-            return access.may_move and body.get("reason") == protocol.REASON_MOVED
+            return {
+                protocol.REASON_UNDO_UPLOAD: access.uploads_allowed,
+                protocol.REASON_MOVED: access.may_move,
+                protocol.REASON_IDENTICAL: access.may_move,
+                protocol.REASON_DOCUMENT: access.may_delete,
+            }.get(str(body.get("reason")), False)
+        if message["type"] == protocol.PURGE:
+            return access.may_delete
+        if message["type"] == protocol.RESTORE:
+            return access.may_move
         target_share_id = body.get("target_share_id")
         if not access.may_move or target_share_id in {None, body["share_id"]}:
             return access.may_move

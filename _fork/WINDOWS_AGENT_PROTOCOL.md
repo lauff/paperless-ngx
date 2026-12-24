@@ -112,7 +112,7 @@ Each mode includes the ones before. The server only displays the mode and stores
 - **Old agent, new server:** a share without `mode` counts as `upload_only` if `uploads_allowed` is `true`, otherwise as `read_only`. The server never sends `list_folder`, `move` or `delete` to it, and accepts that it numbers taken names itself (`name (1).pdf`).
 - **New agent, old server:** the server ignores `mode`, reads `uploads_allowed` and never asks for more than an upload.
 - **New agent, new server, first contact:** a folder that was shared before the update has no mode yet. The agent leaves `mode` out and sends its old setting as `uploads_allowed`. It then takes over the lower of the old setting and the `mode` in the server's `welcome` or `shares_state` once, stores it and sends `shares_changed`. So a folder that accepted no uploads because they were switched off on the server stays read only.
-- A `mode` the server does not know counts as not reported. Until [#194](https://github.com/lauff/paperless-ngx/issues/194) the server treats `move_rename_delete` like `move_rename`.
+- A `mode` the server does not know counts as not reported. The server treats `move_rename_delete` of an agent without the feature `delete` like `move_rename`.
 
 ## Handshake
 
