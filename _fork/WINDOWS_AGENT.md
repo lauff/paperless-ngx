@@ -1,6 +1,6 @@
 # Windows agent: setup guide
 
-The Windows agent ([lauff/paperless-windows-agent](https://github.com/lauff/paperless-windows-agent)) makes folders on a Windows PC available to Paperless, **read-only**. The PC opens one outbound WebSocket over HTTPS to Paperless; no port is opened on the PC. Paperless indexes the files in place, exactly like a local folder or a OneDrive, and never moves, renames or deletes them.
+The Windows agent ([lauff/paperless-windows-agent](https://github.com/lauff/paperless-windows-agent)) makes folders on a Windows PC available to Paperless. The PC opens one outbound WebSocket over HTTPS to Paperless; no port is opened on the PC. Paperless indexes the files in place, exactly like a local folder or a OneDrive. What else it may do with them is selected per folder **on the PC** (step 4); without a choice it only reads.
 
 Protocol and server internals: [WINDOWS_AGENT_PROTOCOL.md](WINDOWS_AGENT_PROTOCOL.md). Adapter summary: [ADAPTER.md](ADAPTER.md#windows-agent-windows_agent-srcsources_windows_agent).
 
@@ -21,7 +21,7 @@ Pairing again with the same PC (e.g. after reinstalling the agent) keeps the dev
 
 ## 2. Choose and enable folders
 
-1. In the agent, choose the folders Paperless may see. For each folder, decide whether **uploads are allowed** (see step 4). Folders in OneDrive with "files on demand" are skipped by default, so the agent never triggers downloads; index OneDrive through the OneDrive adapter instead.
+1. In the agent, choose the folders Paperless may see. For each folder, select its **mode** (see step 4). Folders in OneDrive with "files on demand" are skipped by default, so the agent never triggers downloads; index OneDrive through the OneDrive adapter instead.
 2. The folders appear in Paperless below the PC as _pending_. Click **Index** to turn a folder into a source: a dialog asks for the source name and the **include and exclude rules**, like adding a OneDrive folder (default rules preloaded, path test). Nothing is indexed before you confirm.
 3. Path rules work as for every source ([PATH_RULES.md](PATH_RULES.md)): paths, glob patterns and extensions, relative or absolute, exclude wins. Windows paths can be pasted as absolute rules, e.g. `D:\Scans\Archive\**` or `\\nas\docs\Old\**`; they are translated to paths inside the folder (also in the path test before the folder is indexed). The **Rules** button of an indexed folder edits them later, with ignored files and the photo check, as on the source list.
    The rule preview lists the folder through the agent, which serves only indexed folders: before the first **Index** the dialog says that no preview is available yet.
@@ -36,9 +36,21 @@ Pairing again with the same PC (e.g. after reinstalling the agent) keeps the dev
 - After the PC reconnects, the next sync continues where it stopped; changes made in between are picked up. Pending uploads are retried.
 - While the agent is **paused** (tray menu), Paperless does not list or download; the state shows as **Paused**.
 
-## 4. Uploads
+## 4. Modes: uploads, renaming and moving
 
-Documents added in Paperless (web, mobile apps, scanner, mail) can be written back as a **new** file ([FILE_OPERATIONS.md](FILE_OPERATIONS.md)). The target is chosen by the storage path, whose storage location is the source. A Windows folder can be a target only if **uploads are allowed** for it in the agent; Paperless shows this as the mode **Upload Only** and cannot change it. The agent creates the file once, never replaces an existing one (`name (1).pdf` on conflict) and removes partial files on failure. While the PC is offline, the upload waits in the outbox.
+The mode of a folder is selected in the agent. Paperless shows it but can't change it, and the agent checks it for every request.
+
+| Mode                | Paperless may                                                                       |
+| ------------------- | ----------------------------------------------------------------------------------- |
+| Read Only (default) | read the files                                                                      |
+| Upload Only         | also create new files                                                               |
+| Move-Rename         | also rename and move files when the title or the storage path of a document changes |
+
+- When and where files are moved is described in [FILE_OPERATIONS.md](FILE_OPERATIONS.md). The content of a file never changes, and no file is ever replaced (`name (PPL-1).pdf` on conflict).
+- A file that is open in a program that locks it, or was changed since the last sync, is left alone and tried again later. The same applies while the PC is offline or the agent is paused.
+- **After an update**, folders with "uploads allowed" get Upload Only, all others Read Only. Update server and agent in any order; Move-Rename is available once both are updated.
+
+Documents added in Paperless (web, mobile apps, scanner, mail) can be written back as a **new** file ([FILE_OPERATIONS.md](FILE_OPERATIONS.md)). The target is chosen by the storage path, whose storage location is the source. A Windows folder can be a target only if its mode is at least **Upload Only**. The agent creates the file once, never replaces an existing one and removes partial files on failure. While the PC is offline, the upload waits in the outbox.
 
 ## 5. Remove a PC
 

@@ -310,6 +310,46 @@ class TestShares:
         assert not services.share_access(device.pk, "s-2").uploads_allowed
         assert not scans.get_adapter().can_upload()
 
+    @pytest.mark.parametrize(
+        ("reported", "expected"),
+        [
+            ("read_only", "read_only"),
+            ("upload_only", "upload_only"),
+            ("move_rename", "move_rename"),
+            # deleting originals follows with #194
+            ("move_rename_delete", "move_rename"),
+            # a newer agent: the setting old agents have counts
+            ("something_new", "upload_only"),
+            (["move_rename"], "upload_only"),
+        ],
+    )
+    def test_reported_mode(
+        self,
+        device: AgentDevice,
+        reported: object,
+        expected: str,
+    ) -> None:
+        entry = {
+            **SHARES[1],
+            "mode": reported,
+            "uploads_allowed": reported != "read_only",
+        }
+        services.update_shares(device, [SHARES[1]])
+        scans = services.enable_share(device.shares.get())
+        services.update_shares(device, [entry])
+        scans.refresh_from_db()
+        assert scans.mode == expected
+        assert services.share_states(device)[0]["mode"] == expected
+        access = services.share_access(device.pk, "s-2")
+        assert access.uploads_allowed == (expected != "read_only")
+        assert access.may_move == (expected == "move_rename")
+
+    def test_new_folder_gets_the_mode_of_the_pc(self, device: AgentDevice) -> None:
+        services.update_shares(device, [{**SHARES[0], "mode": "move_rename"}])
+        assert "mode" not in services.share_states(device)[0]
+        drive = services.enable_share(device.shares.get())
+        assert drive.mode == SourceDrive.Mode.MOVE_RENAME
+
     def test_uploads_allowed_must_be_true(self, device: AgentDevice) -> None:
         services.update_shares(device, [{**SHARES[0], "uploads_allowed": "yes"}])
         assert not device.shares.get().uploads_allowed

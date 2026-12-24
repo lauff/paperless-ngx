@@ -136,7 +136,13 @@ class TestRequests:
             _list(pairing.device.pk)
 
     def test_only_protocol_requests(self, pairing: services.PairResult) -> None:
-        for kind in ["delete", "move", "rename", protocol.DOWNLOAD, protocol.UPLOAD]:
+        for kind in [
+            "overwrite",
+            "write",
+            "rename",
+            protocol.DOWNLOAD,
+            protocol.UPLOAD,
+        ]:
             with pytest.raises(ValueError, match="not a plain request"):
                 bridge.request(pairing.device.pk, kind, {})
 
@@ -154,7 +160,7 @@ class TestRequests:
             layer = get_channel_layer()
             reply = await layer.new_channel()
             message = protocol.envelope(
-                "delete",
+                "overwrite",
                 {"share_id": "s-docs", "path": "/a.pdf"},
             )
             await layer.send(
@@ -165,7 +171,7 @@ class TestRequests:
 
         event = harness.run(forge())
         assert event["message"]["body"]["code"] == protocol.INVALID_REQUEST
-        assert not any(m["type"] == "delete" for m in online.received)
+        assert not any(m["type"] == "overwrite" for m in online.received)
 
     def test_connection_lost_during_request(
         self,
@@ -396,7 +402,7 @@ class TestUpload:
     ) -> None:
         (sim_share.root / "scan.pdf").write_bytes(b"existing")
         result = self._upload(pairing, b"new", folder="/")
-        assert result["path"] == "/scan (1).pdf"
+        assert result["path"] == "/scan (PPL-1).pdf"
         assert (sim_share.root / "scan.pdf").read_bytes() == b"existing"
 
     def test_upload_not_allowed(
@@ -405,7 +411,7 @@ class TestUpload:
         pairing: services.PairResult,
         sim_share: SimShare,
     ) -> None:
-        sim_share.uploads_allowed = False
+        sim_share.mode = "read_only"
         harness.run(online.shares_changed())
         harness.run(
             _wait_for(lambda: not pairing.device.shares.get().uploads_allowed),

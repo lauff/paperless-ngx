@@ -116,7 +116,9 @@ class AgentShare(models.Model):
     name = models.CharField(_("name"), max_length=256)
     native_root = models.CharField(_("folder on the PC"), max_length=1024, blank=True)
     file_system = models.CharField(_("file system"), max_length=32, blank=True)
-    # Set by the user per folder in the tray app, read-only on the server.
+    # Set by the user per folder in the tray app, read-only on the server. Empty
+    # if the agent does not know modes; then ``uploads_allowed`` decides.
+    mode = models.CharField(_("mode"), max_length=32, blank=True)
     uploads_allowed = models.BooleanField(_("uploads allowed"), default=False)
     state = models.CharField(
         _("state"),

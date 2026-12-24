@@ -29,7 +29,7 @@ Moving a file into another source needs Move-Rename on the old and at least Uplo
 - Admins select it on the Sources page. Only the modes that the source type supports are offered.
 - **Local folders:** the folder must be mounted writable for more than Read Only ([DEPLOYMENT.md](DEPLOYMENT.md)); the Sources page warns if it is not.
 - **OneDrive/SharePoint:** any mode above Read Only needs write permissions ([GRAPH.md](GRAPH.md)). If the account was connected without them, the Sources page asks to sign in again; until then nothing is written.
-- **Windows PC:** the mode is set per folder in the agent ("uploads allowed"), Paperless only shows it.
+- **Windows PC:** the mode is selected per folder in the agent, Paperless only shows it. An agent that is not updated yet only knows "uploads allowed", i.e. Read Only or Upload Only.
 
 ## Storage location of a storage path
 

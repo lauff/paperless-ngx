@@ -41,7 +41,12 @@ from typing import Any
 
 from channels.layers import get_channel_layer
 
+from sources.exceptions import FileChanged
+from sources.exceptions import FileLocked
 from sources.exceptions import ItemNotFound
+from sources.exceptions import NameTaken
+from sources.exceptions import NotAtomic
+from sources.exceptions import OperationRefused
 from sources.exceptions import SourceError
 from sources.exceptions import SourceUnavailable
 from sources.exceptions import Throttled
@@ -51,6 +56,7 @@ from sources_windows_agent import presence
 from sources_windows_agent import protocol
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from collections.abc import Coroutine
     from typing import BinaryIO
 
@@ -92,9 +98,30 @@ def map_error(
         return StreamChanged(message or "The file changed while it was read")
     if code == protocol.UPLOAD_NOT_ALLOWED:
         return UploadNotSupported(message or "Uploads are not allowed for this folder")
+    if code == protocol.NAME_TAKEN:
+        return NameTaken(message or code)
+    if code == protocol.LOCKED:
+        return FileLocked(message or "The file is open in another program.")
+    if code == protocol.OTHER_VOLUME:
+        return NotAtomic(message or code)
+    if code in {protocol.MODE_NOT_ALLOWED, protocol.REFUSED}:
+        return OperationRefused(message or code)
     if code in {protocol.ACCESS_DENIED, protocol.SHARE_UNKNOWN, protocol.NO_SPACE}:
         return SourceUnavailable(f"{code}: {message}" if message else code)
     return AgentError(code, message, retry_after)
+
+
+def map_move_error(
+    code: str,
+    message: str = "",
+    retry_after: float | None = None,
+) -> SourceError:
+    """:func:`map_error` for requests that change an existing file."""
+    if code == protocol.CHANGED:
+        return FileChanged(message or code)
+    if code in {protocol.ACCESS_DENIED, protocol.OUTSIDE_SHARE}:
+        return OperationRefused(message or code)
+    return map_error(code, message, retry_after)
 
 
 # --------------------------------------------------------------------------
@@ -223,7 +250,10 @@ async def _release(layer: Any, channel: str, request_id: str) -> None:
         await layer.send(channel, {"type": "agent.release", "request_id": request_id})
 
 
-def _final(event: dict[str, Any]) -> dict[str, Any]:
+def _final(
+    event: dict[str, Any],
+    error: Callable[..., SourceError] = map_error,
+) -> dict[str, Any]:
     """The protocol message of an ``agent.reply`` event; raises on errors."""
     kind = event.get("type")
     if kind == "agent.gone":
@@ -234,7 +264,7 @@ def _final(event: dict[str, Any]) -> dict[str, Any]:
     message = event["message"]
     if message.get("type") == protocol.ERROR:
         body = message.get("body") or {}
-        raise map_error(
+        raise error(
             str(body.get("code") or protocol.INVALID_REQUEST),
             str(body.get("message") or ""),
             body.get("retry_after"),
@@ -253,11 +283,12 @@ def request(
     body: dict[str, Any],
     *,
     timeout: float | None = None,
+    error: Callable[..., SourceError] = map_error,
 ) -> dict[str, Any]:
     """Send ``type_`` to the agent and return the body of its answer.
 
     Raises ``SourceUnavailable`` (offline, timeout, connection lost),
-    ``ItemNotFound``, ``Throttled`` or :class:`AgentError`.
+    or what ``error`` makes of the agent's error code.
     """
     if type_ not in protocol.SERVER_REQUESTS or type_ in {
         protocol.DOWNLOAD,
@@ -273,7 +304,7 @@ def request(
         message = protocol.envelope(type_, body)
         reply = await _open_request(layer, channel, message)
         try:
-            answer = _final(await reply.get(wait))
+            answer = _final(await reply.get(wait), error)
         except SourceUnavailable:
             await _release(layer, channel, message["id"])
             raise
