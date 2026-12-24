@@ -1147,6 +1147,10 @@ class FileChangeDecisionSerializer(serializers.Serializer):
         return attrs
 
 
+class FileChangeDecisionResultSerializer(serializers.Serializer):
+    count = serializers.IntegerField(help_text="Files that were decided on.")
+
+
 class DocumentSourcesSerializer(serializers.Serializer):
     document = serializers.IntegerField()
     external = serializers.BooleanField()
