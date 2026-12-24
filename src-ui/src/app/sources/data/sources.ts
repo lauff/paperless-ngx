@@ -419,6 +419,43 @@ export interface FileDeletionSummary {
   limit: number
 }
 
+/** A file that "Move to storage path" would move (#195) */
+export interface PlannedMove {
+  document: number
+  title: string
+  kind: FileOperationKind
+  /** null: into the storage of Paperless */
+  drive_name: string | null
+  /** null: from the storage of Paperless */
+  old_drive_name: string | null
+  old_path: string
+  new_path: string
+  /** Has an inbox tag, moves when that is removed */
+  waiting: boolean
+  /** Path of the same file in the target folder: only that one is kept */
+  identical_file: string | null
+}
+
+export interface UnmovableFile {
+  document: number
+  title: string
+  path: string
+  reason: string
+}
+
+export interface StorageMovePlan {
+  moves: PlannedMove[]
+  refused: UnmovableFile[]
+  /** Files that are at the place of their storage path already */
+  in_place: number
+  needs_confirmation: boolean
+}
+
+export interface StorageMoveResult {
+  count: number
+  needs_confirmation: boolean
+}
+
 export type FileChangeSelection = { documents: number[] } | { all: true }
 
 export interface DocumentSources {
@@ -446,6 +483,8 @@ export interface IndexedDocuments {
   deleted_for_good?: number[]
   /** Whether there is any source that deletes files with their documents */
   sources_delete_files?: boolean
+  /** Whether "Move to storage path" can have any effect */
+  can_move_files?: boolean
 }
 
 export interface Paginated<T> {

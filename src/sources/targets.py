@@ -28,6 +28,7 @@ from sources.models import StoragePathTarget
 from sources.pathrules import RuleSet
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from collections.abc import Iterator
 
     from documents.models import Document
@@ -213,8 +214,16 @@ def wanted(document: Document, *, new_upload: bool = False) -> Wanted:
 # --------------------------------------------------------------------------
 
 
-def upload_target(document: Document, wish: Wanted) -> Target:
-    """Target of a file that paperless stores itself."""
+def upload_target(
+    document: Document,
+    wish: Wanted,
+    *,
+    rules: Callable[[SourceDrive], RuleSet] = RuleSet.from_drive,
+) -> Target:
+    """Target of a file that paperless stores itself.
+
+    ``rules`` returns the path rules of a source (to load them only once).
+    """
     if document.versions.exists():
         msg = "A document with several versions can't be moved into a source."
         raise NotAllowed(msg)
@@ -240,7 +249,7 @@ def upload_target(document: Document, wish: Wanted) -> Target:
             raise TargetError(msg)
     target = _target(drive, segments, document.file_type)
     _check_accepts(drive)
-    _check_rules(target)
+    _check_rules(target, rules)
     return target
 
 
@@ -248,6 +257,8 @@ def move_target(
     document: Document,
     location: DocumentLocation,
     wish: Wanted,
+    *,
+    rules: Callable[[SourceDrive], RuleSet] = RuleSet.from_drive,
 ) -> Target:
     """Target of a file in a source, also in another one or in paperless."""
     extension = posixpath.splitext(location.path)[1]
@@ -272,7 +283,7 @@ def move_target(
     _check_may_leave(location.drive)
     if drive.pk != location.drive_id:
         _check_accepts(drive)
-    _check_rules(target)
+    _check_rules(target, rules)
     return target
 
 
@@ -356,8 +367,11 @@ def _check_sign_in(drive: SourceDrive, adapter: SourceAdapter) -> None:
         raise TargetError(msg)
 
 
-def _check_rules(target: Target) -> None:
-    if not RuleSet.from_drive(target.drive).is_included(target.path):
+def _check_rules(
+    target: Target,
+    rules: Callable[[SourceDrive], RuleSet],
+) -> None:
+    if not rules(target.drive).is_included(target.path):
         # The sync would remove the file from the index again right away.
         msg = (
             f"{target.display} is excluded by the path rules of "

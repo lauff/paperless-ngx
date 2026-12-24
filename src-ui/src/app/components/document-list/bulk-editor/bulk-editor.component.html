@@ -99,6 +99,11 @@
           <button ngbDropdownItem (click)="mergeSelectedAsVersions()" [disabled]="!userOwnsAll || !userCanEditAll || !userCanDelete || list.allSelected || list.selectedCount < 2 || sourcesSelection.blocks(list.selected, 'merge_as_versions')" [title]="sourcesSelection.blockedHint(list.selected, 'merge_as_versions') ?? ''">
             <pngx-bs-icon name="journal-bookmark-fill" class="me-2"></pngx-bs-icon><ng-container i18n>Merge as versions</ng-container>
           </button>
+          @if (sourcesSelection.canMove()) {
+            <button ngbDropdownItem class="move-to-storage-path" (click)="sourcesSelection.openMoveDialog(getSelectionQuery())" [disabled]="!userCanEdit">
+              <pngx-bs-icon name="folder" class="me-2"></pngx-bs-icon>{{ sourcesSelection.moveLabel }}
+            </button>
+          }
           <!-- FORK(sources): end -->
           @if (manualWorkflows.length > 0) {
             <button ngbDropdownItem (click)="runWorkflowSelected()" [disabled]="!canRunWorkflow">

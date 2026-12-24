@@ -66,6 +66,15 @@ Changing the storage location of a storage path is a change of all its documents
 - Removing the storage path moves nothing.
 - The target is invalid (status `failed`, with a readable error) if the source was removed or is inactive, lacks write permission, or if its path rules exclude the target: the sync would drop the file from the index right away. It is checked again until it is valid.
 
+## Move to storage path
+
+Documents that were indexed before their source got a move mode stay where they are, because their target does not change. "Actions → Move to storage path" in the document list sorts them on request (`src/sources/sorting.py`):
+
+- The dialog first shows what would happen: old and new paths, files that would be merged with an identical one, and every file that stays, with the reason (no storage path, mode of the source, path rules, no permission to change the document). Nothing is written until it is confirmed; then exactly the listed documents are moved.
+- The preview uses paperless' index and does not ask the sources. If something changes in between, or a name is taken, the usual rules apply: numbers are added, changed files are synced first.
+- Afterwards these are ordinary operations: documents with an inbox tag wait, and [large changes](#large-changes) need a confirmation.
+- At most 5000 documents at once. The entry is only there if a source allows moving, or a storage path leads into a source.
+
 ## Settings
 
 | Setting                                        | Default       | Meaning                                                                                                                                       |
@@ -206,6 +215,7 @@ The operation is `running` with the path it tries before the source is asked to 
 - `GET /api/sources/documents/{id}/` has a `file_operation` object, `null` if there is nothing to say: `status`, `kind` (`upload`, `move`, `transfer` into another source, `store` in paperless), `cause` (`change`, `indexing`), `target` (`/<short name>/<path>`, for `store` the path in paperless' own storage), `drive`, `drive_name`, `error`, `attempts`, `finished_at`, `can_retry`.
 - `POST /api/sources/documents/{id}/file-operation/retry/` tries again (requires the right to change the document). `204` if the file is where it belongs, `409` with `code` `disabled` or `no_file_operation`.
 - `GET /api/sources/file-changes/`, `file-changes/summary/`, `POST file-changes/confirm/` and `file-changes/reject/` with `{"documents": [...]}` or `{"all": true}` (admins): large changes.
+- `POST /api/sources/storage-moves/preview/` and `storage-moves/` with a selection like upstream's bulk operations (`{"documents": [...]}` or `{"all": true, "filters": {...}, "excluded_documents": [...]}`): what "Move to storage path" would do (`moves`, `refused`, `in_place`, `needs_confirmation`), and doing it (`count`, `needs_confirmation`). Requires the right to change the documents; others are listed as `refused`.
 - `deleted_file` in the document's answer: after restoring a document, its file if it is not back (`status`, `place`, `path`, `error`, `can_retry`), otherwise `null`. `POST …/deleted-file/retry/` tries again. `on_delete` says what deleting the document does with its file: `keep`, `recycle_bin`, `trash_folder` or `gone`.
 - `file-deletions/` works like `file-changes/` (admins): files of deleted documents that wait for a confirmation or failed, `?status=confirm` or `failed`; `confirm/`, `reject/`, and for failed ones `retry/` and `dismiss/` (the file stays).
 

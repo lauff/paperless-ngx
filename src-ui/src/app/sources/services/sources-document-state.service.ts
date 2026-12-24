@@ -44,7 +44,7 @@ export class SourcesDocumentStateService {
     operation: string
   ): string | null {
     return this.blocks(documentId, operation)
-      ? $localize`:@@sources.actions.blocked:Not available: the original lives in a source and is never changed by Paperless.`
+      ? $localize`:@@sources.actions.blocked:Not available: the original lives in a source, and Paperless never changes the content of these files.`
       : null
   }
 

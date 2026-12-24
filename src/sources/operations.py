@@ -93,9 +93,9 @@ def reject_file_operations(
             {
                 "documents": [
                     _(
-                        "Documents %(ids)s are indexed from a source. Their "
-                        "files are never changed by Paperless, so this "
-                        "operation is not available for them.",
+                        "Documents %(ids)s are indexed from a source. "
+                        "Paperless never changes the content of these files, "
+                        "so this operation is not available for them.",
                     )
                     % {"ids": ", ".join(str(pk) for pk in blocked)},
                 ],

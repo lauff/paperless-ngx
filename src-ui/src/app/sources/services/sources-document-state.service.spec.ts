@@ -58,7 +58,7 @@ describe('SourcesDocumentStateService', () => {
   it('blocks only the operations the backend lists', () => {
     expect(service.blocks(7, 'remove_password')).toBe(true)
     expect(service.blocks(7, 'delete')).toBe(false)
-    expect(service.blockedHint(7, 'edit_pdf')).toContain('never changed')
+    expect(service.blockedHint(7, 'edit_pdf')).toContain('never changes')
     expect(service.blockedHint(7, 'delete')).toBeNull()
   })
 

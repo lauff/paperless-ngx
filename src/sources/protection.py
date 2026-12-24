@@ -107,7 +107,7 @@ def ensure_not_in_source(*paths: Path | str | None, action: str = "write") -> No
         if root is not None:
             logger.error(
                 "Refusing to %s %s: it is inside the source folder %s, "
-                "which Paperless never changes.",
+                "which only the queue of file operations may change.",
                 action,
                 path,
                 root,

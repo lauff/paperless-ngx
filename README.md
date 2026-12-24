@@ -5,7 +5,7 @@
 >
 > Upstream paperless-ngx imports documents and takes ownership of the files. This fork instead **indexes documents where they already are** and keeps your existing folder structure:
 >
-> - **You stay in control of your files.** Sources are read-only by default, and you keep managing the files as before. If you allow it for a source, Paperless stores new documents there and renames or moves files when you change their title or storage path. It never overwrites a file. OCR archive, thumbnails and search index are stored separately.
+> - **You stay in control of your files.** Sources are read-only by default, and you keep managing the files as before. If you allow it for a source, Paperless stores new documents there and renames or moves files when you change their title or storage path; if you allow that too, deleting a document moves its file to the recycle bin. It never overwrites a file and never changes its content. OCR archive, thumbnails and search index are stored separately.
 > - **REST API compatible** with upstream, so mobile apps and AI tools such as paperless-ai and paperless-gpt keep working.
 > - Follows upstream **releases**; fork changes are kept small and isolated in their own Django apps.
 >
