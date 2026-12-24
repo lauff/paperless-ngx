@@ -29,6 +29,11 @@ import {
   SourcePermissionsUpdate,
   SourcesStatus,
 } from '../data/sources'
+import {
+  StoragePathTarget,
+  StoragePathTargetUpdate,
+  StoragePathTargets,
+} from '../data/storage-location'
 
 /** Client of the fork's /api/sources/ endpoints. */
 @Injectable({ providedIn: 'root' })
@@ -297,6 +302,22 @@ export class SourcesService {
     return this.http.post<RuleTestResult>(this.url('rules/test/'), body)
   }
 
+  // --- storage locations of storage paths ---
+
+  storagePathTargets(): Observable<StoragePathTargets> {
+    return this.http.get<StoragePathTargets>(this.url('storage-paths/'))
+  }
+
+  updateStoragePathTarget(
+    id: number,
+    changes: StoragePathTargetUpdate
+  ): Observable<StoragePathTarget> {
+    return this.http.patch<StoragePathTarget>(
+      this.url(`storage-paths/${id}/`),
+      changes
+    )
+  }
+
   // --- ignored files ---
 
   listIgnored(
@@ -331,7 +352,7 @@ export class SourcesService {
     return this.http.get<DocumentSources>(this.url(`documents/${documentId}/`))
   }
 
-  approveUpload(documentId: number): Observable<DocumentUpload> {
+  retryUpload(documentId: number): Observable<DocumentUpload> {
     return this.http.post<DocumentUpload>(
       this.url(`documents/${documentId}/upload/`),
       {}

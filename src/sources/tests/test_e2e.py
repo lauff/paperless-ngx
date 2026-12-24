@@ -186,10 +186,7 @@ def environment(
     settings.SOURCES_ONEDRIVE_CLIENT_ID = "test-client-id"
     settings.SOURCES_ONEDRIVE_CLIENT_SECRET = "test-client-secret"
     settings.SOURCES_ONEDRIVE_TENANT = "common"
-    settings.SOURCES_ONEDRIVE_UPLOAD = True
     settings.SOURCES_ONEDRIVE_MAX_RETRIES = 4
-    settings.SOURCES_UPLOAD_ENABLED = True
-    settings.SOURCES_UPLOAD_APPROVAL = "inbox"
     settings.SOURCES_UPLOAD_DEFAULT_PATH = ""
     monkeypatch.setattr(
         indexer_module,
@@ -224,6 +221,7 @@ def onedrive_drive(
     account.credentials = {
         "refresh_token": graph_account.refresh_token,
         "token_tenant": "common",
+        "scope": "Files.ReadWrite.All",
     }
     account.save()
     return create_drive(
@@ -233,6 +231,7 @@ def onedrive_drive(
         short_name="od",
         kind=SourceDrive.Kind.ONEDRIVE,
         web_url=onedrive.web_url,
+        mode=SourceDrive.Mode.UPLOAD_ONLY,
     )
 
 
@@ -417,7 +416,13 @@ def test_index_only_lifecycle(
     # 8. A new upload (e.g. from the mobile app) waits in the outbox while it
     #    has the inbox tag, then is written once into the OneDrive.
     inbox = Tag.objects.create(name="Inbox", is_inbox_tag=True)
-    target = StoragePath.objects.create(name="Letters", path="od/Letters/{{ title }}")
+    target = StoragePath.objects.create(name="Letters", path="Letters/{{ title }}")
+    response = admin_client.patch(
+        f"/api/sources/storage-paths/{target.pk}/",
+        {"location": "source", "drive": onedrive_drive.pk},
+        format="json",
+    )
+    assert response.status_code == 200, response.content
     letter = upload(
         admin_client,
         django_capture_on_commit_callbacks,

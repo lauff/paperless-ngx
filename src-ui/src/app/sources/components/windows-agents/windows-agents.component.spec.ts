@@ -30,6 +30,7 @@ function share(overrides: Partial<AgentShare> = {}): AgentShare {
     native_root: 'D:\\Documents',
     file_system: 'NTFS',
     uploads_allowed: false,
+    mode: 'read_only',
     state: 'pending',
     present: true,
     drive: null,
@@ -69,6 +70,7 @@ function device(overrides: Partial<AgentDevice> = {}): AgentDevice {
         native_root: 'D:\\Scans',
         state: 'enabled',
         uploads_allowed: true,
+        mode: 'upload_only',
         drive: 30,
         drive_name: 'Scans (Office PC)',
         drive_active: true,
@@ -144,9 +146,13 @@ describe('WindowsAgentsComponent', () => {
     expect(shares[0].nativeElement.textContent).toContain('D:\\Documents')
     expect(shares[0].nativeElement.textContent).toContain('New')
     expect(shares[0].query(By.css('.enable-share'))).not.toBeNull()
-    expect(shares[0].query(By.css('.share-uploads'))).toBeNull()
+    expect(
+      shares[0].query(By.css('.share-mode')).nativeElement.textContent
+    ).toBe('Read Only')
     // uploads allowed is read-only: a badge, no control
-    expect(shares[1].query(By.css('.share-uploads'))).not.toBeNull()
+    expect(
+      shares[1].query(By.css('.share-mode')).nativeElement.textContent
+    ).toBe('Upload Only')
     expect(shares[1].query(By.css('input'))).toBeNull()
     expect(shares[1].nativeElement.textContent).toContain('Indexed')
     expect(shares[1].nativeElement.textContent).toContain('Scans (Office PC)')

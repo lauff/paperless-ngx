@@ -282,6 +282,34 @@ class TestShares:
         services.update_shares(device, SHARES)
         assert device.shares.get(share_id="s-2").present
 
+    def test_setting_on_the_pc_decides_the_mode(self, device: AgentDevice) -> None:
+        services.update_shares(device, SHARES)
+        docs = services.enable_share(device.shares.get(share_id="s-1"))
+        scans = services.enable_share(device.shares.get(share_id="s-2"))
+        assert docs.mode == SourceDrive.Mode.READ_ONLY
+        assert scans.mode == SourceDrive.Mode.UPLOAD_ONLY
+        assert services.share_access(device.pk, "s-2").uploads_allowed
+        flipped = [
+            {**share, "uploads_allowed": not share["uploads_allowed"]}
+            for share in SHARES
+        ]
+        services.update_shares(device, flipped)
+        docs.refresh_from_db()
+        scans.refresh_from_db()
+        assert docs.mode == SourceDrive.Mode.UPLOAD_ONLY
+        assert scans.mode == SourceDrive.Mode.READ_ONLY
+
+    def test_read_only_after_the_update(self, device: AgentDevice) -> None:
+        """Uploads were off on the server: the unchanged report keeps it so."""
+        services.update_shares(device, SHARES)
+        scans = services.enable_share(device.shares.get(share_id="s-2"))
+        SourceDrive.objects.update(mode=SourceDrive.Mode.READ_ONLY)
+        services.update_shares(device, SHARES)
+        scans.refresh_from_db()
+        assert scans.mode == SourceDrive.Mode.READ_ONLY
+        assert not services.share_access(device.pk, "s-2").uploads_allowed
+        assert not scans.get_adapter().can_upload()
+
     def test_uploads_allowed_must_be_true(self, device: AgentDevice) -> None:
         services.update_shares(device, [{**SHARES[0], "uploads_allowed": "yes"}])
         assert not device.shares.get().uploads_allowed

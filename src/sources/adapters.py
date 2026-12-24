@@ -160,6 +160,13 @@ class Capabilities:
     #: ``start_auth``/``finish_auth``/``list_available_drives`` are implemented
     #: (accounts are connected through a browser sign-in, e.g. OAuth).
     interactive_auth: bool = False
+    #: The mode is set outside paperless (Windows agent: on the PC).
+    external_mode: bool = False
+
+    @property
+    def modes(self) -> tuple[str, ...]:
+        """The modes (``SourceDrive.Mode``) this adapter can carry out."""
+        return ("read_only", *(("upload_only",) if self.upload else ()))
 
 
 class SourceAdapter(abc.ABC):
@@ -243,13 +250,31 @@ class SourceAdapter(abc.ABC):
     def can_upload(self) -> bool:
         """Whether this drive accepts uploads right now (configuration only).
 
-        Defaults to ``capabilities.upload``. Adapters override it for
+        Defaults to ``capabilities.upload`` and the mode of the drive. Adapters
+        extend it for
         per-drive or per-setting switches (e.g. a Windows agent share that
         allows uploads, OneDrive write permissions). Must be cheap and must not
         contact the source: an offline source raises ``SourceUnavailable``
         from :meth:`upload` instead, which the outbox retries.
         """
-        return self.capabilities.upload
+        return self.capabilities.upload and self.accepts_files
+
+    @property
+    def accepts_files(self) -> bool:
+        """Whether the mode of the drive allows new files.
+
+        A missing or unknown mode counts as read only.
+        """
+        return getattr(self.drive, "mode", "read_only") in {
+            "upload_only",
+            "move_rename",
+            "move_rename_delete",
+        }
+
+    def needs_sign_in(self) -> bool:
+        """Whether the account must sign in again before the mode takes effect,
+        because it has no write permission yet. No network call."""
+        return False
 
     # --- health -----------------------------------------------------------
 
@@ -318,8 +343,13 @@ class SourceAdapter(abc.ABC):
         redirect_uri: str,
         state: str,
         kind: str | None = None,
+        write: bool = False,
     ) -> AuthStart:
-        """Begin a browser sign-in. ``kind`` is a ``SourceAccount.Kind`` value."""
+        """Begin a browser sign-in. ``kind`` is a ``SourceAccount.Kind`` value.
+
+        ``write``: a source of the account is not read only, so ask for write
+        permissions as well.
+        """
         raise ConnectNotSupported(cls.type_key)
 
     @classmethod
@@ -338,7 +368,14 @@ class SourceAdapter(abc.ABC):
         raise ConnectNotSupported(cls.type_key)
 
     @classmethod
-    def admin_consent_url(cls, *, redirect_uri: str, state: str, tenant: str) -> str:
+    def admin_consent_url(
+        cls,
+        *,
+        redirect_uri: str,
+        state: str,
+        tenant: str,
+        write: bool = False,
+    ) -> str:
         """URL where a tenant admin grants consent (business accounts)."""
         raise ConnectNotSupported(cls.type_key)
 

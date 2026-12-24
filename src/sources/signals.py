@@ -74,13 +74,27 @@ def release_leased_originals(sender: Any, **kwargs: Any) -> None:
     release_leases()
 
 
+@receiver(
+    pre_delete,
+    sender="sources.SourceDrive",
+    dispatch_uid="sources_storage_paths_drive_deleted",
+)
+def keep_name_of_removed_drive(sender: Any, instance: Any, **kwargs: Any) -> None:
+    """Storage paths with this source as storage location still show its name."""
+    from sources.models import StoragePathTarget
+
+    StoragePathTarget.objects.filter(drive_id=instance.pk).update(
+        removed_drive_name=instance.name,
+    )
+
+
 # --- upload outbox (#45-#48) -----------------------------------------------
 
 
 @receiver(document_consumption_finished, dispatch_uid="sources_outbox_register")
 def register_upload(sender: Any, document: Any, **kwargs: Any) -> None:
-    """A new upload waits in the outbox until it is approved (#45)."""
-    if not conf.upload_enabled():
+    """A new upload may belong into a source (#45)."""
+    if not conf.enabled():
         return
     from sources.outbox import register_upload as register
 
@@ -99,7 +113,7 @@ def reevaluate_upload(sender: Any, document: Any, **kwargs: Any) -> None:
     dispatch_uid="sources_outbox_tags_changed",
 )
 def reevaluate_upload_on_tags(sender: Any, instance: Any, **kwargs: Any) -> None:
-    """Removing the inbox tag approves the upload (default approval mode)."""
+    """Removing the inbox tag releases the upload."""
     if kwargs.get("action") not in {"post_remove", "post_clear", "post_add"}:
         return
     if kwargs.get("reverse"):
@@ -110,7 +124,7 @@ def reevaluate_upload_on_tags(sender: Any, instance: Any, **kwargs: Any) -> None
 
 
 def _reevaluate(document_id: int | None) -> None:
-    if document_id is None or not conf.upload_enabled():
+    if document_id is None or not conf.enabled():
         return
     from sources.models import OutboxItem
     from sources.outbox import OPEN_STATUSES

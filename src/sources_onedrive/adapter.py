@@ -49,7 +49,6 @@ from sources.adapters import normalize_path
 from sources.exceptions import ItemNotFound
 from sources.exceptions import SourceUnavailable
 from sources.exceptions import UploadNotSupported
-from sources_onedrive import conf
 from sources_onedrive import discovery
 from sources_onedrive import oauth
 from sources_onedrive.client import GraphClient
@@ -565,20 +564,23 @@ class OneDriveAdapter(SourceAdapter):
     # ------------------------------------------------------------------
 
     def can_upload(self) -> bool:
-        return conf.upload_enabled()
+        return super().can_upload() and not self.needs_sign_in()
+
+    def needs_sign_in(self) -> bool:
+        return self.accepts_files and not oauth.may_write(self.drive.account)
 
     def upload(self, folder: str, name: str, file: Path) -> SourceItem:
         """Create a **new** file ``name`` in ``folder`` (source path).
 
         Conflict behavior is always "rename": an existing file with that
-        name stays untouched and the upload gets a new name. Needs
-        ``PAPERLESS_SOURCES_ONEDRIVE_UPLOAD`` (write permissions).
+        name stays untouched and the upload gets a new name. Needs a mode
+        that accepts files and write permissions.
         """
-        if not conf.upload_enabled():
-            msg = (
-                "Uploads to OneDrive are disabled "
-                "(PAPERLESS_SOURCES_ONEDRIVE_UPLOAD=false)."
-            )
+        if not self.accepts_files:
+            msg = "This source is read only."
+            raise UploadNotSupported(msg)
+        if self.needs_sign_in():
+            msg = "Sign in to the Microsoft account again to allow writing."
             raise UploadNotSupported(msg)
         if not name or "/" in name or "\\" in name or name in {".", ".."}:
             msg = f"Invalid file name: {name!r}"
@@ -674,10 +676,16 @@ class OneDriveAdapter(SourceAdapter):
         redirect_uri: str,
         state: str,
         kind: str | None = None,
+        write: bool = False,
     ) -> AuthStart:
         from sources.connect import AuthStart
 
-        started = oauth.start(redirect_uri=redirect_uri, state=state, kind=kind)
+        started = oauth.start(
+            redirect_uri=redirect_uri,
+            state=state,
+            kind=kind,
+            write=write,
+        )
         return AuthStart(
             authorize_url=started.authorize_url,
             session_data=started.session_data,
@@ -707,11 +715,19 @@ class OneDriveAdapter(SourceAdapter):
         )
 
     @classmethod
-    def admin_consent_url(cls, *, redirect_uri: str, state: str, tenant: str) -> str:
+    def admin_consent_url(
+        cls,
+        *,
+        redirect_uri: str,
+        state: str,
+        tenant: str,
+        write: bool = False,
+    ) -> str:
         return oauth.admin_consent_url(
             redirect_uri=redirect_uri,
             state=state,
             tenant=tenant,
+            write=write,
         )
 
     @classmethod

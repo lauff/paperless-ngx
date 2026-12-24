@@ -10,6 +10,7 @@ from sources.models import PendingItem
 from sources.models import PhotoCheckExemption
 from sources.models import SourceAccount
 from sources.models import SourceDrive
+from sources.models import StoragePathTarget
 from sources.models import SyncState
 
 
@@ -51,8 +52,8 @@ class PathRuleInline(admin.TabularInline):
 
 @admin.register(SourceDrive)
 class SourceDriveAdmin(admin.ModelAdmin):
-    list_display = ("name", "short_name", "kind", "account", "active", "priority")
-    list_filter = ("kind", "active", "photo_heuristic")
+    list_display = ("name", "short_name", "kind", "account", "active", "mode")
+    list_filter = ("kind", "active", "mode", "photo_heuristic")
     search_fields = ("name", "short_name", "external_id")
     inlines = (PathRuleInline,)
 
@@ -85,9 +86,15 @@ class PhotoCheckExemptionAdmin(admin.ModelAdmin):
     search_fields = ("external_id",)
 
 
+@admin.register(StoragePathTarget)
+class StoragePathTargetAdmin(admin.ModelAdmin):
+    list_display = ("storage_path", "location", "drive", "review")
+    list_filter = ("location", "review")
+
+
 @admin.register(OutboxItem)
 class OutboxItemAdmin(admin.ModelAdmin):
-    """Read-only: the outbox is driven by approvals and the upload task."""
+    """Read-only: the outbox is driven by the documents and the upload task."""
 
     list_display = ("document", "status", "drive", "folder", "file_name", "attempts")
     list_filter = ("status", "drive")

@@ -55,7 +55,7 @@ test('shows and copies the short name of a source', async ({
   await page.goto('/sources')
 
   await expect(page.locator('.short-name-hint')).toContainText(
-    'documents-work/{{ created_year }}/{{ title }}'
+    '/documents-work/*.pdf'
   )
   const renamed = page.locator('.drive', { hasText: 'Renamed' })
   await expect(renamed.locator('.drive-short-name code')).toHaveText(

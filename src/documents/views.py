@@ -289,6 +289,7 @@ from sources.access import local_original  # FORK(sources)
 from sources.access import open_original  # FORK(sources)
 from sources.access import original_size  # FORK(sources)
 from sources.operations import reject_file_operations  # FORK(sources)
+from sources.storage_paths import check_path_change  # FORK(sources)
 
 if settings.AUDIT_LOG_ENABLED:
     from auditlog.models import LogEntry
@@ -4268,6 +4269,13 @@ class StoragePathViewSet(PermissionsAwareDocumentCountMixin, ModelViewSet[Storag
             # Test action does not require object level permissions
             self.permission_classes = (IsAuthenticated, ViewDocumentsPermissions)
         return super().get_permissions()
+
+    # FORK(sources): begin, protect paths whose files go to a source
+    def perform_update(self, serializer):
+        check_path_change(self.request.user, serializer)
+        super().perform_update(serializer)
+
+    # FORK(sources): end
 
     def destroy(self, request, *args, **kwargs):
         """

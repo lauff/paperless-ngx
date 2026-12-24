@@ -129,6 +129,8 @@ class WindowsAgentAdapter(SourceAdapter):
         streaming=True,
         # only for enabled shares: the agent serves no others (#154)
         preview=True,
+        # set per folder in the agent, see services.update_shares
+        external_mode=True,
     )
 
     def __init__(self, drive: Any) -> None:
@@ -323,9 +325,9 @@ class WindowsAgentAdapter(SourceAdapter):
     # ------------------------------------------------------------------
 
     def can_upload(self) -> bool:
-        """Uploads go only to enabled shares the user allowed on the PC."""
+        """New files go only to enabled shares the user allowed on the PC."""
         share = self.share
-        if share is None:
+        if share is None or not super().can_upload():
             return False
         share.refresh_from_db(fields=["uploads_allowed", "state", "present"])
         return bool(

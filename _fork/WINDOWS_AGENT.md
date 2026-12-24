@@ -38,7 +38,7 @@ Pairing again with the same PC (e.g. after reinstalling the agent) keeps the dev
 
 ## 4. Uploads
 
-Documents added in Paperless (web, mobile apps, scanner, mail) can be written back as a **new** file ([UPLOADS.md](UPLOADS.md)). The target is chosen by Paperless' upload rules (storage path whose first segment is the source's short name). A Windows folder can be a target only if **uploads are allowed** for it in the agent; Paperless shows this as the badge **Uploads allowed** and cannot change it. The agent creates the file once, never replaces an existing one (`name (1).pdf` on conflict) and removes partial files on failure. While the PC is offline, the upload waits in the outbox.
+Documents added in Paperless (web, mobile apps, scanner, mail) can be written back as a **new** file ([UPLOADS.md](UPLOADS.md)). The target is chosen by the storage path, whose storage location is the source. A Windows folder can be a target only if **uploads are allowed** for it in the agent; Paperless shows this as the mode **Upload Only** and cannot change it. The agent creates the file once, never replaces an existing one (`name (1).pdf` on conflict) and removes partial files on failure. While the PC is offline, the upload waits in the outbox.
 
 ## 5. Remove a PC
 

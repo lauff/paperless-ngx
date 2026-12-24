@@ -29,6 +29,7 @@ from django.db.models import Q
 from django.utils import timezone
 from guardian.models import GroupObjectPermission
 from guardian.models import UserObjectPermission
+from guardian.shortcuts import get_objects_for_user
 
 from documents.models import Document
 from documents.permissions import PERMISSION_ACTIONS
@@ -94,6 +95,35 @@ def drives_of(user: User) -> QuerySet[SourceDrive]:
     return drives.filter(
         Q(account__owner=user) | Q(inherit_permissions=False, owner=user),
     )
+
+
+def selectable_drives(user: User) -> QuerySet[SourceDrive]:
+    """Drives the user may choose as storage location of a storage path (#187).
+
+    Those the user owns or has change permission on.
+    """
+    drives = drives_of(user)
+    if is_sources_admin(user):
+        return drives
+    changeable = {
+        model: get_objects_for_user(
+            user,
+            f"sources.change_{model._meta.model_name}",
+            model,
+            with_superuser=False,
+            accept_global_perms=False,
+        ).values("pk")
+        for model in (SourceAccount, SourceDrive)
+    }
+    return SourceDrive.objects.filter(
+        Q(pk__in=drives.values("pk"))
+        | Q(inherit_permissions=True, account__in=changeable[SourceAccount])
+        | Q(inherit_permissions=False, pk__in=changeable[SourceDrive]),
+    )
+
+
+def may_select(user: User, drive: SourceDrive) -> bool:
+    return selectable_drives(user).filter(pk=drive.pk).exists()
 
 
 def settings_holder(source: SourceAccount | SourceDrive) -> SourceAccount | SourceDrive:

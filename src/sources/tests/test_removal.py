@@ -17,6 +17,7 @@ from guardian.shortcuts import assign_perm
 
 from documents import bulk_edit
 from documents.models import Document
+from documents.models import StoragePath
 from documents.tasks import empty_trash
 from paperless_testing.factories import DocumentFactory
 from paperless_testing.factories import UserFactory
@@ -33,6 +34,7 @@ from sources.models import PendingItem
 from sources.models import SourceAccount
 from sources.models import SourceDrive
 from sources.models import SplitProgress
+from sources.models import StoragePathTarget
 from sources.sync import SyncRunner
 from sources.sync import lock_for
 from sources.testing.factories import DocumentLocationFactory
@@ -516,7 +518,15 @@ class TestApi:
             "documents_only_here": 2,
             "documents_stored": 1,
             "can_delete_documents": True,
+            "storage_paths": ["Invoices"],
         }
+        invoices = StoragePath.objects.create(name="Invoices", path="{{ title }}")
+        StoragePath.objects.create(name="Other", path="{{ title }}")
+        StoragePathTarget.objects.create(
+            storage_path=invoices,
+            location=StoragePathTarget.Location.SOURCE,
+            drive=drive,
+        )
         for path in (f"drives/{drive.pk}", f"accounts/{drive.account_id}"):
             response = admin_client.get(f"{API}/{path}/removal/")
             assert response.status_code == 200

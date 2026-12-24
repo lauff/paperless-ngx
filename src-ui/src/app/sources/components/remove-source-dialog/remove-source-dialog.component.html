@@ -12,6 +12,9 @@
         <li class="kept" i18n="@@sources.remove.kept">Documents that stay in any case, because Paperless itself has the original: <b>{{ counts.documents_stored }}</b></li>
       }
     </ul>
+    @if (counts.storage_paths?.length) {
+      <div class="alert alert-warning mt-3 mb-0 affected-storage-paths" i18n="@@sources.remove.storagePaths">These storage paths point to it: <b>{{ counts.storage_paths.join(', ') }}</b>. New files stay in Paperless until you select another storage location for them.</div>
+    }
     @if (counts.documents_only_here) {
       <div class="form-check mt-3">
         <input type="checkbox" class="form-check-input delete-documents" id="removeDeleteDocuments" [checked]="deleteDocuments()" (change)="deleteDocuments.set($any($event.target).checked)" [disabled]="!counts.can_delete_documents || saving()">

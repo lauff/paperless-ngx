@@ -97,8 +97,17 @@ class OAuthDummyAdapter(DummyAdapter):
     discovery_error: Exception | None = None
 
     @classmethod
-    def start_auth(cls, *, redirect_uri: str, state: str, kind: str | None = None):
-        cls.calls.append(("start", {"redirect_uri": redirect_uri, "kind": kind}))
+    def start_auth(
+        cls,
+        *,
+        redirect_uri: str,
+        state: str,
+        kind: str | None = None,
+        write: bool = False,
+    ):
+        cls.calls.append(
+            ("start", {"redirect_uri": redirect_uri, "kind": kind, "write": write}),
+        )
         return AuthStart(
             authorize_url=f"https://login.test/authorize?state={state}",
             session_data={"verifier": "v-123", "kind": kind},
@@ -118,7 +127,15 @@ class OAuthDummyAdapter(DummyAdapter):
         )
 
     @classmethod
-    def admin_consent_url(cls, *, redirect_uri: str, state: str, tenant: str) -> str:
+    def admin_consent_url(
+        cls,
+        *,
+        redirect_uri: str,
+        state: str,
+        tenant: str,
+        write: bool = False,
+    ) -> str:
+        cls.calls.append(("consent", {"write": write}))
         return f"https://login.test/{tenant}/adminconsent?state={state}"
 
     @classmethod
@@ -606,7 +623,8 @@ class TestConnect:
             {"state": state, "admin_consent": "True", "tenant": "contoso"},
         )
         assert response["Location"] == "/sources?admin_consent=ok"
-        assert not OAuthDummyAdapter.calls  # finish_auth not called
+        # finish_auth not called
+        assert OAuthDummyAdapter.calls == [("consent", {"write": False})]
 
     def test_admin_consent_error(self, admin_client: APIClient) -> None:
         response = admin_client.post(

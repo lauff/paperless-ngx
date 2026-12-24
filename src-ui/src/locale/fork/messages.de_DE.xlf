@@ -266,14 +266,6 @@
         <source>(source &quot;<x id="INTERPOLATION" equiv-text="{{ share.drive_name }}"/>&quot;)</source>
         <target state="translated">(Quelle „<x id="INTERPOLATION" equiv-text="{{ share.drive_name }}"/>“)</target>
       </trans-unit>
-      <trans-unit id="sources.agent.share.uploads" datatype="html">
-        <source>Uploads allowed</source>
-        <target state="translated">Uploads erlaubt</target>
-      </trans-unit>
-      <trans-unit id="sources.agent.share.uploadsHint" datatype="html">
-        <source>Set on the PC; Paperless rules decide which uploads go here.</source>
-        <target state="translated">Wird auf dem PC festgelegt; Paperless-Regeln bestimmen, welche Uploads hier landen.</target>
-      </trans-unit>
       <trans-unit id="sources.agent.shareMissing" datatype="html">
         <source>The PC no longer shares this folder.</source>
         <target state="translated">Der PC gibt diesen Ordner nicht mehr frei.</target>
@@ -426,6 +418,42 @@
         <source><x id="path" equiv-text="item.path"/> will be indexed again with the next sync.</source>
         <target state="translated"><x id="path" equiv-text="item.path"/> wird bei der nächsten Synchronisation wieder indiziert.</target>
       </trans-unit>
+      <trans-unit id="sources.location.current" datatype="html">
+        <source>Current location</source>
+        <target state="translated">Bisheriger Ort</target>
+      </trans-unit>
+      <trans-unit id="sources.location.currentHint" datatype="html">
+        <source>Files stay in their source, or in Paperless.</source>
+        <target state="translated">Dateien bleiben in ihrer Quelle bzw. in Paperless.</target>
+      </trans-unit>
+      <trans-unit id="sources.location.locked" datatype="html">
+        <source>Only users who may change this source can change the path and the storage location.</source>
+        <target state="translated">Pfad und Ablageort können nur Benutzer ändern, die diese Quelle bearbeiten dürfen.</target>
+      </trans-unit>
+      <trans-unit id="sources.location.paperlessHint" datatype="html">
+        <source>Files are stored by Paperless itself.</source>
+        <target state="translated">Dateien werden in der eigenen Ablage von Paperless gespeichert.</target>
+      </trans-unit>
+      <trans-unit id="sources.location.readOnlyHint" datatype="html">
+        <source>Paperless may only read this source. Change its mode on the Sources page so that files can be stored there.</source>
+        <target state="translated">Paperless darf diese Quelle nur lesen. Ändere ihren Modus auf der Seite „Quellen“, damit dort Dateien abgelegt werden können.</target>
+      </trans-unit>
+      <trans-unit id="sources.location.removed" datatype="html">
+        <source><x id="name" equiv-text="target.drive_name"/> (removed)</source>
+        <target state="translated"><x id="name" equiv-text="target.drive_name"/> (entfernt)</target>
+      </trans-unit>
+      <trans-unit id="sources.location.removedHint" datatype="html">
+        <source>This source was removed. Files stay where they are until another storage location is selected.</source>
+        <target state="translated">Diese Quelle wurde entfernt. Dateien bleiben, wo sie sind, bis ein anderer Ablageort gewählt wird.</target>
+      </trans-unit>
+      <trans-unit id="sources.location.sourceHint" datatype="html">
+        <source>Files are stored in this source, in the folder given by the path.</source>
+        <target state="translated">Dateien werden in dieser Quelle abgelegt, im Ordner, den der Pfad angibt.</target>
+      </trans-unit>
+      <trans-unit id="sources.location.title" datatype="html">
+        <source>Storage location</source>
+        <target state="translated">Ablageort</target>
+      </trans-unit>
       <trans-unit id="sources.locations.deleted" datatype="html">
         <source>deleted in source</source>
         <target state="translated">in der Quelle gelöscht</target>
@@ -473,6 +501,34 @@
       <trans-unit id="sources.locations.unreachable" datatype="html">
         <source>unreachable</source>
         <target state="translated">nicht erreichbar</target>
+      </trans-unit>
+      <trans-unit id="sources.mode.label" datatype="html">
+        <source>Mode:</source>
+        <target state="translated">Modus:</target>
+      </trans-unit>
+      <trans-unit id="sources.mode.moveRename" datatype="html">
+        <source>Move-Rename</source>
+        <target state="translated">Verschieben und umbenennen</target>
+      </trans-unit>
+      <trans-unit id="sources.mode.moveRenameDelete" datatype="html">
+        <source>Move-Rename-Delete</source>
+        <target state="translated">Verschieben, umbenennen und löschen</target>
+      </trans-unit>
+      <trans-unit id="sources.mode.readOnly" datatype="html">
+        <source>Read Only</source>
+        <target state="translated">Nur lesen</target>
+      </trans-unit>
+      <trans-unit id="sources.mode.setOnPc" datatype="html">
+        <source>Mode of the source, set on the PC</source>
+        <target state="translated">Modus der Quelle, wird auf dem PC festgelegt</target>
+      </trans-unit>
+      <trans-unit id="sources.mode.signIn" datatype="html">
+        <source>Paperless needs write permission for this.</source>
+        <target state="translated">Paperless braucht dafür Schreibrechte.</target>
+      </trans-unit>
+      <trans-unit id="sources.mode.uploadOnly" datatype="html">
+        <source>Upload Only</source>
+        <target state="translated">Nur Upload</target>
       </trans-unit>
       <trans-unit id="sources.own.info" datatype="html">
         <source>Your accounts and sources. You decide who may view and edit their documents. Everything else is managed by an admin.</source>
@@ -619,8 +675,8 @@
         <target state="translated">Umbenennen</target>
       </trans-unit>
       <trans-unit id="sources.page.renameHint" datatype="html">
-        <source>The short name <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ drive.short_name }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> used in workflow and storage paths stays the same.</source>
-        <target state="translated">Der Kurzname <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ drive.short_name }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> in Workflow- und Speicherpfaden bleibt gleich.</target>
+        <source>The short name <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ drive.short_name }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> used in workflows and filters stays the same.</source>
+        <target state="translated">Der Kurzname <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ drive.short_name }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> in Workflows und Filtern bleibt gleich.</target>
       </trans-unit>
       <trans-unit id="sources.page.retryFailedError" datatype="html">
         <source>The failed files could not be queued again.</source>
@@ -639,8 +695,8 @@
         <target state="translated">Kopiert</target>
       </trans-unit>
       <trans-unit id="sources.page.shortNameHint" datatype="html">
-        <source>The short name tells Paperless which source is meant. Put it first in a storage path to store uploads there, for example <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ example }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/></source>
-        <target state="translated">Am Kurznamen erkennt Paperless, welche Quelle gemeint ist. Stelle ihn an den Anfang eines Speicherpfads, um Uploads dort abzulegen, zum Beispiel <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ example }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/></target>
+        <source>The short name tells Paperless which source is meant in the paths of workflows and filters, for example <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ example }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/></source>
+        <target state="translated">Am Kurznamen erkennt Paperless in den Pfaden von Workflows und Filtern, welche Quelle gemeint ist, zum Beispiel <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ example }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/></target>
       </trans-unit>
       <trans-unit id="sources.page.sources" datatype="html">
         <source>Sources</source>
@@ -998,9 +1054,37 @@
         <source>&quot;<x id="name" equiv-text="name"/>&quot; and its documents are being removed in the background.</source>
         <target state="translated">„<x id="name" equiv-text="name"/>“ und die zugehörigen Dokumente werden im Hintergrund entfernt.</target>
       </trans-unit>
+      <trans-unit id="sources.remove.storagePaths" datatype="html">
+        <source>These storage paths point to it: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ counts.storage_paths.join(&apos;, &apos;) }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/>. New files stay in Paperless until you select another storage location for them.</source>
+        <target state="translated">Diese Speicherpfade zeigen darauf: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ counts.storage_paths.join(&apos;, &apos;) }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/>. Neue Dateien bleiben in Paperless, bis du dort einen anderen Ablageort wählst.</target>
+      </trans-unit>
       <trans-unit id="sources.remove.summaryFailed" datatype="html">
         <source>The affected documents could not be determined. If you continue, all documents stay in Paperless, but lose their original.</source>
         <target state="translated">Die betroffenen Dokumente konnten nicht ermittelt werden. Beim Entfernen bleiben alle Dokumente in Paperless, verlieren aber ihr Original.</target>
+      </trans-unit>
+      <trans-unit id="sources.review.convert" datatype="html">
+        <source>Convert</source>
+        <target state="translated">Umstellen</target>
+      </trans-unit>
+      <trans-unit id="sources.review.converted" datatype="html">
+        <source>Converted:</source>
+        <target state="translated">Umgestellt:</target>
+      </trans-unit>
+      <trans-unit id="sources.review.done" datatype="html">
+        <source>Done</source>
+        <target state="translated">Erledigt</target>
+      </trans-unit>
+      <trans-unit id="sources.review.intro" datatype="html">
+        <source>Storage paths used to select a source with its short name at the beginning. Now each storage path has its own storage location.</source>
+        <target state="translated">Bisher wählte der Kurzname am Anfang eines Speicherpfads die Quelle aus. Jetzt hat jeder Speicherpfad einen eigenen Ablageort.</target>
+      </trans-unit>
+      <trans-unit id="sources.review.keep" datatype="html">
+        <source>Leave as it is</source>
+        <target state="translated">So lassen</target>
+      </trans-unit>
+      <trans-unit id="sources.review.title" datatype="html">
+        <source>Check storage paths</source>
+        <target state="translated">Speicherpfade prüfen</target>
       </trans-unit>
       <trans-unit id="sources.rules.add" datatype="html">
         <source>Add rule</source>
@@ -1170,10 +1254,6 @@
         <source>No include rule matches.</source>
         <target state="translated">Keine Einschluss-Regel passt.</target>
       </trans-unit>
-      <trans-unit id="sources.upload.approve" datatype="html">
-        <source>Upload now</source>
-        <target state="translated">Jetzt hochladen</target>
-      </trans-unit>
       <trans-unit id="sources.upload.approveFailed" datatype="html">
         <source>The upload could not be started.</source>
         <target state="translated">Der Upload konnte nicht gestartet werden.</target>
@@ -1187,12 +1267,8 @@
         <target state="translated">nicht möglich</target>
       </trans-unit>
       <trans-unit id="sources.upload.hintInbox" datatype="html">
-        <source>The file is written once into the source as soon as no inbox tag is left. The storage path decides the target; afterwards Paperless never changes the file.</source>
-        <target state="translated">Die Datei wird einmalig in die Quelle geschrieben, sobald kein Posteingangs-Tag mehr gesetzt ist. Das Ziel bestimmt der Speicherpfad; danach ändert Paperless die Datei nie mehr.</target>
-      </trans-unit>
-      <trans-unit id="sources.upload.hintManual" datatype="html">
-        <source>The file is written once into the source after approval. The storage path decides the target; afterwards Paperless never changes the file.</source>
-        <target state="translated">Die Datei wird nach der Freigabe einmalig in die Quelle geschrieben. Das Ziel bestimmt der Speicherpfad; danach ändert Paperless die Datei nie mehr.</target>
+        <source>The file is stored in the source as soon as no inbox tag is left. The storage path decides the target.</source>
+        <target state="translated">Die Datei wird in der Quelle abgelegt, sobald kein Posteingangs-Tag mehr gesetzt ist. Das Ziel bestimmt der Speicherpfad.</target>
       </trans-unit>
       <trans-unit id="sources.upload.queued" datatype="html">
         <source>queued</source>
@@ -1215,8 +1291,8 @@
         <target state="translated">wird hochgeladen</target>
       </trans-unit>
       <trans-unit id="sources.upload.waiting" datatype="html">
-        <source>waiting for approval</source>
-        <target state="translated">wartet auf Freigabe</target>
+        <source>waiting</source>
+        <target state="translated">wartet</target>
       </trans-unit>
     </body>
   </file>

@@ -491,7 +491,9 @@ class TestBeatSchedule:
         assert entry["schedule"].minute == set(range(0, 60, 10))
         assert entry["schedule"].hour == {2}
         assert entry["options"]["expires"] < 5 * 60
-        assert parse_sources_beat_schedule("disable") == {}
+        assert list(parse_sources_beat_schedule("disable")) == [
+            "Upload approved documents to sources",
+        ]
 
     def test_task_names_resolve(self) -> None:
         from paperless.celery import app

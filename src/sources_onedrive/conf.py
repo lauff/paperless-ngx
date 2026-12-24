@@ -36,10 +36,6 @@ def tenant() -> str:
     return str(_get("TENANT", "common")) or "common"
 
 
-def upload_enabled() -> bool:
-    return bool(_get("UPLOAD", default=False))
-
-
 def max_retries() -> int:
     return max(1, int(_get("MAX_RETRIES", 5)))
 
@@ -61,9 +57,9 @@ def configured() -> bool:
     return bool(client_id())
 
 
-def scopes() -> list[str]:
-    """Delegated permissions requested at sign-in."""
-    data = WRITE_SCOPES if upload_enabled() else READ_SCOPES
+def scopes(*, write: bool = False) -> list[str]:
+    """Delegated permissions to request; ``write`` if files may be changed."""
+    data = WRITE_SCOPES if write else READ_SCOPES
     return [*data, *BASE_SCOPES]
 
 

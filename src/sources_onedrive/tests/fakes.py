@@ -36,4 +36,5 @@ class MemoryDrive:
     root_path: str = "/"
     web_url: str = ""
     pk: int | None = None
+    mode: str = "read_only"
     extra: dict[str, Any] = field(default_factory=dict)

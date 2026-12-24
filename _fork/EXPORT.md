@@ -13,7 +13,8 @@ the two commands (marked `# FORK(sources)`).
 | Originals of indexed documents                               | **Not exported** by default; the manifest keeps the reference. With `--include-external-originals`: fetched once |
 | Source accounts                                              | Yes, **without credentials**                                                                                     |
 | Owner and permissions of accounts and drives                 | Yes, including whether they are confirmed and inherited                                                          |
-| Drives, path rules, ignored files, photo check exemptions    | Yes                                                                                                              |
+| Drives, path rules, ignored files, photo check exemptions    | Yes. Drives from an export made before the modes existed become Read Only                                        |
+| Storage locations of storage paths                           | Yes                                                                                                              |
 | Document locations (drive, external ID, path, hashes, state) | Yes, also those of trashed documents                                                                             |
 | Sync state                                                   | Yes, **without cursor**                                                                                          |
 | Windows agent PCs and their shared folders                   | Yes, PCs **without device tokens**; pairing codes are not exported                                               |

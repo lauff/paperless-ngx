@@ -14,6 +14,7 @@ import { IfPermissionsDirective } from 'src/app/directives/if-permissions.direct
 import { SortableDirective } from 'src/app/directives/sortable.directive'
 import { PermissionType } from 'src/app/services/permissions.service'
 import { StoragePathService } from 'src/app/services/rest/storage-path.service'
+import { StorageLocationsService } from 'src/app/sources/services/storage-locations.service' // FORK(sources)
 import { ManagementListComponent } from '../management-list.component'
 
 @Component({
@@ -42,6 +43,10 @@ export class StoragePathListComponent extends ManagementListComponent<StoragePat
     this.typeName = $localize`storage path`
     this.typeNamePlural = $localize`storage paths`
     this.permissionType = PermissionType.StoragePath
+    // FORK(sources): begin, where the files go
+    const locations = inject(StorageLocationsService)
+    locations.load()
+    // FORK(sources): end
     this.extraColumns = [
       {
         key: 'path',
@@ -52,6 +57,14 @@ export class StoragePathListComponent extends ManagementListComponent<StoragePat
           return `${c.path?.slice(0, 49)}${c.path?.length > 50 ? '...' : ''}`
         },
       },
+      // FORK(sources): begin, where the files go
+      {
+        key: 'storage_location',
+        name: $localize`:@@sources.location.title:Storage location`,
+        hideOnMobile: true,
+        valueFn: (c: StoragePath) => locations.label(c.id),
+      },
+      // FORK(sources): end
     ]
   }
 

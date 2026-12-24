@@ -26,7 +26,6 @@ def _onedrive_settings(settings: Settings, tmp_path: Path) -> None:
     settings.SOURCES_ONEDRIVE_CLIENT_ID = "test-client-id"
     settings.SOURCES_ONEDRIVE_CLIENT_SECRET = "test-client-secret"
     settings.SOURCES_ONEDRIVE_TENANT = "common"
-    settings.SOURCES_ONEDRIVE_UPLOAD = False
     settings.SOURCES_ONEDRIVE_MAX_RETRIES = 4
     settings.SOURCES_ONEDRIVE_MAX_RETRY_WAIT = 120
     settings.DATA_DIR = tmp_path / "data"
@@ -39,10 +38,14 @@ def sleeps() -> list[float]:
     return []
 
 
-def memory_account(fake: FakeAccount) -> MemoryAccount:
+def memory_account(fake: FakeAccount, *, write: bool = False) -> MemoryAccount:
     """Credentials as stored after a sign-in of ``fake`` (refresh token only)."""
     return MemoryAccount(
-        {"refresh_token": fake.refresh_token, "token_tenant": "common"},
+        {
+            "refresh_token": fake.refresh_token,
+            "token_tenant": "common",
+            "scope": "Files.ReadWrite.All" if write else "Files.Read.All",
+        },
     )
 
 

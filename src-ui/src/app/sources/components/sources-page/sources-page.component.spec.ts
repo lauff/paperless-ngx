@@ -19,6 +19,7 @@ import {
   SourceDrive,
   nameKey,
 } from '../../data/sources'
+import { SourceMode } from '../../data/storage-location'
 import { SourcesService } from '../../services/sources.service'
 import { WindowsAgentService } from '../../services/windows-agent.service'
 import { AddSourceDialogComponent } from '../add-source-dialog/add-source-dialog.component'
@@ -279,28 +280,96 @@ describe('SourcesPageComponent', () => {
       expect(component.copiedShortName()).toBeNull()
     })
 
-    it('explains it with a storage path of a source that takes uploads', () => {
+    it('explains it with a path filter', () => {
       create()
       const hint = () => fixture.debugElement.query(By.css('.short-name-hint'))
-      // no source takes uploads: any short name will do
-      expect(hint().nativeElement.textContent).toContain(
-        'documents/{{ created_year }}/{{ title }}'
-      )
-      component.adapters.set([
-        adapters[0],
-        {
-          ...adapters[1],
-          capabilities: { ...adapters[1].capabilities, upload: true },
-        },
-      ])
-      component.drives.set([named[0], { ...named[1], active: true }])
-      fixture.detectChanges()
-      expect(hint().nativeElement.textContent).toContain(
-        'finance-old/{{ created_year }}/{{ title }}'
-      )
+      expect(hint().nativeElement.textContent).toContain('/documents/*.pdf')
       component.drives.set([])
       fixture.detectChanges()
       expect(hint()).toBeNull()
+    })
+  })
+
+  describe('modes', () => {
+    const modes: SourceMode[] = ['read_only', 'upload_only', 'move_rename']
+    const row = () => fixture.debugElement.query(By.css('.drive-mode'))
+    const setup = (
+      drive: Partial<SourceDrive>,
+      capabilities: Partial<SourceAdapterType['capabilities']>
+    ) => {
+      ;(service.adapters as jest.Mock).mockReturnValue(
+        of(
+          adapters.map((a) => ({
+            ...a,
+            capabilities: { ...a.capabilities, ...capabilities },
+          }))
+        )
+      )
+      ;(service.listDrives as jest.Mock).mockReturnValue(
+        of([{ ...drives[0], mode: 'read_only', ...drive }])
+      )
+      create()
+    }
+    const choose = (mode: SourceMode) => {
+      const select = row().query(By.css('select')).nativeElement
+      select.value = mode
+      select.dispatchEvent(new Event('change'))
+      fixture.detectChanges()
+      return select as HTMLSelectElement
+    }
+
+    it('offers the modes of the adapter and saves the selected one', () => {
+      setup({}, { modes })
+      expect(
+        row()
+          .queryAll(By.css('option'))
+          .map((o) => o.nativeElement.textContent)
+      ).toEqual(['Read Only', 'Upload Only', 'Move-Rename'])
+      const update = jest
+        .spyOn(service, 'updateDrive')
+        .mockReturnValue(
+          of({ ...drives[0], mode: 'upload_only', mode_needs_sign_in: true })
+        )
+      choose('upload_only')
+      expect(update).toHaveBeenCalledWith(drives[0].id, { mode: 'upload_only' })
+      expect(component.drives()[0].mode).toBe('upload_only')
+      // write permission is missing: sign in again
+      const connect = jest.spyOn(component, 'reauthenticate').mockReturnValue()
+      row().query(By.css('.mode-reauth')).nativeElement.click()
+      expect(connect).toHaveBeenCalledWith(
+        accounts.find((a) => a.id === drives[0].account)
+      )
+    })
+
+    it('keeps the mode if saving fails', () => {
+      setup({}, { modes })
+      jest
+        .spyOn(service, 'updateDrive')
+        .mockReturnValue(throwError(() => new Error('no')))
+      const error = jest.spyOn(toast, 'showError')
+      const select = choose('move_rename')
+      expect(error).toHaveBeenCalled()
+      expect(select.value).toBe('read_only')
+      expect(component.drives()[0].mode).toBe('read_only')
+    })
+
+    it('only shows the mode where it cannot be changed here', () => {
+      setup({ mode: 'upload_only' }, { modes, external_mode: true })
+      expect(row().query(By.css('select'))).toBeNull()
+      const badge = row().query(By.css('.mode-badge')).nativeElement
+      expect(badge.textContent).toBe('Upload Only')
+      expect(badge.title).toContain('set on the PC')
+      expect(component.modesOf({ ...drives[0], mode: undefined })).toBeNull()
+    })
+
+    it('shows a mode the adapter no longer supports', () => {
+      setup({ mode: 'move_rename_delete' }, { modes: ['read_only'] })
+      expect(row().query(By.css('select')).nativeElement.value).toBe(
+        'move_rename_delete'
+      )
+      component.adapters.set([adapters[0]])
+      fixture.detectChanges()
+      expect(row().query(By.css('.mode-badge')).nativeElement.title).toBe('')
     })
   })
 

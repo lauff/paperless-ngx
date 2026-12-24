@@ -15,6 +15,8 @@ from sources.views import PathRuleViewSet
 from sources.views import SourceAccountViewSet
 from sources.views import SourceDriveViewSet
 from sources.views import SourcesStatusView
+from sources.views import StoragePathsView
+from sources.views import StoragePathView
 
 app_name = "sources"
 
@@ -47,6 +49,12 @@ urlpatterns = [
         "documents/<int:document_id>/upload/",
         DocumentUploadView.as_view(),
         name="document-upload",
+    ),
+    path("storage-paths/", StoragePathsView.as_view(), name="storage-paths"),
+    path(
+        "storage-paths/<int:pk>/",
+        StoragePathView.as_view(),
+        name="storage-path",
     ),
     path("onedrive/", include("sources_onedrive.urls")),
     path("agent/", include("sources_windows_agent.urls")),

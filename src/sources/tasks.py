@@ -72,7 +72,7 @@ def upload_document(self, item_id: int) -> str:
     retried by the task; other source errors leave the item ``queued`` for
     the next ``process_outbox`` run.
     """
-    if not conf.upload_enabled():
+    if not conf.enabled():
         return "disabled"
     from sources import outbox
 
@@ -91,7 +91,7 @@ def upload_document(self, item_id: int) -> str:
 @shared_task
 def process_outbox() -> dict[str, int]:
     """Periodic: approvals without signal, retries, crashed uploads."""
-    if not conf.upload_enabled():
+    if not conf.enabled():
         return {}
     from sources import outbox
 

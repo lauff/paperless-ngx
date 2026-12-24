@@ -346,7 +346,10 @@ def update_shares(
             share.name = str(entry.get("name") or share_id)[:256]
             share.native_root = str(entry.get("native_root") or "")[:1024]
             share.file_system = str(entry.get("file_system") or "")[:32]
-            share.uploads_allowed = entry.get("uploads_allowed") is True
+            uploads_allowed = entry.get("uploads_allowed") is True
+            if share.uploads_allowed != uploads_allowed:
+                share.uploads_allowed = uploads_allowed
+                _apply_mode(share)
             share.present = True
             share.last_reported = now
             share.save()
@@ -356,6 +359,24 @@ def update_shares(
                 share.present = False
                 share.save(update_fields=["present"])
     return sorted(existing.values(), key=lambda s: (s.name, s.pk))
+
+
+def reported_mode(share: AgentShare) -> str:
+    return (
+        SourceDrive.Mode.UPLOAD_ONLY
+        if share.uploads_allowed
+        else SourceDrive.Mode.READ_ONLY
+    )
+
+
+def _apply_mode(share: AgentShare) -> None:
+    """The user changed the setting on the PC: it decides the mode (#187).
+
+    Only a change counts: after the update a folder may be read only although
+    the PC allows uploads, because uploads were switched off on the server.
+    """
+    if share.drive_id is not None:
+        SourceDrive.objects.filter(pk=share.drive_id).update(mode=reported_mode(share))
 
 
 def _drive_name(share: AgentShare) -> str:
@@ -403,6 +424,7 @@ def enable_share(
                 root_path="/",
                 name=drive_name,
                 short_name=short_name or unique_short_name(drive_name),
+                mode=reported_mode(share),
             )
             share.drive = drive
             share.save(update_fields=["drive"])
@@ -576,7 +598,7 @@ def share_access(device_pk: int, share_id: str) -> ShareAccess:
     )
     return ShareAccess(
         enabled=enabled,
-        uploads_allowed=enabled and share.uploads_allowed,
+        uploads_allowed=enabled and share.uploads_allowed and share.drive.accepts_files,
     )
 
 

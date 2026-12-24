@@ -1,4 +1,5 @@
 // Data models of the fork's /api/sources/ endpoints (see _fork/API.md).
+import { SourceMode } from './storage-location'
 
 export type RuleKind = 'include' | 'exclude'
 
@@ -22,6 +23,10 @@ export interface SourceCapabilities {
   streaming: boolean
   preview: boolean
   interactive_auth: boolean
+  /** What the source supports */
+  modes?: SourceMode[]
+  /** Set outside Paperless (Windows: on the PC) */
+  external_mode?: boolean
 }
 
 export interface SourceAdapterType {
@@ -137,6 +142,10 @@ export interface SourceDrive {
   short_name?: string
   web_url?: string
   active?: boolean
+  /** What Paperless may do with the files (#187) */
+  mode?: SourceMode
+  /** The mode needs permissions the account does not have yet */
+  mode_needs_sign_in?: boolean
   case_sensitive?: boolean
   photo_heuristic?: boolean
   health?: DriveHealth
@@ -224,6 +233,8 @@ export interface RemovalSummary {
   documents_only_here: number
   documents_stored: number
   can_delete_documents: boolean
+  /** Names of storage paths whose storage location is removed */
+  storage_paths?: string[]
 }
 
 export interface AvailableDrive {
@@ -308,9 +319,6 @@ export interface DocumentLocation {
 /** Outbox state of an uploaded document (see _fork/UPLOADS.md) */
 export interface DocumentUpload {
   status: 'waiting' | 'queued' | 'uploading' | 'done' | 'failed'
-  /** Approval mode: inbox, immediate or manual */
-  approval: string
-  approved: boolean
   /** /<drive short name>/<path>: preview while waiting, the uploaded file afterwards */
   target: string | null
   drive: number | null
