@@ -27,6 +27,10 @@ export interface SourceCapabilities {
   modes?: SourceMode[]
   /** Set outside Paperless (Windows: on the PC) */
   external_mode?: boolean
+  /** Deleted files go to a recycle bin of the source */
+  recycle_bin?: boolean
+  /** A trash folder can be set for deleted files */
+  trash_folder?: boolean
 }
 
 export interface SourceAdapterType {
@@ -146,6 +150,8 @@ export interface SourceDrive {
   mode?: SourceMode
   /** The mode needs permissions the account does not have yet */
   mode_needs_sign_in?: boolean
+  /** For deleted files, where there is no recycle bin; empty = off */
+  trash_folder?: string
   case_sensitive?: boolean
   photo_heuristic?: boolean
   health?: DriveHealth
@@ -374,6 +380,45 @@ export interface FileChangeSummary {
   limit: number
 }
 
+/** What deleting a document does with its file in a source (#194) */
+export type DeleteOutcome = 'keep' | 'recycle_bin' | 'trash_folder' | 'gone'
+
+export type DeletedFileStatus =
+  'collected' | 'confirm' | 'queued' | 'running' | 'done' | 'failed'
+
+export type DeletedFilePlace =
+  'source' | 'recycle_bin' | 'trash_folder' | 'gone'
+
+/** The file of a restored document that is not back yet */
+export interface DeletedFile {
+  status: DeletedFileStatus
+  place: DeletedFilePlace
+  path: string
+  error: string
+  can_retry: boolean
+}
+
+/** The file of a deleted document that waits for an admin */
+export interface FileDeletion {
+  document: number
+  title: string
+  drive: number
+  drive_name: string
+  path: string
+  status: DeletedFileStatus
+  place: DeletedFilePlace
+  wanted: 'deleted' | 'restored' | 'purged'
+  removes_to: DeleteOutcome
+  error: string
+  created: string
+}
+
+export interface FileDeletionSummary {
+  waiting: number
+  failed: number
+  limit: number
+}
+
 export type FileChangeSelection = { documents: number[] } | { all: true }
 
 export interface DocumentSources {
@@ -386,12 +431,21 @@ export interface DocumentSources {
   locations: DocumentLocation[]
   /** null if nothing is planned and nothing happened yet */
   file_operation: FileOperation | null
+  /** Only if the file is not where it belongs after restoring the document */
+  deleted_file?: DeletedFile | null
+  on_delete?: DeleteOutcome
 }
 
 export interface IndexedDocuments {
   /** The requested documents whose original lives only in a source */
   indexed: number[]
   blocked_operations: string[]
+  /** Those whose file is deleted together with them */
+  deleted_with_file?: number[]
+  /** Of these, those that go to no recycle bin or trash folder */
+  deleted_for_good?: number[]
+  /** Whether there is any source that deletes files with their documents */
+  sources_delete_files?: boolean
 }
 
 export interface Paginated<T> {

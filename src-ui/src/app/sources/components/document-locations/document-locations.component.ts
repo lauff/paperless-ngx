@@ -7,11 +7,13 @@ import {
   signal,
 } from '@angular/core'
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
+import { Observable } from 'rxjs'
 import { BootstrapIconComponent } from 'src/app/components/common/bootstrap-icon/bootstrap-icon.component'
 import { ConfirmDialogComponent } from 'src/app/components/common/confirm-dialog/confirm-dialog.component'
 import { PermissionsService } from 'src/app/services/permissions.service'
 import { ToastService } from 'src/app/services/toast.service'
 import {
+  DeletedFile,
   DocumentLocation,
   DocumentSources,
   FileOperation,
@@ -120,11 +122,31 @@ export class DocumentLocationsComponent {
     }
   }
 
+  deletedHint(file: DeletedFile): string {
+    if (file.status !== 'failed') return file.error
+    switch (file.place) {
+      case 'recycle_bin':
+        return $localize`:@@sources.deleted.byHand:The file is in the recycle bin of its source and has to be restored there. Paperless then connects it to this document again.`
+      case 'gone':
+        return $localize`:@@sources.deleted.gone:The file was deleted for good. Text and metadata of the document are kept.`
+      default:
+        return file.error
+    }
+  }
+
+  retryDeleted() {
+    this.retryWith((id) => this.sourcesService.retryDeletedFile(id))
+  }
+
   retry() {
+    this.retryWith((id) => this.sourcesService.retryFileOperation(id))
+  }
+
+  private retryWith(start: (id: number) => Observable<unknown>) {
     const id = this.documentId()
     if (!id) return
     this.retrying.set(true)
-    this.sourcesService.retryFileOperation(id).subscribe({
+    start(id).subscribe({
       next: () => {
         this.retrying.set(false)
         this.load(id)

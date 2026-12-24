@@ -1,4 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core'
+import { ConfirmDialogComponent } from 'src/app/components/common/confirm-dialog/confirm-dialog.component'
+import { IndexedDocuments } from '../data/sources'
 import { SourcesService } from './sources.service'
 
 /** Larger explicit selections are left to the backend check */
@@ -71,6 +73,47 @@ export class SourcesSelectionService {
     return this.blocks(selected, operation, allSelected)
       ? $localize`:@@sources.bulk.blocked:Not available: the selection contains documents indexed from a source. Paperless never changes their originals.`
       : null
+  }
+
+  /**
+   * Adds to the dialog for deleting ``selected`` what happens to files in the
+   * sources (#194). Its buttons wait for the answer.
+   */
+  noteDeletion(
+    dialog: ConfirmDialogComponent,
+    selected: Set<number>,
+    allSelected = false
+  ) {
+    const unknown = allSelected || selected.size > MAX_CHECKED_SELECTION
+    dialog.buttonsEnabled.set(false)
+    this.sourcesService
+      .indexedDocuments(unknown ? [] : Array.from(selected))
+      .subscribe({
+        next: (result) => {
+          const note = unknown
+            ? this.unknownDeletionNote(result)
+            : this.deletionNote(result)
+          if (note) dialog.message = `${dialog.message} ${note}`
+          dialog.buttonsEnabled.set(true) // also shows the changed text
+        },
+        error: () => dialog.buttonsEnabled.set(true),
+      })
+  }
+
+  private unknownDeletionNote(result: IndexedDocuments): string {
+    return result.sources_delete_files
+      ? $localize`:@@sources.bulk.deleteUnknown:Files in sources with the mode Move-Rename-Delete are deleted as well.`
+      : ''
+  }
+
+  private deletionNote(result: IndexedDocuments): string {
+    const files = result.deleted_with_file?.length ?? 0
+    if (!files) return ''
+    const forGood = result.deleted_for_good?.length ?? 0
+    const note = $localize`:@@sources.bulk.deleteFiles:Files that are deleted in their sources as well: ${files}:count:.`
+    return forGood
+      ? `${note} ${$localize`:@@sources.bulk.deleteForGood:Of these, deleted for good without a recycle bin: ${forGood}:count:.`}`
+      : note
   }
 
   private load(key: string, ids: number[]) {

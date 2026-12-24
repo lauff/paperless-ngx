@@ -33,7 +33,11 @@ import {
   nameErrorMessage,
   nameKey,
 } from '../../data/sources'
-import { SourceMode, modeLabel } from '../../data/storage-location'
+import {
+  DEFAULT_TRASH_FOLDER,
+  SourceMode,
+  modeLabel,
+} from '../../data/storage-location'
 import { WINDOWS_AGENT_ADAPTER } from '../../data/windows-agent'
 import { SourcesService } from '../../services/sources.service'
 import { AddSourceDialogComponent } from '../add-source-dialog/add-source-dialog.component'
@@ -41,6 +45,7 @@ import { DriveRulesDialogComponent } from '../drive-rules-dialog/drive-rules-dia
 import { ProblemsDialogComponent } from '../problems-dialog/problems-dialog.component'
 import { RemoveSourceDialogComponent } from '../remove-source-dialog/remove-source-dialog.component'
 import { FileChangesComponent } from '../file-changes/file-changes.component'
+import { FileDeletionsComponent } from '../file-deletions/file-deletions.component'
 import { SourceOwnerComponent } from '../source-owner/source-owner.component'
 import { openPermissionsDialog } from '../source-permissions-dialog/open-permissions-dialog'
 import { StoragePathReviewComponent } from '../storage-path-review/storage-path-review.component'
@@ -77,6 +82,7 @@ export const browserNavigation = {
     CustomDatePipe,
     SourceOwnerComponent,
     FileChangesComponent,
+    FileDeletionsComponent,
     StoragePathReviewComponent,
     WindowsAgentsComponent,
   ],
@@ -402,14 +408,51 @@ export class SourcesPageComponent implements OnInit {
     this.sourcesService
       .updateDrive(drive.id, { mode: select.value as SourceMode })
       .subscribe({
-        next: ({ mode, mode_needs_sign_in }) =>
-          this.drives.set(
-            this.drives().map((d) =>
-              d.id === drive.id ? { ...d, mode, mode_needs_sign_in } : d
-            )
-          ),
+        next: ({ mode, mode_needs_sign_in, trash_folder }) =>
+          this.updateDrive(drive, { mode, mode_needs_sign_in, trash_folder }),
         error: (e) => {
           select.value = drive.mode
+          this.toastService.showError(
+            $localize`:@@sources.page.updateFailed:Saving failed.`,
+            e
+          )
+        },
+      })
+  }
+
+  private updateDrive(drive: SourceDrive, changes: Partial<SourceDrive>) {
+    this.drives.set(
+      this.drives().map((d) => (d.id === drive.id ? { ...d, ...changes } : d))
+    )
+  }
+
+  readonly defaultTrashFolder = DEFAULT_TRASH_FOLDER
+
+  /** Whether files that Paperless removes there can go to a trash folder. */
+  usesTrashFolder(drive: SourceDrive): boolean {
+    return (
+      ['move_rename', 'move_rename_delete'].includes(drive.mode) &&
+      !!this.capabilitiesOf(drive)?.trash_folder
+    )
+  }
+
+  changeTrashFolder(
+    drive: SourceDrive,
+    folder: string,
+    input: HTMLInputElement
+  ) {
+    const before = drive.trash_folder ?? ''
+    if (folder === before) return
+    this.sourcesService
+      .updateDrive(drive.id, { trash_folder: folder })
+      .subscribe({
+        next: ({ trash_folder }) => {
+          this.updateDrive(drive, { trash_folder })
+          if (input.type !== 'checkbox') input.value = trash_folder
+        },
+        error: (e) => {
+          if (input.type === 'checkbox') input.checked = !!before
+          else input.value = before
           this.toastService.showError(
             $localize`:@@sources.page.updateFailed:Saving failed.`,
             e

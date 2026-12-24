@@ -956,6 +956,11 @@ export class BulkEditorComponent
       modal.componentInstance.title = $localize`Confirm`
       modal.componentInstance.messageBold = $localize`Move ${this.getSelectionSize()} selected document(s) to the trash?`
       modal.componentInstance.message = $localize`Documents can be restored prior to permanent deletion.`
+      this.sourcesSelection.noteDeletion(
+        modal.componentInstance,
+        this.list.selected,
+        this.list.allSelected
+      ) // FORK(sources): files that are deleted as well
       modal.componentInstance.btnClass = 'btn-danger'
       modal.componentInstance.btnCaption = $localize`Move to trash`
       modal.componentInstance.confirmClicked

@@ -21,6 +21,7 @@ Symbolic links are not followed, so the scan never leaves the root.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import mimetypes
 import os
@@ -46,18 +47,26 @@ from sources.adapters import Capabilities
 from sources.adapters import ChangeBatch
 from sources.adapters import ChangeEvent
 from sources.adapters import ChangeType
+from sources.adapters import Removal
+from sources.adapters import RemovedFile
+from sources.adapters import RemovedTo
 from sources.adapters import SourceAdapter
 from sources.adapters import SourceItem
 from sources.adapters import checked_name
 from sources.adapters import normalize_path
+from sources.deletion import known_in_trash
 from sources.exceptions import FileChanged
 from sources.exceptions import ItemNotFound
 from sources.exceptions import NameTaken
 from sources.exceptions import NotAtomic
 from sources.exceptions import OperationRefused
+from sources.exceptions import SourceError
 from sources.exceptions import SourceUnavailable
 from sources.exceptions import UploadNotSupported
 from sources.hashing import hash_file
+from sources.targets import Target
+from sources.targets import free_names
+from sources.targets import is_at
 from sources_local.snapshot import Entry
 from sources_local.snapshot import SnapshotStore
 from sources_local.snapshot import file_id
@@ -88,6 +97,7 @@ class LocalFolderAdapter(SourceAdapter):
         stable_ids=True,
         upload=True,
         move=True,
+        delete=True,
         streaming=True,
         preview=True,
     )
@@ -462,8 +472,109 @@ class LocalFolderAdapter(SourceAdapter):
         logger.info("Moved %s to %s", path, new_path)
         return target._stat_item(source_path, info)
 
-    def delete(self, item: SourceItem) -> None:
+    def delete(
+        self,
+        item: SourceItem,
+        *,
+        reason: Removal = Removal.MOVED,
+    ) -> RemovedFile:
+        self._check_may_remove(reason)
+        if reason != Removal.MOVED and self.trash_folder:
+            return self._move_to_trash(item)
+        self._remove(item)
+        return RemovedFile()
+
+    # --- Paperless trash folder (#194) ---
+
+    @property
+    def trash_folder(self) -> str:
+        return getattr(self.drive, "trash_folder", "") or ""
+
+    def _move_to_trash(self, item: SourceItem) -> RemovedFile:
+        for name in free_names(item.name):
+            try:
+                moved = self.move(item, self.trash_folder, name)
+            except NameTaken:
+                continue
+            except NotAtomic:
+                try:
+                    moved = self._copy_to_trash(item, name)
+                except NameTaken:
+                    continue
+            return self._removed(moved)
+        raise OperationRefused("There are too many files with this name in the trash.")
+
+    def _copy_to_trash(self, item: SourceItem, name: str) -> SourceItem:
+        """The trash folder is on another file system: copy, check, remove."""
+        path, _info = self._unchanged(item)
+        earlier = self._in_trash(item)
+        if earlier is not None:  # by an attempt that was interrupted
+            self._remove(item)
+            return self._trashed(earlier)
+        copied = self.upload(self.trash_folder, name, path)
+        try:
+            self._remove(item)
+        except SourceError:
+            self._remove(copied)
+            raise
+        return copied
+
+    @staticmethod
+    def _removed(item: SourceItem) -> RemovedFile:
+        return RemovedFile(
+            place=RemovedTo.TRASH_FOLDER,
+            external_id=item.external_id,
+            path=item.path,
+            size=item.size,
+            etag=item.etag or "",
+        )
+
+    def _in_trash(self, item: SourceItem) -> RemovedFile | None:
+        """``item`` in the trash folder: same size, time and name, apart from the
+        number for a name that was taken, and not known as another file."""
+        if not self.trash_folder:
+            return None
+        known = known_in_trash(self.drive)
+        target = Target(self.drive, self.trash_folder, item.name)
+        return next(
+            (
+                self._removed(found)
+                for found in self.list_folder(self.trash_folder)
+                if found.etag == item.etag
+                and found.path not in known
+                and is_at(found.path, target)
+            ),
+            None,
+        )
+
+    def find_removed(self, item: SourceItem) -> RemovedFile:
+        return self._in_trash(item) or RemovedFile()
+
+    def _trashed(self, removed: RemovedFile) -> SourceItem:
+        """The file in the trash folder, if it still is the one put there."""
+        if removed.place != RemovedTo.TRASH_FOLDER or not removed.path:
+            raise ItemNotFound(removed.path)
+        found = self.stat_path(removed.path)
+        if found is None or found.etag != removed.etag:
+            raise ItemNotFound(removed.path)
+        return dataclasses.replace(found, external_id=removed.external_id)
+
+    def restore(self, removed: RemovedFile, folder: str, name: str) -> SourceItem:
         self._check_may_move()
+        item = self._trashed(removed)
+        try:
+            return self.move(item, folder, name)
+        except NotAtomic:
+            restored = self.upload(folder, name, self._real_path(item.path))
+            self._remove(item)
+            return restored
+
+    def purge(self, removed: RemovedFile) -> None:
+        self._check_may_remove(Removal.DOCUMENT)
+        try:
+            item = self._trashed(removed)
+        except ItemNotFound:
+            return
         self._remove(item)
 
     def discard_upload(self, item: SourceItem) -> None:

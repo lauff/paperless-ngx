@@ -159,6 +159,14 @@ class SourceDrive(models.Model):
         choices=Mode.choices,
         default=Mode.READ_ONLY,
     )
+    # Where deleted files go if the source has no recycle bin (#194): a folder in
+    # the source that is never indexed. Empty: they are deleted for good.
+    trash_folder = models.CharField(
+        _("Paperless trash folder"),
+        max_length=1024,
+        blank=True,
+        default="",
+    )
     # Unused since every file has its own document (#188), except for choosing
     # the copy that keeps the document when old ones are split.
     priority = models.IntegerField(_("priority"), default=100)
@@ -221,6 +229,11 @@ class SourceDrive(models.Model):
     def may_move(self) -> bool:
         """Whether the mode allows moving and renaming files."""
         return self.mode in {self.Mode.MOVE_RENAME, self.Mode.MOVE_RENAME_DELETE}
+
+    @property
+    def may_delete(self) -> bool:
+        """Whether files are deleted together with their documents."""
+        return self.mode == self.Mode.MOVE_RENAME_DELETE
 
     def get_adapter(self):
         """Instantiate the registered adapter for this drive."""
@@ -584,6 +597,102 @@ class FileOperation(SoftDeleteModel):
 
     def __str__(self) -> str:
         return f"File operation of document {self.document_id} ({self.status})"
+
+
+class DeletedFile(models.Model):
+    """The file of a document in the trash: to be deleted, or where it went (#194).
+
+    One row per document, from the deletion until the file is back or purged. It
+    outlives the document (no foreign key): emptying the trash must not cancel a
+    deletion that waits for an offline source. See :mod:`sources.deletion`.
+    """
+
+    class Wanted(models.TextChoices):
+        """What the document asks for; may change at any time."""
+
+        DELETED = "deleted", _("Deleted")
+        #: The document left the trash.
+        RESTORED = "restored", _("Restored")
+        #: The document was deleted permanently.
+        PURGED = "purged", _("Deleted for good")
+
+    class Place(models.TextChoices):
+        """Where the file is."""
+
+        SOURCE = "source", _("In its place in the source")
+        RECYCLE_BIN = "recycle_bin", _("Recycle bin of the source")
+        TRASH_FOLDER = "trash_folder", _("Paperless trash folder")
+        GONE = "gone", _("Deleted for good")
+
+    class Status(models.TextChoices):
+        COLLECTED = "collected", _("Planned")
+        CONFIRM = "confirm", _("Waiting for confirmation")
+        QUEUED = "queued", _("Queued")
+        RUNNING = "running", _("Running")
+        DONE = "done", _("Done")
+        #: Not possible; the file stays where it is.
+        FAILED = "failed", _("Failed")
+
+    document_id = models.PositiveIntegerField(_("document"), unique=True)
+    title = models.CharField(_("title"), max_length=128, blank=True)
+    drive = models.ForeignKey(
+        SourceDrive,
+        on_delete=models.CASCADE,
+        related_name="deleted_files",
+        verbose_name=_("drive"),
+    )
+    wanted = models.CharField(
+        _("wanted"),
+        max_length=16,
+        choices=Wanted.choices,
+        default=Wanted.DELETED,
+    )
+    place = models.CharField(
+        _("place"),
+        max_length=16,
+        choices=Place.choices,
+        default=Place.SOURCE,
+    )
+    status = models.CharField(
+        _("status"),
+        max_length=16,
+        choices=Status.choices,
+        default=Status.COLLECTED,
+        db_index=True,
+    )
+    # The file as it was in the source (sources.consumer.LocationSpec).
+    file = models.JSONField(_("file"), default=dict)
+    path = models.TextField(_("path in the source"))
+    # In the recycle bin or trash folder (sources.adapters.RemovedFile).
+    removed = models.JSONField(_("removed file"), null=True, blank=True)
+    # The document of the same file this one was merged into: its file is copied
+    # if the own one can't be restored.
+    merged_into = models.PositiveIntegerField(_("merged into"), null=True, blank=True)
+    # The adapter was asked to remove the file; its answer may have been lost.
+    started = models.BooleanField(_("started"), default=False)
+    # The path tried last when restoring, stored before.
+    restore_path = models.TextField(_("restored to"), blank=True)
+    error = models.TextField(_("error"), blank=True)
+    attempts = models.PositiveIntegerField(_("attempts"), default=0)
+    # Confirmed by an admin: not counted again.
+    confirmed = models.BooleanField(_("confirmed"), default=False)
+    created = models.DateTimeField(_("created"), auto_now_add=True)
+    modified = models.DateTimeField(_("modified"), auto_now=True)
+    queued_at = models.DateTimeField(_("queued at"), null=True, blank=True)
+    not_before = models.DateTimeField(_("not before"), null=True, blank=True)
+    source_down = models.BooleanField(_("source not reachable"), default=False)
+    finished_at = models.DateTimeField(_("finished"), null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("file of a deleted document")
+        verbose_name_plural = _("files of deleted documents")
+        ordering = ("created", "pk")
+        indexes = [
+            models.Index(fields=["drive", "status"], name="sources_delfile_drive"),
+        ]
+
+    def __str__(self) -> str:
+        return f"File of deleted document {self.document_id} ({self.status})"
 
 
 class StoragePathTarget(models.Model):

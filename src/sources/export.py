@@ -34,6 +34,7 @@ from documents.utils import compute_checksum
 from sources.access import FALLBACK_ERRORS
 from sources.access import _fetch_location
 from sources.locations import present_locations
+from sources.models import DeletedFile
 from sources.models import DocumentLocation
 from sources.models import IgnoredItem
 from sources.models import PathRule
@@ -110,6 +111,7 @@ def manifest_querysets() -> dict[str, QuerySet[Any]]:
         "source_ignored_items": IgnoredItem.objects.order_by("pk"),
         "source_photo_exemptions": PhotoCheckExemption.objects.order_by("pk"),
         "source_storage_path_targets": StoragePathTarget.objects.order_by("pk"),
+        "source_deleted_files": DeletedFile.objects.order_by("pk"),
         "document_locations": DocumentLocation.global_objects.order_by("pk"),
         # Windows agent: PCs (without their tokens) and their shared folders,
         # so a PC paired again after the import gets its sources back.
@@ -134,6 +136,7 @@ EXPORTED_MODELS: Final[frozenset[str]] = frozenset(
         "sources.pathrule",
         "sources.ignoreditem",
         "sources.photocheckexemption",
+        "sources.deletedfile",
         "sources.documentlocation",
         "sources_windows_agent.agentdevice",
         "sources_windows_agent.agentshare",

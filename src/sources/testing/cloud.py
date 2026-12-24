@@ -13,17 +13,23 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING
 from typing import Any
 
+from documents import bulk_edit
 from documents.models import Document
 from documents.models import StoragePath
 from documents.models import Tag
 from documents.tasks import consume_file
+from documents.tasks import empty_trash
 from paperless_testing.factories import DocumentFactory
 from sources import conf
+from sources import deletion
 from sources import fileops
 from sources import targets
 from sources import tasks
+from sources.adapters import Removal
 from sources.consumer import LocationSpec
+from sources.exceptions import RestoreByHand
 from sources.locations import store_location
+from sources.models import DeletedFile
 from sources.models import DocumentLocation
 from sources.models import FileOperation
 from sources.models import SourceAccount
@@ -41,6 +47,7 @@ if TYPE_CHECKING:
 
     import pytest
 
+    from sources.adapters import RemovedFile
     from sources.adapters import SourceAdapter
     from sources.adapters import SourceItem
 
@@ -59,6 +66,8 @@ class CloudAdapter(DummyAdapter):
     allow_upload = True
     #: Whether files can move to another source of this type in one step.
     direct = False
+    #: Only the user can restore files (OneDrive for Business).
+    by_hand = False
 
     @property
     def backend(self) -> DummyBackend:
@@ -111,10 +120,24 @@ class CloudAdapter(DummyAdapter):
         with super().fetch(item) as path:
             yield path
 
-    def delete(self, item: SourceItem) -> None:
+    def delete(
+        self,
+        item: SourceItem,
+        *,
+        reason: Removal = Removal.MOVED,
+    ) -> RemovedFile:
         self._step("before-delete", item)
-        super().delete(item)
+        removed = super().delete(item, reason=reason)
         self._step("after-delete", item)
+        return removed
+
+    def restore(self, removed: RemovedFile, folder: str, name: str) -> SourceItem:
+        self._step("before-restore", removed)
+        if type(self).by_hand:
+            raise RestoreByHand(removed.external_id)
+        item = super().restore(removed, folder, name)
+        self._step("after-restore", item)
+        return item
 
     def discard_upload(self, item: SourceItem) -> None:
         self._step("before-discard", item)
@@ -268,8 +291,11 @@ class Cloud:
         """Run everything that is due now, like the workers would."""
         with self.capture(execute=True):
             fileops.dispatch()
-        for drive_id in list(
-            fileops._due().order_by().values_list("drive_id", flat=True).distinct(),
+        for drive_id in sorted(
+            {
+                *fileops._due().values_list("drive_id", flat=True),
+                *deletion.due().values_list("drive_id", flat=True),
+            },
         ):
             with self.capture(execute=True):
                 try:
@@ -281,6 +307,7 @@ class Cloud:
     def wake_up(self) -> None:
         """The pause before the next attempt is over."""
         FileOperation.global_objects.update(not_before=None)
+        DeletedFile.objects.update(not_before=None)
 
     def sync(self) -> SyncResult:
         with self.capture(execute=True):
@@ -288,6 +315,22 @@ class Cloud:
 
     def operation(self, document: Document) -> FileOperation:
         return FileOperation.global_objects.get(document_id=document.pk)
+
+    def deleted_file(self, document: Document) -> DeletedFile | None:
+        return DeletedFile.objects.filter(document_id=document.pk).first()
+
+    def delete(self, *documents: Document) -> None:
+        """Delete documents like a user (they go to the trash)."""
+        with self.capture(execute=True):
+            bulk_edit.delete([document.pk for document in documents])
+
+    def restore(self, document: Document) -> None:
+        with self.capture(execute=True):
+            Document.deleted_objects.get(pk=document.pk).restore(strict=False)
+
+    def empty_trash(self, *documents: Document) -> None:
+        with self.capture(execute=True):
+            empty_trash([document.pk for document in documents])
 
     def location(self, document: Document) -> DocumentLocation:
         return DocumentLocation.global_objects.get(document_id=document.pk)

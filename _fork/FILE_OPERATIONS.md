@@ -1,11 +1,12 @@
-# File operations: uploads, renaming and moving
+# File operations: uploads, renaming, moving and deleting
 
 paperless can carry changes of a document out on its file in a source, if the source allows it ([#187](https://github.com/lauff/paperless-ngx/issues/187)):
 
 - **Upload:** a new document (mobile app, web upload, API, scanner via consume folder, mail) is written into a source, e.g. a OneDrive folder. Afterwards it is an indexed document like every other file there.
 - **Rename and move:** changing the title or the storage path of an indexed document renames or moves its file, also into another source or into paperless' own storage.
+- **Delete and restore:** deleting an indexed document deletes its file, into the recycle bin of the source where it has one; restoring the document brings it back.
 
-Deleting files with their document comes in a later step of #187. Code: `src/sources/fileops.py` (queue), `targets.py` (where a file belongs), `transfers.py` (between sources and into paperless), `merging.py` (identical files), `storage_paths.py` (storage locations).
+Code: `src/sources/fileops.py` (queue), `targets.py` (where a file belongs), `transfers.py` (between sources and into paperless), `merging.py` (identical files), `deletion.py` and `on_purpose.py` (deleting), `storage_paths.py` (storage locations).
 
 What holds for every operation:
 
@@ -22,7 +23,7 @@ Each source has a mode that says what paperless may do with its files. New sourc
 | Read Only (default) | `read_only`          | only read                                  |
 | Upload Only         | `upload_only`        | also create new files                      |
 | Move-Rename         | `move_rename`        | also rename files and move them, also away |
-| Move-Rename-Delete  | `move_rename_delete` | also delete files (not available yet)      |
+| Move-Rename-Delete  | `move_rename_delete` | also delete files with their documents     |
 
 Moving a file into another source needs Move-Rename on the old and at least Upload Only on the new one; moving it into paperless needs Move-Rename on the old one. Removing the old file is part of the move. Nothing is moved or copied out of a source with a lower mode.
 
@@ -149,6 +150,39 @@ Within a source a move is one atomic step. Two folders of the same OneDrive or o
 
 **What does not move along:** the version history, sharing links and permissions of the file in OneDrive/SharePoint.
 
+## Deleting
+
+With **Move-Rename-Delete**, the file is deleted right away when its document goes to paperless' trash. In all other modes it stays, as described in [INDEXING.md](INDEXING.md).
+
+- **Only on purpose:** in the UI, through the API, by bulk edit or by a workflow. Path rules, removing a source, a missing file and merging identical files are something else and never delete a file this way. Documents that were already in the trash when the mode was switched on keep their files.
+- **Only the indexed file:** if it was changed since, it stays, and the Sources page lists it with the reason. Copies elsewhere are documents of their own.
+- If the source is offline or the file is open, the document is in the trash at once and the file is deleted later. Restoring the document before that cancels it; emptying the trash does not.
+- More than `PAPERLESS_SOURCES_CONFIRM_FILE_CHANGES_ABOVE` files at once wait for a confirmation on the Sources page, like other [large changes](#large-changes). Rejecting keeps the files; the documents stay in the trash.
+
+### Where deleted files go
+
+| Source              | Place                                                                       |
+| ------------------- | --------------------------------------------------------------------------- |
+| OneDrive/SharePoint | Microsoft's recycle bin                                                     |
+| Local folder        | the Paperless trash folder if it is switched on, otherwise deleted for good |
+| Windows PC          | see [WINDOWS_AGENT_PROTOCOL.md](WINDOWS_AGENT_PROTOCOL.md)                  |
+
+The **Paperless trash folder** is a folder in the source, by default `/.paperless-trash`. It is switched on when Move-Rename-Delete is selected; path and switch are next to the mode on the Sources page. It is never indexed, whatever the path rules say, and can't be the target of a storage path. A folder with indexed files can't be selected. After changing it, files in the old folder are still found and still not indexed. An identical file that is removed in a move (see above) goes there too, also with Move-Rename.
+
+### Restoring and emptying the trash
+
+| Where the file is                                | Restoring the document                                                              | Emptying the trash           |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------- | ---------------------------- |
+| Paperless trash folder                           | moved back to its old place, on a name conflict as `name (PPL-1).pdf`               | the file is deleted for good |
+| recycle bin of a personal OneDrive               | restored through Graph                                                              | stays in the recycle bin     |
+| recycle bin of OneDrive for Business, SharePoint | only by hand, Graph can't do it; the document says so                               | stays in the recycle bin     |
+| deleted for good                                 | the document comes back without its file: metadata, text and the archive PDF remain | –                            |
+
+- A file that the user restores in the source is connected to its document again by the next sync, which also takes the document out of the trash. If the document was deleted permanently, the file is indexed as a new one.
+- A document that was merged with an identical one gets its own file back, or a new copy of the remaining one. If neither is possible it stays in the trash.
+
+One row per file (`sources.DeletedFile`) holds where it is and what its document asks for (`wanted`: `deleted`, `restored`, `purged`), so any order of deleting, restoring and emptying ends in the right state. It is stored before the source is asked, and it has no foreign key to the document, because emptying the trash must not cancel a deletion that waits.
+
 ## Interruptions
 
 The operation is `running` with the path it tries before the source is asked to do anything. After a crash, the next run looks first:
@@ -156,6 +190,7 @@ The operation is `running` with the path it tries before the source is asked to 
 - **Move:** the file is still at the old place (start again), or at the recorded new place with the same content (only the index is updated).
 - **Merge:** the own file is only deleted while the other one is still there, unchanged, and its document is not in the trash.
 - **Between sources:** before the switch the document still has its old file. A copy at the recorded path with the same content is used, otherwise the move starts again. After the switch only the removal is left (`transfers.recover`). If the new file is gone by then, the document returns to the old one. An unfinished copy in paperless' own storage is removed.
+- **Deleting:** if the file is not at its place, the trash folder is searched for it (`SourceAdapter.find_removed`). A source with a recycle bin can only answer that it is gone from its place. **Restoring:** the path is recorded before each attempt; a file with the same content there is the restored one.
 - **Source removed in the meantime:** the document stays with, or returns to, the file whose source still exists.
 - **Upload:** a file whose ID was recorded is taken over wherever it is, if its content is still the same. Without an ID, the source is synced, and only a file with the document's content at the recorded target counts; an identical file elsewhere is never mistaken for the upload (#188).
 
@@ -168,6 +203,8 @@ The operation is `running` with the path it tries before the source is asked to 
 - `GET /api/sources/documents/{id}/` has a `file_operation` object, `null` if there is nothing to say: `status`, `kind` (`upload`, `move`, `transfer` into another source, `store` in paperless), `cause` (`change`, `indexing`), `target` (`/<short name>/<path>`, for `store` the path in paperless' own storage), `drive`, `drive_name`, `error`, `attempts`, `finished_at`, `can_retry`.
 - `POST /api/sources/documents/{id}/file-operation/retry/` tries again (requires the right to change the document). `204` if the file is where it belongs, `409` with `code` `disabled` or `no_file_operation`.
 - `GET /api/sources/file-changes/`, `file-changes/summary/`, `POST file-changes/confirm/` and `file-changes/reject/` with `{"documents": [...]}` or `{"all": true}` (admins): large changes.
+- `deleted_file` in the document's answer: after restoring a document, its file if it is not back (`status`, `place`, `path`, `error`, `can_retry`), otherwise `null`. `POST …/deleted-file/retry/` tries again. `on_delete` says what deleting the document does with its file: `keep`, `recycle_bin`, `trash_folder` or `gone`.
+- `file-deletions/` works like `file-changes/` (admins): files of deleted documents that wait for a confirmation or failed, `?status=confirm` or `failed`; `confirm/`, `reject/`, and for failed ones `retry/` and `dismiss/` (the file stays).
 
 ## For adapters
 

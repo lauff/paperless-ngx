@@ -62,6 +62,8 @@ def store_location(document: Document, spec: LocationSpec) -> DocumentLocation:
     (drive, external ID), restoring it if it was soft-deleted; otherwise a new
     row is created. A trashed document is restored first.
     """
+    from sources import deletion
+
     document = document.root_document if document.root_document_id else document
     with transaction.atomic():
         if document.deleted_at is not None:
@@ -96,6 +98,7 @@ def store_location(document: Document, spec: LocationSpec) -> DocumentLocation:
         location.last_seen = datetime.datetime.now(tz=datetime.UTC)
         location.deleted_at = None
         location.save()
+        deletion.file_is_back(document.pk)
     if spec.pending:
         from sources import backlog
 

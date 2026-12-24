@@ -241,6 +241,7 @@ def _drive_ids(drives: QuerySet[SourceDrive]) -> list[int]:
 def _trash_documents(drives: QuerySet[SourceDrive], deadline: float) -> bool:
     """Move the documents to the trash. ``False`` if time ran out before."""
     from documents.bulk_edit import delete
+    from sources.on_purpose import keeps_files
 
     drive_ids = _drive_ids(drives)
     while True:
@@ -254,7 +255,8 @@ def _trash_documents(drives: QuerySet[SourceDrive], deadline: float) -> bool:
         if time.monotonic() >= deadline:
             return False
         # Upstream's bulk delete: versions, search index, client notification.
-        delete(batch)
+        with keeps_files():
+            delete(batch)
         logger.info(f"Moved {len(batch)} documents of a removed source to the trash")
 
 

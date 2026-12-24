@@ -11,8 +11,9 @@ Design rules:
 * Adapters never change the **content** of a file and never overwrite one.
   What they may do besides reading depends on the mode of the drive (#187):
   :meth:`SourceAdapter.upload` creates a new file, :meth:`SourceAdapter.move`
-  moves or renames one, :meth:`SourceAdapter.delete` removes one. Each checks
-  the mode itself, and the contract test suite checks that it does.
+  moves or renames one, :meth:`SourceAdapter.delete` removes one, and
+  :meth:`SourceAdapter.restore` brings one back. Each checks the mode itself,
+  and the contract test suite checks that it does.
 * Paths are *source paths*: POSIX style, relative to the source root, with a
   leading ``/`` (``/Finance/2024/invoice.pdf``). See :func:`normalize_path`.
 * Only files are reported, never folders.
@@ -38,6 +39,7 @@ from sources import conf
 from sources.exceptions import ConnectNotSupported
 from sources.exceptions import OperationRefused
 from sources.exceptions import PreviewNotSupported
+from sources.exceptions import RestoreByHand
 from sources.exceptions import UploadNotSupported
 
 if TYPE_CHECKING:
@@ -116,6 +118,44 @@ class SourceItem:
         return posixpath.dirname(self.path) or "/"
 
 
+class Removal(enum.StrEnum):
+    """Why a file is removed (:meth:`SourceAdapter.delete`)."""
+
+    #: The verified file exists at its new place; completes a move.
+    MOVED = "moved"
+    #: The same file exists in the target folder; only that one is kept.
+    IDENTICAL = "identical"
+    #: Its document was deleted. Needs the mode Move-Rename-Delete.
+    DOCUMENT = "document"
+
+
+class RemovedTo(enum.StrEnum):
+    """Where a removed file is."""
+
+    #: The recycle bin of the source itself.
+    RECYCLE_BIN = "recycle_bin"
+    #: The Paperless trash folder of the source.
+    TRASH_FOLDER = "trash_folder"
+    #: Deleted for good.
+    GONE = "gone"
+
+
+@dataclass(frozen=True, slots=True)
+class RemovedFile:
+    """A file that :meth:`SourceAdapter.delete` removed.
+
+    Enough to find it again; stored by :mod:`sources.deletion`. ``path`` is the
+    place in the trash folder, in a form that only the adapter has to
+    understand.
+    """
+
+    place: RemovedTo = RemovedTo.GONE
+    external_id: str = ""
+    path: str = ""
+    size: int | None = None
+    etag: str = ""
+
+
 @dataclass(frozen=True, slots=True)
 class ChangeEvent:
     """One change of one file. ``old_path`` is set for ``MOVED`` events."""
@@ -167,6 +207,12 @@ class Capabilities:
     #: ``move``, ``delete``, ``stat``, ``stat_path`` and ``list_folder`` are
     #: implemented.
     move: bool = False
+    #: ``delete`` also removes files of deleted documents; ``restore``,
+    #: ``find_removed`` and, with a trash folder, ``purge`` are implemented.
+    delete: bool = False
+    #: Removed files go to a recycle bin of the source. Otherwise a Paperless
+    #: trash folder (``drive.trash_folder``) can be switched on.
+    recycle_bin: bool = False
     #: ``upload`` picks another name itself if the name is taken, instead of
     #: raising ``NameTaken`` (Windows agent).
     renames_uploads: bool = False
@@ -186,7 +232,13 @@ class Capabilities:
             "read_only",
             *(("upload_only",) if self.upload else ()),
             *(("move_rename",) if self.move else ()),
+            *(("move_rename_delete",) if self.move and self.delete else ()),
         )
+
+    @property
+    def trash_folder(self) -> bool:
+        """Whether a trash folder can be set in paperless."""
+        return self.delete and not self.recycle_bin and not self.external_mode
 
 
 class SourceAdapter(abc.ABC):
@@ -316,13 +368,58 @@ class SourceAdapter(abc.ABC):
         """
         raise OperationRefused(self.type_key)
 
-    def delete(self, item: SourceItem) -> None:
+    def delete(
+        self,
+        item: SourceItem,
+        *,
+        reason: Removal = Removal.MOVED,
+    ) -> RemovedFile:
         """Remove ``item``, into the recycle bin if the source has one.
 
+        A source without one uses its trash folder, if one is set, unless a move
+        is completed (``Removal.MOVED``). ``Removal.DOCUMENT`` needs the mode
+        Move-Rename-Delete, the others Move-Rename.
+
         Only if the file still is the one described by ``item`` (as returned by
-        :meth:`stat`); same errors as :meth:`move`.
+        :meth:`stat`); same errors as :meth:`move`. A source that would have to
+        delete a file for good although it has a recycle bin or trash folder
+        refuses instead.
         """
         raise OperationRefused(self.type_key)
+
+    def find_removed(self, item: SourceItem) -> RemovedFile:
+        """Where ``item`` is after a :meth:`delete` whose answer was lost.
+
+        Called if the file is gone and paperless had started to remove it.
+        """
+        return RemovedFile()
+
+    def restore(self, removed: RemovedFile, folder: str, name: str) -> SourceItem:
+        """Bring a removed file back as ``name`` in ``folder``.
+
+        Never replaces a file (:class:`~sources.exceptions.NameTaken`); missing
+        folders are created. Raises :class:`~sources.exceptions.ItemNotFound` if
+        it is no longer there and :class:`~sources.exceptions.RestoreByHand` if
+        only the user can restore it. Needs the mode Move-Rename.
+        """
+        raise RestoreByHand(self.type_key)
+
+    def purge(self, removed: RemovedFile) -> None:
+        """Delete a file in the trash folder for good.
+
+        Never touches anything else, in particular no recycle bin. Needs the
+        mode Move-Rename-Delete. No error if the file is gone already.
+        """
+        raise OperationRefused(self.type_key)
+
+    @property
+    def removes_to(self) -> RemovedTo:
+        """Where files of deleted documents go (configuration only)."""
+        if self.capabilities.recycle_bin:
+            return RemovedTo.RECYCLE_BIN
+        if getattr(self.drive, "trash_folder", ""):
+            return RemovedTo.TRASH_FOLDER
+        return RemovedTo.GONE
 
     def stat(self, item: SourceItem) -> SourceItem:
         """The current state of ``item`` as the source reports it, without
@@ -336,6 +433,12 @@ class SourceAdapter(abc.ABC):
     def list_folder(self, folder: str) -> list[SourceItem]:
         """The files directly in ``folder``; empty if it does not exist."""
         raise NotImplementedError
+
+    def _check_may_remove(self, reason: Removal) -> None:
+        if reason == Removal.DOCUMENT and not self.may_delete:
+            msg = "The mode of this source does not allow deleting files."
+            raise OperationRefused(msg)
+        self._check_may_move()
 
     def _check_may_move(self) -> None:
         if not self.may_move:
@@ -375,6 +478,11 @@ class SourceAdapter(abc.ABC):
             "move_rename",
             "move_rename_delete",
         }
+
+    @property
+    def may_delete(self) -> bool:
+        """Whether files are deleted together with their documents."""
+        return getattr(self.drive, "mode", "read_only") == "move_rename_delete"
 
     def needs_sign_in(self) -> bool:
         """Whether the account must sign in again before the mode takes effect,

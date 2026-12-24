@@ -487,7 +487,8 @@ class TestObstacles:
 
     def test_pause_grows(self, cloud: Cloud) -> None:
         pauses = [
-            (fileops._later(n) - timezone.now()).total_seconds() for n in (1, 2, 3, 99)
+            (fileops.next_try(n) - timezone.now()).total_seconds()
+            for n in (1, 2, 3, 99)
         ]
         assert [round(p / 60) for p in pauses] == [1, 2, 4, 60]
 

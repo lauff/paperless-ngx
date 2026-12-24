@@ -4,6 +4,9 @@
 export type SourceMode =
   'read_only' | 'upload_only' | 'move_rename' | 'move_rename_delete'
 
+/** Suggested when a trash folder is switched on (as on the server). */
+export const DEFAULT_TRASH_FOLDER = '/.paperless-trash'
+
 export function modeLabel(mode: SourceMode | undefined): string {
   switch (mode) {
     case 'upload_only':

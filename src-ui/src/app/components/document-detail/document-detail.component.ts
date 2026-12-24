@@ -1530,7 +1530,7 @@ export class DocumentDetailComponent
     modal.componentInstance.message = $localize`Documents can be restored prior to permanent deletion.`
     modal.componentInstance.message += this.sourcesState.deleteNote(
       this.documentId()
-    ) // FORK(sources): original stays in the source
+    ) // FORK(sources): what happens to the original
     modal.componentInstance.btnClass = 'btn-danger'
     modal.componentInstance.btnCaption = $localize`Move to trash`
     this.subscribeModalDelete(modal) // so can be re-subscribed if error

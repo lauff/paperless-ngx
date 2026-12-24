@@ -35,6 +35,25 @@
     </div>
   </div>
 }
+@if (sources()?.deleted_file; as file) {
+  <div class="card mb-3 sources-deleted-file">
+    <div class="card-body py-2">
+      <div class="small fw-semibold mb-1">
+        <pngx-bs-icon name="trash" class="me-1"></pngx-bs-icon>
+        @if (file.status === 'failed') {
+          <ng-container i18n="@@sources.deleted.title">The file was deleted with the document</ng-container>
+        } @else {
+          <ng-container i18n="@@sources.deleted.restoring">The file is being restored</ng-container>
+        }
+      </div>
+      <div class="small font-monospace text-break deleted-path">{{ file.path }}</div>
+      <p class="small text-muted mb-1 deleted-hint">{{ deletedHint(file) }}</p>
+      @if (file.can_retry) {
+        <button type="button" class="btn btn-sm btn-outline-primary retry-deleted" [disabled]="retrying()" (click)="retryDeleted()" i18n="@@sources.operation.retry">Try again</button>
+      }
+    </div>
+  </div>
+}
 @if (sources()?.external) {
   <div class="card mb-3 sources-document-locations">
     <div class="card-body py-2">

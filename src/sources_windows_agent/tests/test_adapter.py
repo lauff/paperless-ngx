@@ -12,6 +12,8 @@ from unittest import mock
 import pytest
 
 from sources.adapters import ChangeType
+from sources.adapters import Removal
+from sources.adapters import RemovedTo
 from sources.adapters import SourceItem
 from sources.exceptions import FileChanged
 from sources.exceptions import FileLocked
@@ -669,7 +671,12 @@ class TestMove:
         share_root: Path,
     ) -> None:
         (share_root / "a.pdf").write_bytes(b"a")
-        movable.delete(movable.stat_path("/a.pdf"))
+        item = movable.stat_path("/a.pdf")
+        with pytest.raises(OperationRefused):
+            movable.delete(item, reason=Removal.DOCUMENT)  # not supported yet
+        assert online.recycled == []
+        removed = movable.delete(item, reason=Removal.IDENTICAL)
+        assert removed.place == RemovedTo.RECYCLE_BIN
         assert online.recycled == [share_root / "a.pdf"]
 
     def test_list_folder_is_paged(

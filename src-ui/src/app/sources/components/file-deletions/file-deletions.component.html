@@ -1,0 +1,55 @@
+@if (summary()?.waiting || summary()?.failed) {
+  <div class="card mb-4 border-warning file-deletions">
+    <div class="card-header">
+      <h5 class="mb-0" i18n="@@sources.deletions.title">Files of deleted documents</h5>
+    </div>
+    <ul class="list-group list-group-flush">
+      @if (summary().waiting) {
+        <li class="list-group-item d-flex align-items-center flex-wrap gap-2 deletions-waiting">
+          <div class="me-auto small" i18n="@@sources.deletions.waiting">Files waiting to be deleted: {{ summary().waiting }}. More than {{ summary().limit }} at once have to be confirmed.</div>
+          <button type="button" class="btn btn-sm btn-outline-secondary toggle-waiting" (click)="toggle('confirm')" [attr.aria-expanded]="view() === 'confirm'" i18n="@@sources.changes.show">Show files</button>
+          <button type="button" class="btn btn-sm btn-outline-secondary keep-all" [disabled]="busy()" (click)="decide('reject', { all: true })" i18n="@@sources.deletions.keep">Keep files</button>
+          <button type="button" class="btn btn-sm btn-danger delete-all" [disabled]="busy()" (click)="confirmAll()" i18n="@@sources.deletions.confirm">Delete files</button>
+        </li>
+      }
+      @if (summary().failed) {
+        <li class="list-group-item d-flex align-items-center flex-wrap gap-2 deletions-failed">
+          <div class="me-auto small" i18n="@@sources.deletions.failed">Files that could not be deleted or restored: {{ summary().failed }}.</div>
+          <button type="button" class="btn btn-sm btn-outline-secondary toggle-failed" (click)="toggle('failed')" [attr.aria-expanded]="view() === 'failed'" i18n="@@sources.changes.show">Show files</button>
+          <button type="button" class="btn btn-sm btn-outline-primary retry-all" [disabled]="busy()" (click)="decide('retry', { all: true })" i18n="@@sources.operation.retry">Try again</button>
+        </li>
+      }
+      @for (file of files(); track file.document) {
+        <li class="list-group-item d-flex align-items-center gap-2 file-deletion">
+          <div class="me-auto small text-break" style="min-width: 0">
+            <span class="fw-semibold">{{ file.title }}</span>
+            <span class="text-muted ms-2">{{ file.drive_name }}</span>
+            <div class="font-monospace text-muted">{{ file.path }}</div>
+            @if (file.status === 'confirm' && file.removes_to === 'gone') {
+              <div class="text-warning for-good" i18n="@@sources.deletions.gone">Is deleted for good.</div>
+            }
+            @if (file.error) {
+              <div class="text-danger deletion-error">{{ file.error }}</div>
+            }
+          </div>
+          @if (file.status === 'confirm') {
+            <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0 keep-file" [disabled]="busy()" (click)="decide('reject', { documents: [file.document] })" i18n="@@sources.deletions.keepOne">Keep</button>
+            <button type="button" class="btn btn-sm btn-outline-danger flex-shrink-0 delete-file" [disabled]="busy()" (click)="decide('confirm', { documents: [file.document] })" i18n="@@sources.deletions.deleteOne">Delete</button>
+          } @else {
+            @if (file.wanted === 'deleted' && file.place === 'source') {
+              <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0 dismiss-file" [disabled]="busy()" (click)="decide('dismiss', { documents: [file.document] })" i18n="@@sources.deletions.keepOne">Keep</button>
+            }
+            <button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0 retry-file" [disabled]="busy()" (click)="decide('retry', { documents: [file.document] })" i18n="@@sources.operation.retry">Try again</button>
+          }
+        </li>
+      }
+    </ul>
+    @if (view() && pages() > 1) {
+      <div class="card-footer d-flex justify-content-end align-items-center gap-2">
+        <button type="button" class="btn btn-sm btn-outline-secondary deletions-prev" [disabled]="page() <= 1" (click)="load(page() - 1)" aria-label="Previous page" i18n-aria-label="@@sources.problems.previousPage">&laquo;</button>
+        <span class="small deletions-page">{{ page() }} / {{ pages() }}</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary deletions-next" [disabled]="page() >= pages()" (click)="load(page() + 1)" aria-label="Next page" i18n-aria-label="@@sources.problems.nextPage">&raquo;</button>
+      </div>
+    }
+  </div>
+}

@@ -7,9 +7,12 @@ import {
   AvailableDrive,
   DocumentSources,
   DriveTarget,
+  DeletedFile,
   FileChange,
   FileChangeSelection,
   FileChangeSummary,
+  FileDeletion,
+  FileDeletionSummary,
   FileOperation,
   FolderEntry,
   IgnoredItem,
@@ -363,6 +366,14 @@ export class SourcesService {
     )
   }
 
+  /** Tries again to bring back the file of a restored document. */
+  retryDeletedFile(documentId: number): Observable<DeletedFile | null> {
+    return this.http.post<DeletedFile | null>(
+      this.url(`documents/${documentId}/deleted-file/retry/`),
+      {}
+    )
+  }
+
   // --- large changes of files (admins) ---
 
   fileChangeSummary(): Observable<FileChangeSummary> {
@@ -393,6 +404,36 @@ export class SourcesService {
   ): Observable<{ count: number }> {
     return this.http.post<{ count: number }>(
       this.url('file-changes/reject/'),
+      selection
+    )
+  }
+
+  fileDeletionSummary(): Observable<FileDeletionSummary> {
+    return this.http.get<FileDeletionSummary>(
+      this.url('file-deletions/summary/')
+    )
+  }
+
+  listFileDeletions(
+    status: 'confirm' | 'failed',
+    page: number,
+    pageSize: number
+  ): Observable<Paginated<FileDeletion>> {
+    const params = new HttpParams()
+      .set('status', status)
+      .set('page', page)
+      .set('page_size', pageSize)
+    return this.http.get<Paginated<FileDeletion>>(this.url('file-deletions/'), {
+      params,
+    })
+  }
+
+  decideFileDeletions(
+    decision: 'confirm' | 'reject' | 'retry' | 'dismiss',
+    selection: FileChangeSelection
+  ): Observable<{ count: number }> {
+    return this.http.post<{ count: number }>(
+      this.url(`file-deletions/${decision}/`),
       selection
     )
   }

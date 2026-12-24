@@ -169,6 +169,22 @@ def move_item(
         ).json()
 
 
+def restore_item(
+    client: GraphClient,
+    item_id: str,
+    *,
+    name: str,
+    parent_id: str,
+) -> None:
+    """Out of the recycle bin of a personal OneDrive (the only one supported)."""
+    with translated_errors(name):
+        client.request(
+            "POST",
+            f"/me/drive/items/{quote(item_id, safe='')}/restore",
+            json={"parentReference": {"id": parent_id}, "name": name},
+        )
+
+
 def delete_item(client: GraphClient, drive_id: str, item_id: str, *, etag: str) -> None:
     with translated_errors(item_id):
         client.request(

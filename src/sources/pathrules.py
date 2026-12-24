@@ -251,8 +251,19 @@ class Decision:
 class RuleSet:
     """Compiled rules of one drive. Compile once per sync run."""
 
-    def __init__(self, rules: Iterable[Rule], *, case_sensitive: bool = False) -> None:
+    def __init__(
+        self,
+        rules: Iterable[Rule],
+        *,
+        case_sensitive: bool = False,
+        trash_folder: str = "",
+        trashed: Iterable[str] = (),
+    ) -> None:
+        """``trash_folder`` and the files ``trashed`` (in folders used before) are
+        never indexed, whatever the rules say (#194)."""
         self.rules = list(rules)
+        self._trash = f"{trash_folder.casefold()}/" if trash_folder else ""
+        self._trashed = frozenset(trashed)
         flags = 0 if case_sensitive else re.IGNORECASE
         self.includes = [r for r in self.rules if r.kind == INCLUDE]
         self.excludes = [r for r in self.rules if r.kind == EXCLUDE]
@@ -294,6 +305,8 @@ class RuleSet:
         return cls(
             (Rule(r.kind, r.expression, r) for r in drive.path_rules.all()),
             case_sensitive=drive.case_sensitive,
+            trash_folder=drive.trash_folder,
+            trashed=trashed_paths(drive),
         )
 
     @classmethod
@@ -326,6 +339,8 @@ class RuleSet:
         """Decide whether the file at source path ``path`` is indexed."""
         if not _is_canonical(path):
             path = normalize_path(path)
+        if self.in_trash(path):
+            return Decision(included=False, rule=None)
         include = None
         if self._include_re is not None:
             include = self._first(self._include_re, self.includes, path)
@@ -336,8 +351,26 @@ class RuleSet:
             return Decision(included=False, rule=exclude)
         return Decision(included=True, rule=include)
 
+    def in_trash(self, path: str) -> bool:
+        """Whether this is a file that paperless moved to its trash folder."""
+        return path in self._trashed or bool(
+            self._trash and path.casefold().startswith(self._trash),
+        )
+
     def is_included(self, path: str) -> bool:
         return self.evaluate(path).included
+
+
+def trashed_paths(drive: SourceDrive) -> list[str]:
+    """Files in trash folders that ``drive`` used before."""
+    from sources.deletion import known_in_trash
+
+    current = f"{drive.trash_folder}/"
+    return [
+        path
+        for path in known_in_trash(drive)
+        if path and not (drive.trash_folder and path.startswith(current))
+    ]
 
 
 def evaluate(drive: SourceDrive, path: str) -> Decision:

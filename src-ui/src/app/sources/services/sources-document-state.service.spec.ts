@@ -93,4 +93,14 @@ describe('SourcesDocumentStateService', () => {
     service.refresh(7)
     expect(documentSources).toHaveBeenCalledTimes(2)
   })
+
+  it.each([
+    ['recycle_bin', 'recycle bin'],
+    ['trash_folder', 'trash folder'],
+    ['gone', 'for good'],
+    ['keep', 'stays untouched'],
+  ])('says where the file goes when deleting: %s', (on_delete, text) => {
+    documentSources.mockReturnValue(of({ ...indexed, on_delete }))
+    expect(service.deleteNote(7)).toContain(text)
+  })
 })

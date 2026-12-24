@@ -375,3 +375,25 @@ class TestPerformance:
         else:
             bound = 1.0
         assert elapsed < bound, f"{elapsed:.2f}s"
+
+
+class TestTrashFolder:
+    """The Paperless trash folder is never indexed, whatever the rules say."""
+
+    def test_wins_over_the_rules(self) -> None:
+        rules = RuleSet(
+            [Rule("include", "/**")],
+            trash_folder="/Archive/Bin",
+            trashed=["/Old bin/a.pdf"],
+        )
+        assert not rules.is_included("/Archive/Bin/a.pdf")
+        assert not rules.is_included("/archive/bin/Sub/a.pdf")
+        assert not rules.is_included("/Old bin/a.pdf")
+        for path in ("/Archive/Binder/a.pdf", "/Archive/a.pdf", "/Old bin/b.pdf"):
+            assert rules.is_included(path)
+
+    @pytest.mark.django_db
+    def test_of_a_source(self) -> None:
+        drive = SourceDriveFactory(trash_folder="/.paperless-trash")
+        assert not evaluate(drive, "/.paperless-trash/a.pdf").included
+        assert evaluate(drive, "/a.pdf").included
