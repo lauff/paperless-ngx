@@ -130,7 +130,7 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `.github/workflows/ci-static-analysis.yml` | 5 | Push runs only on `dev`; skip documentation-only changes |
 | `.github/workflows/codeql-analysis.yml` | 5 | Push runs only on `dev`; skip documentation-only changes |
 | `README.md` | 1 | Fork preface at the top |
-| `src/documents/consumer.py` | 13 | Index-only: do not store the original (begin/end block), create the `DocumentLocation`, duplicates become locations, a generic detected type of an indexed file falls back to its extension; safety net: never delete an input file inside a source folder |
+| `src/documents/consumer.py` | 13 | Index-only: do not store the original (begin/end block), create the `DocumentLocation`, no check for duplicates because every file in a source is a document of its own (#188), a generic detected type of an indexed file falls back to its extension; safety net: never delete an input file inside a source folder |
 | `src/paperless/parsers/tesseract.py` | 4 | CMYK images are parsed from a temporary RGB copy (`sources.cmyk`), OCRmyPDF rejects them (#158) |
 | `src/documents/data_models.py` | 2 | `ConsumableDocument.source_location` for index-only consumption |
 | `src/documents/tasks.py` | 10 | Validate index-only requests, skip barcode splitting and collation; reprocess reads the original via `local_original` |
@@ -162,7 +162,7 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src-ui/src/app/components/document-list/filter-editor/filter-editor.component.ts` | 6 | Source filter dropdown (imports, component, selection model, rules from/to the model) |
 | `src-ui/src/app/components/document-list/filter-editor/filter-editor.component.html` | 1 | Embed `pngx-sources-filter-dropdown` in the filter bar |
 | `src/documents/management/commands/document_exporter.py` | 15 | Export the sources tables (without credentials and sync cursors); indexed documents get a reference instead of an original, `--include-external-originals` fetches them (`sources.export`) |
-| `src/documents/management/commands/document_importer.py` | 15 | Accept indexed documents without original; `--store-external-originals`; list accounts that must sign in again |
+| `src/documents/management/commands/document_importer.py` | 16 | Accept indexed documents without original; `--store-external-originals`; list accounts that must sign in again; adapt data of older versions (`after_import`) |
 | `docs/usage.md` | 0 | Document the OCR zone replacement and "Remove all whitespace" (#162); no marker, it would show up in the docs source |
 | `src-ui/src/app/components/manage/ocr-templates/ocr-template-editor/ocr-template-editor.component.html` | 2 | OCR zone replacement and "Remove all whitespace" (#162) |
 | `src-ui/src/app/components/manage/ocr-templates/ocr-template-editor/ocr-template-editor.component.spec.ts` | 2 | Tests: OCR zone replacement and "Remove all whitespace" (#162) |

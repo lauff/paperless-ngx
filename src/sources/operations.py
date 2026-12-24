@@ -62,7 +62,7 @@ def indexed_document_ids(document_ids: Iterable[int]) -> list[int]:
     candidates = Document.global_objects.filter(
         Q(pk__in=ids) | Q(root_document_id__in=ids),
         Q(filename__isnull=True) | Q(filename=""),
-        pk__in=with_locations,
+        Q(pk__in=with_locations) | Q(root_document_id__in=with_locations),
     ).values_list("pk", "root_document_id")
     requested = set(ids)
     return sorted(

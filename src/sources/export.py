@@ -84,6 +84,10 @@ NOT_EXPORTED_MODELS: Final[dict[str, str]] = {
     "sources_windows_agent.pairingcode": (
         "single use and valid for minutes; a new code is created when pairing"
     ),
+    "sources.splitprogress": (
+        "progress of a one-time change; an import with documents that stand for "
+        "several files starts it again"
+    ),
     "sources.pendingitem": (
         "transient work queue; rebuilt by the next sync, which re-queues every "
         "file without a location"
@@ -241,6 +245,17 @@ def existing_export_matches(target: Path, document: Document) -> bool:
 # --------------------------------------------------------------------------
 # Import
 # --------------------------------------------------------------------------
+
+
+def after_import() -> None:
+    """Adapt what an export from an older version contains.
+
+    Documents that stand for several files (#188) are split in the background
+    (:mod:`sources.splitting`).
+    """
+    from sources.filters import convert_all_drives_rules
+
+    convert_all_drives_rules()
 
 
 def accounts_to_reconnect() -> list[SourceAccount]:

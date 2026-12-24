@@ -5,10 +5,7 @@ import {
 } from '@angular/common/http/testing'
 import { ComponentFixture, TestBed } from '@angular/core/testing'
 import { By } from '@angular/platform-browser'
-import {
-  FilterableDropdownComponent,
-  LogicalOperator,
-} from 'src/app/components/common/filterable-dropdown/filterable-dropdown.component'
+import { FilterableDropdownComponent } from 'src/app/components/common/filterable-dropdown/filterable-dropdown.component'
 import { ToggleableItemState } from 'src/app/components/common/filterable-dropdown/toggleable-dropdown-button/toggleable-dropdown-button.component'
 import { FilterPipe } from 'src/app/pipes/filter.pipe'
 import { environment } from 'src/environments/environment'
@@ -96,7 +93,6 @@ describe('SourceFilterDropdownComponent', () => {
       },
     ])
     fixture.detectChanges()
-    component.selectionModel.logicalOperator = LogicalOperator.Or
     component.selectionModel.set(4, ToggleableItemState.Selected)
     expect(emitted).toHaveBeenCalledWith(component.selectionModel)
     expect(component.selectionModel.toRules()).toEqual([

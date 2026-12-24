@@ -639,6 +639,55 @@ describe('SourcesPageComponent', () => {
     }
   })
 
+  it('shows the progress of splitting documents and its result', () => {
+    jest.useFakeTimers()
+    try {
+      const status = service.status as jest.Mock
+      const splitting = {
+        total: 12,
+        done: 5,
+        skipped: 0,
+        started_at: '2026-12-24T10:00:00Z',
+        finished_at: null,
+      }
+      status.mockReturnValue(of({ enabled: true, drives: [], splitting }))
+      create()
+      const find = (css: string) => fixture.debugElement.query(By.css(css))
+      expect(find('.split-running').nativeElement.textContent).toContain(
+        '5 of 12'
+      )
+
+      status.mockReturnValue(throwError(() => new Error('502')))
+      jest.advanceTimersByTime(REMOVAL_REFRESH_MS)
+      expect(component.splitRunning()).toBe(true)
+
+      const finished_at = '2026-12-24T10:05:00Z'
+      status.mockReturnValue(
+        of({
+          enabled: true,
+          drives: [],
+          splitting: { ...splitting, done: 11, skipped: 1, finished_at },
+        })
+      )
+      jest.advanceTimersByTime(REMOVAL_REFRESH_MS)
+      fixture.detectChanges()
+      expect(find('.split-running')).toBeNull()
+      expect(find('.split-done').nativeElement.textContent).toContain('11')
+      expect(find('.split-skipped').nativeElement.textContent).toContain('1')
+      const calls = status.mock.calls.length
+      jest.advanceTimersByTime(3 * REMOVAL_REFRESH_MS)
+      expect(status).toHaveBeenCalledTimes(calls)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('shows nothing about splitting without a run', () => {
+    create()
+    expect(fixture.debugElement.query(By.css('.split-done'))).toBeNull()
+    expect(fixture.debugElement.query(By.css('.split-running'))).toBeNull()
+  })
+
   it('opens the add-source dialog with accounts and adapters', () => {
     create()
     jest.spyOn(service, 'defaultRules').mockReturnValue(of([]))
@@ -848,6 +897,33 @@ describe('SourcesPageComponent', () => {
         component.backlogText(backlog({ stalled_seconds: 50 * 3600 }))
       ).toBe('no file finished for 2 days')
       expect(component.backlogText(backlog())).toBe('estimating time left')
+    })
+
+    it('tells why files wait for another source', () => {
+      ;(service.listDrives as jest.Mock).mockReturnValue(
+        of(
+          withBacklog(
+            { pending: 2, held: 2, held_for: ['Laptop', 'NAS'] },
+            { pending: 5, held: 1, held_for: [] }
+          )
+        )
+      )
+      create()
+      const [first, second] = fixture.debugElement.queryAll(
+        By.css('.drive-backlog')
+      )
+      expect(first.query(By.css('.backlog-progress'))).toBeNull()
+      expect(
+        first.query(By.css('.backlog-held')).nativeElement.textContent
+      ).toContain(
+        'moved from Laptop, NAS, waiting for that source up to 24 h: 2'
+      )
+      expect(second.nativeElement.textContent).toContain('4 waiting')
+      expect(
+        second.query(By.css('.backlog-held')).nativeElement.textContent
+      ).toContain('from a source that cannot be reached')
+      // still refreshed: they go on once the source is back
+      expect(component.backlogRunning()).toBe(true)
     })
 
     it('formats the time left', () => {

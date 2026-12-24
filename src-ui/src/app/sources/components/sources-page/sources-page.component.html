@@ -13,6 +13,22 @@
   <div class="alert alert-warning sources-disabled" i18n="@@sources.page.disabled">Syncing is switched off (<code>PAPERLESS_SOURCES_ENABLED</code>). Sources can be set up, but are not synced.</div>
 }
 
+@if (splitting(); as split) {
+  @if (split.finished_at) {
+    <div class="alert alert-info split-done">
+      <ng-container i18n="@@sources.split.done">Every file now has a document of its own. Documents created for copies that shared one before: {{ split.done }}.</ng-container>
+      @if (split.skipped) {
+        <span class="split-skipped ms-1" i18n="@@sources.split.skipped">Could not be split: {{ split.skipped }}. The log shows the reason.</span>
+      }
+    </div>
+  } @else {
+    <div class="alert alert-info split-running">
+      <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+      <ng-container i18n="@@sources.split.running">Every file gets a document of its own: {{ split.done }} of {{ split.total }} copies done. Syncing continues afterwards.</ng-container>
+    </div>
+  }
+}
+
 <!-- accounts -->
 <div class="card mb-4">
   <div class="card-header d-flex align-items-center">
@@ -151,10 +167,15 @@
             </div>
             @if (drive.health !== 'removing' && hasBacklog(drive.backlog)) {
               <div class="small mt-1 d-flex align-items-center flex-wrap gap-2 drive-backlog">
-                @if (backlogActive(drive.backlog)) {
+                @if (backlogWorking(drive.backlog)) {
                   <span class="spinner-border spinner-border-sm text-primary" role="status"></span>
-                  <span class="backlog-progress" i18n="@@sources.backlog.progress">Indexing: {{ drive.backlog.pending }} waiting, {{ drive.backlog.processing }} in progress</span>
+                  <span class="backlog-progress" i18n="@@sources.backlog.progress">Indexing: {{ drive.backlog.pending - (drive.backlog.held ?? 0) }} waiting, {{ drive.backlog.processing }} in progress</span>
                   <span class="backlog-eta" [class.text-muted]="!drive.backlog.stalled_seconds" [class.text-warning]="drive.backlog.stalled_seconds">· {{ backlogText(drive.backlog) }}</span>
+                }
+                @if (drive.backlog.held) {
+                  <span class="text-muted backlog-held">
+                    <pngx-bs-icon name="clock-history" class="me-1"></pngx-bs-icon>{{ heldText(drive.backlog) }}
+                  </span>
                 }
                 @if (drive.backlog.failed) {
                   <button type="button" class="btn btn-sm btn-link link-secondary p-0 show-problems" (click)="showProblems(drive)">

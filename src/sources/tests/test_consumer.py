@@ -68,9 +68,9 @@ def drive(db: None):
     return SourceDriveFactory(short_name="docs")
 
 
-def borrow(original: Path, scratch: Path) -> Path:
+def borrow(original: Path, scratch: Path, name: str | None = None) -> Path:
     """What the sync does: copy the original into a temporary location."""
-    target = scratch / "borrowed" / original.name
+    target = scratch / "borrowed" / (name or original.name)
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(original, target)
     return target
@@ -367,36 +367,26 @@ class TestIndexOnlyConsumption:
         assert not Document.objects.exists()
         assert not DocumentLocation.objects.exists()
 
-    def test_same_item_with_new_content_keeps_one_location(
+    def test_item_that_is_already_indexed_fails(
         self,
         paperless_dirs: PaperlessDirs,
         drive,
         source_root: Path,
         simple_digital_pdf_file: Path,
     ) -> None:
-        # The (drive, external ID) row is reused: the item's location moves to
-        # the document of its current content. The event handling (#34)
-        # decides what happens to a document left without locations.
-        first = source_root / "a.pdf"
-        second = source_root / "b.png"
-        shutil.copy2(simple_digital_pdf_file, first)
-        shutil.copy2(SIMPLE_PNG, second)
-        consume(
-            borrow(first, paperless_dirs.scratch_dir),
-            spec_for(drive, "/a.pdf", external_id="SAME"),
-        )
-        consume(
-            borrow(second, paperless_dirs.scratch_dir),
-            spec_for(drive, "/b.png", external_id="SAME"),
-        )
-        assert Document.objects.count() == 2
-        location = DocumentLocation.objects.get()
-        assert location.path == "/b.png"
-        assert location.document.checksum == sha256(second)
+        """A file never ends up with a second document."""
+        original = source_root / "a.pdf"
+        shutil.copy2(simple_digital_pdf_file, original)
+        spec = spec_for(drive, "/a.pdf", external_id="SAME")
+        consume(borrow(original, paperless_dirs.scratch_dir), spec)
+        with pytest.raises(ConsumerError, match="already indexed"):
+            consume(borrow(original, paperless_dirs.scratch_dir), spec)
+        document = Document.objects.get()
+        assert DocumentLocation.objects.get().document == document
         assert files_below(paperless_dirs.originals_dir) == []
 
     @pytest.mark.parametrize("delete_duplicates", [False, True])
-    def test_duplicate_content_becomes_another_location(
+    def test_duplicate_content_becomes_another_document(
         self,
         paperless_dirs: PaperlessDirs,
         drive,
@@ -405,9 +395,7 @@ class TestIndexOnlyConsumption:
         simple_digital_pdf_file: Path,
         delete_duplicates: bool,  # noqa: FBT001
     ) -> None:
-        # Upstream's duplicate setting does not matter for indexed files (#39):
-        # the copy is attached to the existing document, only the borrowed
-        # copy is deleted.
+        """Upstream's setting has no effect on files from sources (#188)."""
         settings.CONSUMER_DELETE_DUPLICATES = delete_duplicates
         first = source_root / "a.pdf"
         second = source_root / "copy of a.pdf"
@@ -415,17 +403,44 @@ class TestIndexOnlyConsumption:
         shutil.copy2(simple_digital_pdf_file, second)
         consume(borrow(first, paperless_dirs.scratch_dir), spec_for(drive, "/a.pdf"))
         borrowed = borrow(second, paperless_dirs.scratch_dir)
-        result = consume(borrowed, spec_for(drive, "/copy of a.pdf"))
-        document = Document.objects.get()
-        assert "attached it as another location" in result["reason"]
-        assert sorted(document.source_locations.values_list("path", flat=True)) == [
+        consume(borrowed, spec_for(drive, "/copy of a.pdf"))
+        documents = Document.objects.order_by("pk")
+        assert [d.source_locations.get().path for d in documents] == [
             "/a.pdf",
             "/copy of a.pdf",
         ]
+        assert len({d.checksum for d in documents}) == 1
         assert not borrowed.exists()
         assert second.is_file()
         assert first.is_file()
         assert files_below(paperless_dirs.originals_dir) == []
+
+    @pytest.mark.parametrize("delete_duplicates", [False, True])
+    def test_uploads_keep_upstream_duplicate_handling(
+        self,
+        paperless_dirs: PaperlessDirs,
+        drive,
+        settings: Settings,
+        source_root: Path,
+        simple_digital_pdf_file: Path,
+        delete_duplicates: bool,  # noqa: FBT001
+    ) -> None:
+        settings.CONSUMER_DELETE_DUPLICATES = delete_duplicates
+        original = source_root / "a.pdf"
+        shutil.copy2(simple_digital_pdf_file, original)
+        consume(borrow(original, paperless_dirs.scratch_dir), spec_for(drive, "/a.pdf"))
+        indexed = Document.objects.get()
+        result = consume(
+            borrow(original, paperless_dirs.scratch_dir, "upload.pdf"),
+            None,
+        )
+        if delete_duplicates:
+            assert result["duplicate_of"] == indexed.pk
+            assert Document.objects.count() == 1
+        else:
+            assert Document.objects.count() == 2
+        assert DocumentLocation.objects.get().document == indexed
+        assert original.is_file()
 
     def test_barcodes_never_split_an_indexed_file(
         self,

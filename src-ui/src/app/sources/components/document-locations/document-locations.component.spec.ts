@@ -42,21 +42,7 @@ const external: DocumentSources = {
   external: true,
   indexed: true,
   blocked_operations: ['edit_pdf'],
-  duplicate: true,
-  locations: [
-    location(),
-    location({
-      id: 2,
-      drive: 4,
-      drive_name: 'Server',
-      adapter_type: 'local',
-      external_id: 'inode-9',
-      path: '/Copies/invoice.pdf',
-      status: 'unreachable',
-      web_url: null,
-      preferred: false,
-    }),
-  ],
+  locations: [location()],
   upload: null,
 }
 
@@ -66,7 +52,6 @@ function upload(overrides: Partial<DocumentUpload> = {}): DocumentSources {
     external: false,
     indexed: false,
     blocked_operations: [],
-    duplicate: false,
     locations: [],
     upload: {
       status: 'waiting',
@@ -115,36 +100,40 @@ describe('DocumentLocationsComponent', () => {
 
   afterEach(() => TestBed.inject(NgbModal).dismissAll())
 
-  it('lists all locations of a duplicate with links and status', () => {
+  it('shows the file with a link', () => {
     setup(false)
     expect(service.documentSources).toHaveBeenCalledWith(12)
     const items = fixture.debugElement.queryAll(By.css('.location'))
-    expect(items).toHaveLength(2)
-    expect(fixture.nativeElement.textContent).toContain('Original in 2 places')
-    expect(fixture.debugElement.query(By.css('.duplicate-note'))).not.toBeNull()
-    expect(items[0].query(By.css('.preferred'))).not.toBeNull()
+    expect(items).toHaveLength(1)
+    expect(fixture.nativeElement.textContent).toContain('Original in a source')
     const link = items[0].query(By.css('.open-location')).nativeElement
     expect(link.getAttribute('href')).toBe('https://onedrive.test/invoice')
     expect(link.textContent).toContain('Open in OneDrive')
-    expect(items[1].query(By.css('.open-location'))).toBeNull()
-    expect(
-      items[1].query(By.css('.location-status')).nativeElement.textContent
-    ).toContain('unreachable')
+    expect(items[0].query(By.css('.location-status'))).toBeNull()
     // ignoring is for admins only
     expect(fixture.debugElement.query(By.css('.ignore-location'))).toBeNull()
   })
 
-  it('shows a single location without duplicate note', () => {
+  it('shows the status of a file that cannot be read', () => {
     setup(
-      false,
+      true,
       of({
         ...external,
-        duplicate: false,
-        locations: [location({ adapter_type: 'local' })],
+        locations: [
+          location({
+            adapter_type: 'local',
+            status: 'unreachable',
+            web_url: null,
+          }),
+        ],
       })
     )
-    expect(fixture.nativeElement.textContent).toContain('Original in a source')
-    expect(fixture.debugElement.query(By.css('.duplicate-note'))).toBeNull()
+    const item = fixture.debugElement.query(By.css('.location'))
+    expect(item.query(By.css('.open-location'))).toBeNull()
+    expect(
+      item.query(By.css('.location-status')).nativeElement.textContent
+    ).toContain('unreachable')
+    expect(item.query(By.css('.ignore-location'))).toBeNull()
     expect(component.openLabel(location({ adapter_type: 'local' }))).toBe(
       'Open in source'
     )
@@ -158,7 +147,6 @@ describe('DocumentLocationsComponent', () => {
         external: false,
         indexed: false,
         blocked_operations: [],
-        duplicate: false,
         locations: [],
         upload: null,
       })
@@ -186,7 +174,7 @@ describe('DocumentLocationsComponent', () => {
     const ignore = jest.spyOn(service, 'ignore').mockReturnValue(of(null))
     const info = jest.spyOn(TestBed.inject(ToastService), 'showInfo')
     const buttons = fixture.debugElement.queryAll(By.css('.ignore-location'))
-    expect(buttons).toHaveLength(1) // only present locations
+    expect(buttons).toHaveLength(1)
     buttons[0].nativeElement.click()
     expect(modal.componentInstance.message).toContain('stays untouched')
     modal.componentInstance.confirmClicked.emit()
@@ -283,7 +271,7 @@ describe('DocumentLocationsComponent', () => {
     expect(
       fixture.debugElement.query(By.css('.sources-document-upload'))
     ).toBeNull()
-    expect(fixture.debugElement.queryAll(By.css('.location'))).toHaveLength(2)
+    expect(fixture.debugElement.queryAll(By.css('.location'))).toHaveLength(1)
   })
 
   it('approves an upload and reloads', () => {

@@ -52,6 +52,7 @@ class TestStatusEndpoint:
             "enabled": enabled,
             "has_sources": False,
             "drives": [],
+            "splitting": None,
         }
 
 

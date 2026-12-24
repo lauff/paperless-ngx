@@ -174,6 +174,13 @@ def backlog_consumption_finished(
         backlog.finished(token, error=error)
     except Exception:  # pragma: no cover - never break the worker
         logger.exception("Could not record the end of a backlog consumption")
+    if state == "SUCCESS":
+        from sources import moves
+
+        try:
+            moves.consumption_finished(token)
+        except Exception:  # pragma: no cover - never break the worker
+            logger.exception("Could not finish the indexing of a file")
     if conf.enabled() and backlog.has_work():
         from sources.tasks import feed_backlog
 
@@ -217,9 +224,13 @@ def release_interrupted_consumptions(sender: Any = None, **kwargs: Any) -> None:
         return
     from sources import backlog
     from sources import interrupted_tasks
+    from sources import splitting
     from sources.tasks import feed_backlog
+    from sources.tasks import split_documents
 
     try:
+        if splitting.in_the_way():
+            split_documents.delay()
         released = backlog.release_interrupted(
             str(getattr(sender, "hostname", "") or ""),
         )

@@ -27,6 +27,7 @@ from documents.models import Tag
 from documents.permissions import get_permission_grantees
 from paperless_testing.factories import DocumentFactory
 from paperless_testing.factories import UserFactory
+from sources import backlog
 from sources import conf
 from sources import outbox
 from sources import tasks as sources_tasks
@@ -37,6 +38,7 @@ from sources.exceptions import UploadNotSupported
 from sources.models import DocumentLocation
 from sources.models import OutboxItem
 from sources.models import PathRule
+from sources.models import PendingItem
 from sources.models import SourceAccount
 from sources.models import SourceDrive
 from sources.outbox import TargetError
@@ -605,7 +607,7 @@ class TestUploadEndToEnd:
         mocker,
         django_capture_on_commit_callbacks,
     ) -> None:
-        index = mocker.patch("sources.tasks.index_permissions.delay")
+        index = mocker.patch("sources.tasks.update_index.delay")
         uploader = UserFactory(username="uploader")
         owner = UserFactory(username="owner")
         Document.objects.filter(pk=uploaded.pk).update(owner=uploader)
@@ -682,7 +684,14 @@ class TestUploadEndToEnd:
 
         OutboxTestAdapter.during_upload = sync_now
         remove_tag(uploaded, inbox_tag, django_capture_on_commit_callbacks)
-        assert results[0].counts["attached"] == 1
+        assert results[0].counts["queued"] == 1
+        # The new file waited for the upload task and was not indexed twice.
+        pending = PendingItem.objects.get()
+        assert pending.status == PendingItem.Status.PENDING
+        assert pending.not_before is not None
+        PendingItem.objects.update(not_before=None)
+        backlog.feed()
+        assert PendingItem.objects.get().status == PendingItem.Status.DONE
         assert Document.objects.count() == 1
         location = DocumentLocation.objects.get()
         assert location.document == uploaded
@@ -800,12 +809,97 @@ class TestUploadEndToEnd:
         assert outbox.upload(item.pk) == "done"
         assert [f.path for f in backend.files.values()] == ["/Invoices/scan.pdf"]
 
-    def test_crash_recovery_waits_for_queued_consumption(
+    def test_crash_after_upload_with_recorded_file(
+        self,
+        django_capture_on_commit_callbacks,
+        uploaded: Document,
+        drive: SourceDrive,
+        backend: DummyBackend,
+    ) -> None:
+        """The file ID was stored: neither its place nor its content matter."""
+        external_id = backend.create("/Moved/by user.pdf", b"changed meanwhile")
+        OutboxItem.objects.filter(document=uploaded).update(
+            status=Status.UPLOADING,
+            drive=drive,
+            folder="/Invoices",
+            file_name="scan.pdf",
+            external_id=external_id,
+            path="/Invoices/scan.pdf",
+        )
+        with django_capture_on_commit_callbacks(execute=True):
+            assert outbox.upload(OutboxItem.objects.get().pk) == "done"
+        assert len(backend.files) == 1
+        assert DocumentLocation.objects.get().external_id == external_id
+
+    def test_recorded_file_that_is_gone_is_uploaded_again(
+        self,
+        uploaded: Document,
+        drive: SourceDrive,
+        backend: DummyBackend,
+    ) -> None:
+        OutboxItem.objects.filter(document=uploaded).update(
+            status=Status.UPLOADING,
+            drive=drive,
+            folder="/Invoices",
+            file_name="scan.pdf",
+            external_id="deleted",
+            path="/Invoices/scan.pdf",
+        )
+        assert outbox.upload(OutboxItem.objects.get().pk) == "done"
+        (stored,) = backend.files.values()
+        assert OutboxItem.objects.get().external_id == stored.external_id
+
+    @pytest.mark.parametrize(
+        "path",
+        ["/Elsewhere/scan.pdf", "/Invoices/other.pdf", "/Invoices/Sub/scan.pdf"],
+    )
+    def test_crash_recovery_ignores_identical_files_elsewhere(
+        self,
+        uploaded: Document,
+        drive: SourceDrive,
+        backend: DummyBackend,
+        path: str,
+    ) -> None:
+        backend.create(path, uploaded.source_path.read_bytes())
+        OutboxItem.objects.filter(document=uploaded).update(
+            status=Status.UPLOADING,
+            drive=drive,
+            folder="/Invoices",
+            file_name="scan.pdf",
+        )
+        assert outbox.upload(OutboxItem.objects.get().pk) == "done"
+        assert sorted(f.path for f in backend.files.values()) == sorted(
+            [path, "/Invoices/scan.pdf"],
+        )
+        location = DocumentLocation.objects.get(document=uploaded)
+        assert location.path == "/Invoices/scan.pdf"
+
+    def test_crash_recovery_ignores_other_content_at_the_target(
+        self,
+        uploaded: Document,
+        drive: SourceDrive,
+        backend: DummyBackend,
+    ) -> None:
+        backend.create("/Invoices/scan.pdf", b"user's own file")
+        OutboxItem.objects.filter(document=uploaded).update(
+            status=Status.UPLOADING,
+            drive=drive,
+            folder="/Invoices",
+            file_name="scan.pdf",
+        )
+        assert outbox.upload(OutboxItem.objects.get().pk) == "done"
+        location = DocumentLocation.objects.get(document=uploaded)
+        assert location.path == "/Invoices/scan (1).pdf"
+        assert backend._by_path("/Invoices/scan.pdf").content == b"user's own file"
+
+    @pytest.mark.parametrize("result", ["skipped", "offline", "restart"])
+    def test_crash_recovery_needs_a_complete_sync(
         self,
         uploaded: Document,
         drive: SourceDrive,
         backend: DummyBackend,
         mocker,
+        result: str,
     ) -> None:
         OutboxItem.objects.filter(document=uploaded).update(
             status=Status.UPLOADING,
@@ -814,18 +908,25 @@ class TestUploadEndToEnd:
             file_name="a.pdf",
         )
         run = mocker.patch("sources.sync.SyncRunner.run")
-        run.return_value.status = "ok"
-        run.return_value.counts = {"queued": 1}
+        run.return_value.status = result
         item = OutboxItem.objects.get()
-        with pytest.raises(outbox.UploadPending):
-            outbox.upload(item.pk)
-        run.return_value.status = "skipped"
-        run.return_value.counts = {}
         with pytest.raises(outbox.UploadPending):
             outbox.upload(item.pk)
         assert backend.files == {}
         item.refresh_from_db()
         assert item.status == Status.UPLOADING
+
+    def test_waits_until_documents_are_split(
+        self,
+        uploaded: Document,
+        backend: DummyBackend,
+        mocker,
+    ) -> None:
+        mocker.patch("sources.splitting.in_the_way", return_value=True)
+        OutboxItem.objects.update(status=Status.QUEUED)
+        assert outbox.upload(OutboxItem.objects.get().pk) == "waiting"
+        assert backend.files == {}
+        assert OutboxItem.objects.get().status == Status.QUEUED
 
     def test_running_upload_is_not_started_twice(
         self,

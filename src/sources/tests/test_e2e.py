@@ -297,7 +297,7 @@ def test_index_only_lifecycle(
     assert share_counts["queued"] == 4, share_counts
     assert share_counts["filtered"] == 2, share_counts  # Pictures/, Videos/
     assert onedrive_counts["filtered"] == 2, onedrive_counts  # Camera Roll/, .mov
-    assert Document.objects.count() == 5
+    assert Document.objects.count() == 6
     assert not [p for p in paperless_dirs.originals_dir.rglob("*") if p.is_file()]
     assert Document.objects.filter(filename__isnull=False).count() == 0
 
@@ -309,15 +309,16 @@ def test_index_only_lifecycle(
     assert receipt.mime_type == "image/jpeg"
     assert scan.mime_type == "image/png"
 
-    # 2. Identical copies in two sources are one document with two locations.
-    assert located(onedrive_drive, "/Contracts/contract.pdf") == contract
-    assert paths_of(contract) == {
-        ("nas", "/Contracts/contract.pdf"),
-        ("od", "/Contracts/contract.pdf"),
-    }
+    # 2. Identical files in two sources are two documents, and each shows the
+    #    other one as a duplicate, as in upstream.
+    copy = located(onedrive_drive, "/Contracts/contract.pdf")
+    assert copy != contract
+    for one, other in ((contract, copy), (copy, contract)):
+        assert len(paths_of(one)) == 1
+        details = admin_client.get(f"/api/documents/{one.pk}/").json()
+        assert [d["id"] for d in details["duplicate_documents"]] == [other.pk]
     response = admin_client.get(f"/api/sources/documents/{contract.pk}/")
     assert response.status_code == 200
-    assert response.json()["duplicate"] is True
     assert response.json()["indexed"] is True
 
     # 3. A single scan in an included folder is ignored.
@@ -390,20 +391,22 @@ def test_index_only_lifecycle(
     ledger.assert_unchanged("syncing the user's changes")
     assert share_counts["moved"] == 1, share_counts
     assert share_counts["deleted"] == 1, share_counts
-    assert onedrive_counts["split"] == 1, onedrive_counts
+    assert onedrive_counts["modified"] == 1, onedrive_counts
 
     assert located(share_drive, "/Taxes/2026/notice.pdf") == notice
     assert not Document.objects.filter(pk=receipt.pk).exists()
     assert Document.deleted_objects.filter(pk=receipt.pk).exists()
-    # The unchanged copy keeps the document; the changed one is split off
-    # with a copy of the metadata.
+    # The changed file got a new version; its copy has nothing to do with it.
     contract.refresh_from_db()
     assert paths_of(contract) == {("nas", "/Contracts/contract.pdf")}
+    assert contract.title == "Rental contract"
+    assert not contract.versions.exists()
     signed = located(onedrive_drive, "/Contracts/contract.pdf")
-    assert signed != contract
-    assert signed.title == "Rental contract"
-    assert [t.name for t in signed.tags.all()] == ["Contracts"]
+    assert signed == copy
+    assert signed.versions.count() == 1
+    assert not signed.tags.exists()
     response = admin_client.get(f"/api/documents/{signed.pk}/download/?original=true")
+    assert response.status_code == 200, response.content
     assert body(response) == NOTICE + b"\n% signed copy"
 
     # So far nothing was written to a source or stored as an original.
@@ -477,7 +480,8 @@ def test_index_only_lifecycle(
         )
     assert response.status_code == 202, response.content
     assert not SourceDrive.objects.filter(pk=share_drive.pk).exists()
-    assert set(Document.objects.values_list("pk", flat=True)) == kept
+    roots = Document.objects.filter(root_document=None)
+    assert set(roots.values_list("pk", flat=True)) == kept
     assert Document.deleted_objects.filter(pk=notice.pk).exists()
     assert Document.deleted_objects.filter(pk=contract.pk).exists()
     ledger.assert_unchanged("end of the scenario")

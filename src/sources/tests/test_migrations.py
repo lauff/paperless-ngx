@@ -44,3 +44,48 @@ def test_existing_accounts_must_be_confirmed() -> None:
     assert SourceAccount.objects.get(pk=old.pk).permissions_confirmed is False
     new = SourceAccount.objects.create(adapter_type="local", name="New")
     assert new.permissions_confirmed is True
+
+
+@pytest.mark.django_db(transaction=True)
+def test_shared_documents_are_converted() -> None:
+    """Queued split-offs and saved views of the old concept (#188)."""
+    executor = MigrationExecutor(connection)
+    leaves = executor.loader.graph.leaf_nodes()
+    before = [("sources", "0009_source_permissions")]
+    executor.migrate(before)
+    try:
+        executor = MigrationExecutor(connection)
+        apps = executor.loader.project_state(
+            [*before, *(leaf for leaf in leaves if leaf[0] == "documents")],
+        ).apps
+        account = apps.get_model("sources", "SourceAccount").objects.create(
+            adapter_type="local",
+            name="Old",
+        )
+        drive = apps.get_model("sources", "SourceDrive").objects.create(
+            account=account,
+            external_id="/x",
+            name="Old",
+            short_name="old",
+        )
+        pending = apps.get_model("sources", "PendingItem")
+        for kind in ("new", "modified", "split"):
+            pending.objects.create(drive=drive, key=kind, path=kind, kind=kind)
+        view = apps.get_model("documents", "SavedView").objects.create(name="View")
+        rules = apps.get_model("documents", "SavedViewFilterRule")
+        for rule_type in (1, 1000, 1002):
+            rules.objects.create(saved_view=view, rule_type=rule_type, value="7")
+    finally:
+        executor = MigrationExecutor(connection)
+        executor.migrate(leaves)
+    from documents.models import SavedViewFilterRule
+    from sources.models import PendingItem
+
+    assert dict(PendingItem.objects.values_list("key", "kind")) == {
+        "new": "new",
+        "modified": "modified",
+        "split": "modified",
+    }
+    assert sorted(
+        SavedViewFilterRule.objects.values_list("rule_type", "value"),
+    ) == [(1, "7"), (1001, "7"), (1002, "7")]

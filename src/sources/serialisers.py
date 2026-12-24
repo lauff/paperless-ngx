@@ -31,6 +31,7 @@ from sources.models import PathRule
 from sources.models import PendingItem
 from sources.models import SourceAccount
 from sources.models import SourceDrive
+from sources.models import SplitProgress
 from sources.models import SyncState
 from sources.pathrules import InvalidRule
 from sources.registry import registry
@@ -64,6 +65,14 @@ class BacklogSerializer(serializers.Serializer):
     eta_seconds = serializers.IntegerField(allow_null=True)
     waiting = serializers.BooleanField()
     stalled_seconds = serializers.IntegerField(allow_null=True)
+    held = serializers.IntegerField(
+        help_text="Pending files that may have been moved here from a source "
+        "that can't be reached; they are indexed after a day at the latest.",
+    )
+    held_for = serializers.ListField(
+        child=serializers.CharField(),
+        help_text="Names of those sources (only for admins).",
+    )
 
 
 def drive_backlog(drive: SourceDrive) -> dict[str, Any]:
@@ -116,6 +125,22 @@ class DriveStatusSerializer(serializers.Serializer):
         return drive_backlog(drive)
 
 
+class SplitProgressSerializer(serializers.ModelSerializer):
+    """Splitting documents that stood for several files (#188)."""
+
+    skipped = serializers.SerializerMethodField(
+        help_text="Number of documents that could not be split.",
+    )
+
+    class Meta:
+        model = SplitProgress
+        fields = ("total", "done", "skipped", "started_at", "finished_at")
+        read_only_fields = fields
+
+    def get_skipped(self, progress: SplitProgress) -> int:
+        return len(progress.skipped)
+
+
 class SourcesStatusSerializer(serializers.Serializer):
     enabled = serializers.BooleanField(read_only=True)
     has_sources = serializers.BooleanField(
@@ -123,6 +148,12 @@ class SourcesStatusSerializer(serializers.Serializer):
         help_text="Whether the user may see or manage any account or source.",
     )
     drives = DriveStatusSerializer(many=True, read_only=True)
+    splitting = SplitProgressSerializer(
+        read_only=True,
+        allow_null=True,
+        help_text="Progress of giving every file its own document; null if there "
+        "is nothing to report. Only for admins.",
+    )
 
 
 class RemovalSummarySerializer(serializers.Serializer):
@@ -130,9 +161,6 @@ class RemovalSummarySerializer(serializers.Serializer):
 
     documents_only_here = serializers.IntegerField(
         help_text="Deleted with delete_documents=true, else left without original.",
-    )
-    documents_elsewhere = serializers.IntegerField(
-        help_text="Kept: also in another source.",
     )
     documents_stored = serializers.IntegerField(
         help_text="Kept: Paperless stores the original itself.",
@@ -1017,7 +1045,6 @@ class DocumentSourcesSerializer(serializers.Serializer):
         child=serializers.CharField(),
         help_text="bulk_edit methods rejected for this document.",
     )
-    duplicate = serializers.BooleanField()
     locations = DocumentLocationSerializer(many=True)
     upload = UploadStateSerializer(
         allow_null=True,

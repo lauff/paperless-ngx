@@ -259,7 +259,7 @@ class TestDeletingOnlyRemovesTheIndexEntry:
         tasks.empty_trash([document.pk])
         assert not IgnoredItem.objects.exists()
 
-    def test_all_copies_of_a_deleted_document_are_ignored(
+    def test_only_the_file_of_a_deleted_document_is_ignored(
         self,
         drive,
         indexed: dict,
@@ -268,10 +268,8 @@ class TestDeletingOnlyRemovesTheIndexEntry:
         shutil.copy2(mount / "scan.png", mount / "Taxes" / "scan copy.png")
         sync(drive)
         document = indexed["/scan.png"]
-        assert DocumentLocation.objects.filter(document=document).count() == 2
         document.delete()
         tasks.empty_trash([document.pk])
-        assert sorted(IgnoredItem.objects.values_list("path", flat=True)) == [
-            "/Taxes/scan copy.png",
-            "/scan.png",
-        ]
+        assert IgnoredItem.objects.get().path == "/scan.png"
+        copy = DocumentLocation.objects.get(path="/Taxes/scan copy.png")
+        assert Document.objects.filter(pk=copy.document_id).exists()

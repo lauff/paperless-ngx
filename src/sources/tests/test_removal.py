@@ -20,18 +20,19 @@ from documents.models import Document
 from documents.tasks import empty_trash
 from paperless_testing.factories import DocumentFactory
 from paperless_testing.factories import UserFactory
+from sources import moves
 from sources import removal
 from sources import tasks
 from sources.consumer import IndexOnlyError
 from sources.consumer import LocationSpec
 from sources.consumer import index_only_plugins
-from sources.duplicates import find_duplicate
-from sources.duplicates import store_location
+from sources.locations import store_location
 from sources.models import DocumentLocation
 from sources.models import IgnoredItem
 from sources.models import PendingItem
 from sources.models import SourceAccount
 from sources.models import SourceDrive
+from sources.models import SplitProgress
 from sources.sync import SyncRunner
 from sources.sync import lock_for
 from sources.testing.factories import DocumentLocationFactory
@@ -118,49 +119,6 @@ class TestExclusiveDocuments:
         DocumentFactory()
         assert self.ids(drive) == {mine.pk}
 
-    def test_two_copies_in_the_same_drive(self, drive: SourceDrive) -> None:
-        doc = in_drive(drive)
-        DocumentLocationFactory(drive=drive, document=doc)
-        assert self.ids(drive) == {doc.pk}
-        assert removal.exclusive_documents([drive.pk]).count() == 1
-
-    @pytest.mark.parametrize(
-        ("other_status", "deleted"),
-        [
-            (Status.PRESENT, False),
-            (Status.UNREACHABLE, False),
-            (Status.PENDING_UPLOAD, False),
-            (Status.DELETED, True),
-        ],
-    )
-    def test_location_in_another_drive(
-        self,
-        drive: SourceDrive,
-        other_status: str,
-        *,
-        deleted: bool,
-    ) -> None:
-        doc = in_drive(drive)
-        DocumentLocationFactory(document=doc, status=other_status)
-        assert self.ids(drive) == ({doc.pk} if deleted else set())
-
-    def test_inactive_other_drive_still_counts(self, drive: SourceDrive) -> None:
-        doc = in_drive(drive)
-        DocumentLocationFactory(
-            document=doc,
-            drive=SourceDriveFactory(active=False),
-        )
-        assert self.ids(drive) == set()
-
-    def test_in_two_drives_removed_together(self, drive: SourceDrive) -> None:
-        other = SourceDriveFactory()
-        doc = in_drive(drive)
-        DocumentLocationFactory(document=doc, drive=other)
-        assert self.ids(drive, other) == {doc.pk}
-        assert self.ids(drive) == set()
-        mark(other)
-        assert self.ids(drive) == {doc.pk}
-
     def test_stored_original_is_kept(self, drive: SourceDrive) -> None:
         in_drive(drive, filename="0001.pdf")
         blank = in_drive(drive, filename="")
@@ -193,18 +151,18 @@ class TestRun:
     ) -> None:
         only_here = in_drive(drive)
         version = DocumentFactory(root_document=only_here, filename=None)
-        both = in_drive(drive)
-        other = DocumentLocationFactory(document=both)
+        other = in_drive(SourceDriveFactory())
         stored = in_drive(drive, filename="0001.pdf")
+        # Such a document only remains if it could not be split (#188).
+        SplitProgress.objects.create(started_at=timezone.now(), skipped=[stored.pk])
         mark(drive)
         assert removal.run(SourceDrive, drive.pk) == removal.DONE
         assert not SourceDrive.objects.filter(pk=drive.pk).exists()
         assert not DocumentLocation.global_objects.filter(drive_id=drive.pk).exists()
         assert trashed(only_here)
         assert trashed(version)
-        assert alive(both)
+        assert alive(other)
         assert alive(stored)
-        assert list(both.source_locations.all()) == [other]
         batch = index.batch_update.return_value.__enter__.return_value
         removed = {call.args[0] for call in batch.remove.call_args_list}
         assert removed == {only_here.pk, version.pk}
@@ -276,6 +234,13 @@ class TestRun:
         assert alive(doc)
         assert removal.run(SourceDrive, drive.pk) == removal.DONE
 
+    def test_waits_until_documents_are_split(self, drive: SourceDrive) -> None:
+        doc = in_drive(drive)
+        DocumentLocationFactory(document=doc)
+        mark(drive)
+        assert removal.run(SourceDrive, drive.pk) == removal.BUSY
+        assert alive(doc)
+
     def test_busy_drive_of_an_account_frees_the_other_locks(self) -> None:
         account = SourceAccountFactory()
         first = SourceDriveFactory(account=account)
@@ -290,15 +255,13 @@ class TestRun:
         account = SourceAccountFactory()
         first = SourceDriveFactory(account=account)
         second = SourceDriveFactory(account=account)
-        in_both = in_drive(first)
-        DocumentLocationFactory(document=in_both, drive=second)
-        in_other_account = in_drive(second)
-        DocumentLocationFactory(document=in_other_account)
+        documents = [in_drive(first), in_drive(second)]
+        in_other_account = in_drive(SourceDriveFactory())
         mark(account)
         assert removal.run(SourceAccount, account.pk) == removal.DONE
         assert not SourceAccount.objects.filter(pk=account.pk).exists()
         assert not SourceDrive.objects.filter(account_id=account.pk).exists()
-        assert trashed(in_both)
+        assert all(trashed(document) for document in documents)
         assert alive(in_other_account)
 
     def test_account_marks_a_drive_added_meanwhile(self) -> None:
@@ -326,10 +289,11 @@ class TestTrashAfterwards:
         mark(drive)
         removal.run(SourceDrive, drive.pk)
         again = SourceDriveFactory()
-        match = find_duplicate(size=1, sha256="a" * 64)
-        assert match is not None
-        assert match.pk == doc.pk
-        store_location(match, LocationSpec(again.pk, "/a.pdf", external_id="x"))
+        spec = LocationSpec(again.pk, "/a.pdf", external_id="x", sha256="a" * 64)
+        candidate = moves.resolve(spec).take_over
+        assert candidate is not None
+        assert candidate.document.pk == doc.pk
+        assert moves.take_over(candidate, spec) is not None
         assert alive(doc)
 
     def test_emptied_trash_ignores_nothing(self, drive: SourceDrive) -> None:
@@ -546,12 +510,10 @@ class TestApi:
     def test_summary(self, admin_client: APIClient, drive: SourceDrive) -> None:
         in_drive(drive)
         in_drive(drive)
-        DocumentLocationFactory(document=in_drive(drive))
         in_drive(drive, filename="0001.pdf")
         in_drive(drive).delete()
         expected = {
             "documents_only_here": 2,
-            "documents_elsewhere": 1,
             "documents_stored": 1,
             "can_delete_documents": True,
         }

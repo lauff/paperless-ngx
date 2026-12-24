@@ -60,6 +60,7 @@ from sources import ownership
 from sources import problems
 from sources import removal
 from sources import services
+from sources import splitting
 from sources.exceptions import AuthExpired
 from sources.exceptions import ConnectNotSupported
 from sources.exceptions import PreviewNotSupported
@@ -275,11 +276,15 @@ class SourcesStatusView(APIView):
                 "enabled": conf.enabled(),
                 "has_sources": has_sources,
                 "drives": drives,
+                "splitting": (
+                    splitting.progress() if ownership.is_sources_admin(user) else None
+                ),
             },
         ).data
         if not ownership.is_sources_admin(user):
             own = set(ownership.accounts_of(user).values_list("pk", flat=True))
             for drive in data["drives"]:
+                drive["backlog"]["held_for"] = []
                 if drive["account"] not in own:
                     drive["account_name"] = ""
         return Response(data)
@@ -1109,7 +1114,7 @@ class IgnoredItemViewSet(
 
 
 class DocumentSourcesView(APIView):
-    """Where the original of a document lives (all its locations)."""
+    """Where the original of a document lives."""
 
     permission_classes = (IsAuthenticated,)
 
@@ -1146,7 +1151,6 @@ class DocumentSourcesView(APIView):
                 "external": bool(locations),
                 "indexed": indexed,
                 "blocked_operations": sorted(BLOCKED_OPERATIONS) if indexed else [],
-                "duplicate": len(locations) > 1,
                 "locations": locations,
                 "upload": upload_state(outbox_item) if outbox_item else None,
             },

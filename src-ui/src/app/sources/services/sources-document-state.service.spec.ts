@@ -9,7 +9,6 @@ const indexed: DocumentSources = {
   external: true,
   indexed: true,
   blocked_operations: ['edit_pdf', 'remove_password', 'rotate'],
-  duplicate: false,
   locations: [],
   upload: null,
 }

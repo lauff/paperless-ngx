@@ -19,9 +19,12 @@ A sync run only *records* which files have to be consumed
 * **Bounded retries.** A file whose download or consumption fails is retried
   up to ``PAPERLESS_SOURCES_MAX_ATTEMPTS`` times, then marked failed instead
   of being retried forever. A new version of the file queues it again.
+* **Waiting files.** A file that may have been moved from a source that can't
+  be reached right now is put on hold (:func:`hold`) until that source was
+  synced again, at most a day (:mod:`sources.moves`).
 
 A consumption completes its row when the consumer stores the location
-(:func:`sources.duplicates.store_location` calls :func:`complete`) and fails
+(:func:`sources.locations.store_location` calls :func:`complete`) and fails
 it otherwise (the ``task_postrun`` handler in :mod:`sources.signals` calls
 :func:`finished`). Rows carry a token that changes on every queue and claim,
 so a late report of an outdated consumption never completes a newer change.
@@ -91,6 +94,8 @@ PING_TIMEOUT = 3.0
 FEED_SECONDS = 300
 #: Without a finished file for this long, a drive counts as standing still.
 STALLED_AFTER = datetime.timedelta(hours=1)
+#: A file on hold is looked at again after this many seconds.
+HOLD_SECONDS = 600
 #: Finished rows are kept this long for the progress estimate.
 KEEP_DONE = datetime.timedelta(hours=24)
 
@@ -164,6 +169,8 @@ def enqueue(
             and _same_content(item.spec, data)
         ):
             if item.status == PendingItem.Status.PENDING:
+                # A source may not report it; it was learned by a download.
+                data["sha256"] = data["sha256"] or item.spec.get("sha256", "")
                 item.path = spec.path
                 item.spec = data
                 item.kind = kind
@@ -197,6 +204,9 @@ def enqueue(
         item.worker = None
         item.interruptions = None
         item.finished_at = None
+        item.not_before = None
+        item.waiting_for = None
+        item.waiting_since = None
         item.save()
     return item
 
@@ -411,6 +421,10 @@ def _interrupted(item: PendingItem) -> None:
     item.save()
 
 
+def _due() -> Q:
+    return Q(not_before__isnull=True) | Q(not_before__lte=timezone.now())
+
+
 def reclaim_stale() -> int:
     """Feed rows again whose consumption never reported back.
 
@@ -457,7 +471,7 @@ def claim_next() -> PendingItem | None:
             # of=("self",): lock the row only, not its drive and account
             # (other claims would skip every row of that drive, #153)
             PendingItem.objects.select_for_update(skip_locked=True, of=("self",))
-            .filter(status=PendingItem.Status.PENDING, drive__active=True)
+            .filter(_due(), status=PendingItem.Status.PENDING, drive__active=True)
             .order_by("-priority", "pk")
             .select_related("drive", "drive__account")
             .first()
@@ -470,9 +484,11 @@ def claim_next() -> PendingItem | None:
         item.first_claimed_at = item.first_claimed_at or item.claimed_at
         item.started_at = None
         item.worker = None
+        item.waiting_for = None  # set again if it still has to wait
         item.token = new_token()
         item.save(
             update_fields=[
+                "waiting_for",
                 "status",
                 "attempts",
                 "claimed_at",
@@ -496,6 +512,43 @@ def release(item: PendingItem, error: str) -> None:
     )
 
 
+def hold(
+    item: PendingItem,
+    *,
+    seconds: int = HOLD_SECONDS,
+    spec: LocationSpec | None = None,
+    waiting_for: SourceDrive | None = None,
+) -> None:
+    """Back to the queue for a while, without using up an attempt.
+
+    ``waiting_for``: the source the file may have been moved from. ``spec``
+    keeps what was learned about the file, so it is not downloaded again.
+    """
+    now = timezone.now()
+    changes: dict[str, Any] = {}
+    if spec is not None:
+        changes["spec"] = spec_to_json(spec)
+    if waiting_for is not None:
+        changes["waiting_for"] = waiting_for
+        changes["waiting_since"] = item.waiting_since or now
+    PendingItem.objects.filter(pk=item.pk, token=item.token).update(
+        status=PendingItem.Status.PENDING,
+        attempts=max(0, item.attempts - 1),
+        claimed_at=None,
+        not_before=now + datetime.timedelta(seconds=seconds),
+        token=new_token(),
+        **changes,
+    )
+
+
+def source_available(drive: SourceDrive) -> int:
+    """``drive`` was synced: look at the files again that wait for it."""
+    return PendingItem.objects.filter(
+        waiting_for=drive,
+        status=PendingItem.Status.PENDING,
+    ).update(not_before=None)
+
+
 def feed(*, limit: int | None = None) -> int:
     """Dispatch pending files while consumption slots are free.
 
@@ -504,6 +557,10 @@ def feed(*, limit: int | None = None) -> int:
     flight; each finished consumption feeds again. After
     :data:`FEED_SECONDS` the rest is left to a new ``feed_backlog`` task.
     """
+    from sources import splitting
+
+    if splitting.in_the_way():
+        return 0
     deadline = time.monotonic() + FEED_SECONDS
     reclaim_stale()
     prune_done()
@@ -562,6 +619,10 @@ class Progress:
     waiting: bool = False
     #: Seconds since the last finished file, once that is an hour or more.
     stalled_seconds: int | None = None
+    #: Files (part of ``pending``) that wait for a source that can't be reached
+    #: because they may have been moved from there, and the names of those.
+    held: int = 0
+    held_for: tuple[str, ...] = ()
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -572,6 +633,8 @@ class Progress:
             "eta_seconds": self.eta_seconds,
             "waiting": self.waiting,
             "stalled_seconds": self.stalled_seconds,
+            "held": self.held,
+            "held_for": list(self.held_for),
         }
 
 
@@ -587,7 +650,19 @@ def progress(drive: SourceDrive) -> Progress:
             filter=Q(status=PendingItem.Status.DONE, finished_at__gte=hour_ago),
         ),
     )
-    left = counts["pending"] + counts["processing"]
+    on_hold = PendingItem.objects.filter(
+        drive=drive,
+        status=PendingItem.Status.PENDING,
+        waiting_for__isnull=False,
+    )
+    counts["held"] = on_hold.count()
+    if counts["held"]:
+        counts["held_for"] = tuple(
+            on_hold.order_by("waiting_for__name")
+            .values_list("waiting_for__name", flat=True)
+            .distinct(),
+        )
+    left = counts["pending"] + counts["processing"] - counts["held"]
     eta = None
     if left and counts["done_last_hour"]:
         eta = round(left * 3600 / counts["done_last_hour"])
@@ -611,6 +686,7 @@ def _stalled_seconds(drive: SourceDrive) -> int | None:
     queued = PendingItem.objects.filter(
         drive=drive,
         status__in=[PendingItem.Status.PENDING, PendingItem.Status.PROCESSING],
+        waiting_for__isnull=True,
     ).aggregate(claimed=Min("first_claimed_at"), created=Min("created"))
     since = queued["claimed"] or queued["created"]
     last_done = PendingItem.objects.filter(
@@ -626,4 +702,7 @@ def _stalled_seconds(drive: SourceDrive) -> int | None:
 
 
 def has_work() -> bool:
-    return PendingItem.objects.filter(status=PendingItem.Status.PENDING).exists()
+    return PendingItem.objects.filter(
+        _due(),
+        status=PendingItem.Status.PENDING,
+    ).exists()

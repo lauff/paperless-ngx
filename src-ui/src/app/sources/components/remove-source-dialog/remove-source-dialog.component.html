@@ -7,15 +7,15 @@
   <p i18n="@@sources.remove.keepsFiles">The files in the source are not touched.</p>
   @if (summary(); as counts) {
     <ul class="list-unstyled mb-0">
-      <li class="only-here" i18n="@@sources.remove.onlyHere">Documents that exist only there: <b>{{ counts.documents_only_here }}</b></li>
-      @if (kept()) {
-        <li class="kept" i18n="@@sources.remove.kept">Documents that stay in any case, because another source or Paperless itself has the original: <b>{{ kept() }}</b></li>
+      <li class="only-here" i18n="@@sources.remove.onlyHere">Affected documents: <b>{{ counts.documents_only_here }}</b></li>
+      @if (counts.documents_stored) {
+        <li class="kept" i18n="@@sources.remove.kept">Documents that stay in any case, because Paperless itself has the original: <b>{{ counts.documents_stored }}</b></li>
       }
     </ul>
     @if (counts.documents_only_here) {
       <div class="form-check mt-3">
         <input type="checkbox" class="form-check-input delete-documents" id="removeDeleteDocuments" [checked]="deleteDocuments()" (change)="deleteDocuments.set($any($event.target).checked)" [disabled]="!counts.can_delete_documents || saving()">
-        <label class="form-check-label" for="removeDeleteDocuments" i18n="@@sources.remove.deleteDocuments">Also delete the documents that exist only there</label>
+        <label class="form-check-label" for="removeDeleteDocuments" i18n="@@sources.remove.deleteDocuments">Also delete these documents</label>
       </div>
       <div class="small text-muted mt-1 delete-hint">
         @if (!counts.can_delete_documents) {
@@ -28,7 +28,7 @@
       </div>
     }
   } @else if (summaryFailed()) {
-    <div class="alert alert-warning mb-0 summary-failed" i18n="@@sources.remove.summaryFailed">The affected documents could not be determined. If you continue, all documents stay in Paperless; those that exist only there lose their original.</div>
+    <div class="alert alert-warning mb-0 summary-failed" i18n="@@sources.remove.summaryFailed">The affected documents could not be determined. If you continue, all documents stay in Paperless, but lose their original.</div>
   } @else {
     <div class="text-muted summary-loading">
       <span class="spinner-border spinner-border-sm me-1" role="status"></span>

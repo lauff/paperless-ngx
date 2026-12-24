@@ -330,9 +330,17 @@
         <source>estimating time left</source>
         <target state="translated">Restzeit wird geschätzt</target>
       </trans-unit>
+      <trans-unit id="sources.backlog.held" datatype="html">
+        <source>Files possibly moved from a source that cannot be reached, waiting for it up to 24 h: <x id="count" equiv-text="count"/></source>
+        <target state="translated">Dateien, die vielleicht aus einer nicht erreichbaren Quelle verschoben wurden und bis zu 24 Std. auf sie warten: <x id="count" equiv-text="count"/></target>
+      </trans-unit>
+      <trans-unit id="sources.backlog.heldFor" datatype="html">
+        <source>Files possibly moved from <x id="names" equiv-text="names"/>, waiting for that source up to 24 h: <x id="count" equiv-text="count"/></source>
+        <target state="translated">Dateien, die vielleicht aus <x id="names" equiv-text="names"/> verschoben wurden und bis zu 24 Std. auf diese Quelle warten: <x id="count" equiv-text="count"/></target>
+      </trans-unit>
       <trans-unit id="sources.backlog.progress" datatype="html">
-        <source>Indexing: <x id="INTERPOLATION" equiv-text="{{ drive.backlog.pending }}"/> waiting, <x id="INTERPOLATION_1" equiv-text="{{ drive.backlog.processing }}"/> in progress</source>
-        <target state="translated">Indizierung: <x id="INTERPOLATION" equiv-text="{{ drive.backlog.pending }}"/> wartend, <x id="INTERPOLATION_1" equiv-text="{{ drive.backlog.processing }}"/> in Arbeit</target>
+        <source>Indexing: <x id="INTERPOLATION" equiv-text="{{ drive.backlog.pending - (drive.backlog.held ?? 0) }}"/> waiting, <x id="INTERPOLATION_1" equiv-text="{{ drive.backlog.processing }}"/> in progress</source>
+        <target state="translated">Indizierung: <x id="INTERPOLATION" equiv-text="{{ drive.backlog.pending - (drive.backlog.held ?? 0) }}"/> wartend, <x id="INTERPOLATION_1" equiv-text="{{ drive.backlog.processing }}"/> in Arbeit</target>
       </trans-unit>
       <trans-unit id="sources.backlog.stalledDays" datatype="html">
         <source>no file finished for <x id="count" equiv-text="days"/> days</source>
@@ -422,10 +430,6 @@
         <source>deleted in source</source>
         <target state="translated">in der Quelle gelöscht</target>
       </trans-unit>
-      <trans-unit id="sources.locations.duplicateNote" datatype="html">
-        <source>The same content exists in several places. They share this document; changes apply to all of them.</source>
-        <target state="translated">Derselbe Inhalt liegt an mehreren Orten. Sie teilen sich dieses Dokument; Änderungen gelten für alle.</target>
-      </trans-unit>
       <trans-unit id="sources.locations.ignore" datatype="html">
         <source>Ignore</source>
         <target state="translated">Ignorieren</target>
@@ -462,17 +466,9 @@
         <source>upload pending</source>
         <target state="translated">Upload ausstehend</target>
       </trans-unit>
-      <trans-unit id="sources.locations.preferred" datatype="html">
-        <source>used</source>
-        <target state="translated">verwendet</target>
-      </trans-unit>
       <trans-unit id="sources.locations.title" datatype="html">
         <source>Original in a source</source>
         <target state="translated">Original in einer Quelle</target>
-      </trans-unit>
-      <trans-unit id="sources.locations.titleMany" datatype="html">
-        <source>Original in <x id="INTERPOLATION" equiv-text="{{ sources().locations.length }}"/> places</source>
-        <target state="translated">Original an <x id="INTERPOLATION" equiv-text="{{ sources().locations.length }}"/> Orten</target>
       </trans-unit>
       <trans-unit id="sources.locations.unreachable" datatype="html">
         <source>unreachable</source>
@@ -963,8 +959,8 @@
         <target state="translated">Probleme in <x id="INTERPOLATION" equiv-text="{{ drive()?.name }}"/></target>
       </trans-unit>
       <trans-unit id="sources.remove.deleteDocuments" datatype="html">
-        <source>Also delete the documents that exist only there</source>
-        <target state="translated">Auch die Dokumente löschen, die es nur dort gibt</target>
+        <source>Also delete these documents</source>
+        <target state="translated">Auch diese Dokumente löschen</target>
       </trans-unit>
       <trans-unit id="sources.remove.deleteHint" datatype="html">
         <source>They are moved to the trash. Documents restored from there keep their text, tags and archive PDF, but no longer have an original.</source>
@@ -979,8 +975,8 @@
         <target state="translated">Die Dateien in der Quelle werden nicht angetastet.</target>
       </trans-unit>
       <trans-unit id="sources.remove.kept" datatype="html">
-        <source>Documents that stay in any case, because another source or Paperless itself has the original: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ kept() }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/></source>
-        <target state="translated">Dokumente, die in jedem Fall bleiben, weil eine andere Quelle oder Paperless selbst das Original hat: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ kept() }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/></target>
+        <source>Documents that stay in any case, because Paperless itself has the original: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ counts.documents_stored }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/></source>
+        <target state="translated">Dokumente, die in jedem Fall bleiben, weil Paperless selbst das Original hat: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ counts.documents_stored }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/></target>
       </trans-unit>
       <trans-unit id="sources.remove.loading" datatype="html">
         <source>Counting the affected documents…</source>
@@ -991,8 +987,8 @@
         <target state="translated">Für einige dieser Dokumente fehlt die Berechtigung zum Löschen.</target>
       </trans-unit>
       <trans-unit id="sources.remove.onlyHere" datatype="html">
-        <source>Documents that exist only there: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ counts.documents_only_here }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/></source>
-        <target state="translated">Dokumente, die es nur dort gibt: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ counts.documents_only_here }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/></target>
+        <source>Affected documents: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ counts.documents_only_here }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/></source>
+        <target state="translated">Betroffene Dokumente: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ counts.documents_only_here }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/></target>
       </trans-unit>
       <trans-unit id="sources.remove.removeWithDocuments" datatype="html">
         <source>Remove and delete documents</source>
@@ -1003,8 +999,8 @@
         <target state="translated">„<x id="name" equiv-text="name"/>“ und die zugehörigen Dokumente werden im Hintergrund entfernt.</target>
       </trans-unit>
       <trans-unit id="sources.remove.summaryFailed" datatype="html">
-        <source>The affected documents could not be determined. If you continue, all documents stay in Paperless; those that exist only there lose their original.</source>
-        <target state="translated">Die betroffenen Dokumente konnten nicht ermittelt werden. Beim Entfernen bleiben alle Dokumente in Paperless; diejenigen, die es nur dort gibt, verlieren ihr Original.</target>
+        <source>The affected documents could not be determined. If you continue, all documents stay in Paperless, but lose their original.</source>
+        <target state="translated">Die betroffenen Dokumente konnten nicht ermittelt werden. Beim Entfernen bleiben alle Dokumente in Paperless, verlieren aber ihr Original.</target>
       </trans-unit>
       <trans-unit id="sources.rules.add" datatype="html">
         <source>Add rule</source>
@@ -1097,6 +1093,18 @@
       <trans-unit id="sources.save" datatype="html">
         <source>Save</source>
         <target state="translated">Speichern</target>
+      </trans-unit>
+      <trans-unit id="sources.split.done" datatype="html">
+        <source>Every file now has a document of its own. Documents created for copies that shared one before: <x id="INTERPOLATION" equiv-text="{{ split.done }}"/>.</source>
+        <target state="translated">Jede Datei hat jetzt ein eigenes Dokument. Neue Dokumente für Kopien, die sich vorher eines teilten: <x id="INTERPOLATION" equiv-text="{{ split.done }}"/>.</target>
+      </trans-unit>
+      <trans-unit id="sources.split.running" datatype="html">
+        <source>Every file gets a document of its own: <x id="INTERPOLATION" equiv-text="{{ split.done }}"/> of <x id="INTERPOLATION_1" equiv-text="{{ split.total }}"/> copies done. Syncing continues afterwards.</source>
+        <target state="translated">Jede Datei bekommt ein eigenes Dokument: <x id="INTERPOLATION" equiv-text="{{ split.done }}"/> von <x id="INTERPOLATION_1" equiv-text="{{ split.total }}"/> Kopien fertig. Die Synchronisation läuft danach weiter.</target>
+      </trans-unit>
+      <trans-unit id="sources.split.skipped" datatype="html">
+        <source>Could not be split: <x id="INTERPOLATION" equiv-text="{{ split.skipped }}"/>. The log shows the reason.</source>
+        <target state="translated">Nicht aufgeteilt: <x id="INTERPOLATION" equiv-text="{{ split.skipped }}"/>. Den Grund nennt das Protokoll.</target>
       </trans-unit>
       <trans-unit id="sources.status.error" datatype="html">
         <source>Error</source>
