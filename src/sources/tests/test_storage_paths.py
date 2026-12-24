@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from typing import TYPE_CHECKING
 from typing import Any
 from unittest import mock
@@ -44,6 +45,7 @@ class ModeAdapter(DummyAdapter):
     """Uploads, and write permissions that depend on the account's name."""
 
     type_key = "dummy-modes"
+    capabilities = dataclasses.replace(DummyAdapter.capabilities, delete=False)
 
     def needs_sign_in(self) -> bool:
         return self.accepts_files and self.drive.account.name == "read only sign-in"
@@ -161,9 +163,14 @@ class TestModes:
             adapter["type_key"]: adapter["capabilities"]
             for adapter in admin_client.get(f"{API}/adapters/").json()
         }
-        modes = ["read_only", "upload_only", "move_rename"]
-        assert adapters["dummy-modes"]["modes"] == modes
+        modes = ["read_only", "upload_only", "move_rename", "move_rename_delete"]
+        assert adapters["dummy-modes"]["modes"] == modes[:3]
         assert adapters["local"]["modes"] == modes
+        assert adapters["local"]["trash_folder"] is True
+        assert adapters["onedrive"]["modes"] == modes
+        assert adapters["onedrive"]["recycle_bin"] is True
+        assert adapters["onedrive"]["trash_folder"] is False
+        assert adapters["windows_agent"]["trash_folder"] is False
         assert adapters["windows_agent"]["external_mode"] is True
 
     def test_owner_without_admin_rights_cannot_change_it(

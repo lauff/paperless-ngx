@@ -362,6 +362,79 @@ describe('SourcesPageComponent', () => {
       expect(component.modesOf({ ...drives[0], mode: undefined })).toBeNull()
     })
 
+    describe('trash folder', () => {
+      const all: SourceMode[] = [...modes, 'move_rename_delete']
+      const query = (css: string) => fixture.debugElement.query(By.css(css))
+      const respond = (changes: Partial<SourceDrive>) =>
+        jest
+          .spyOn(service, 'updateDrive')
+          .mockReturnValue(of({ ...drives[0], ...changes }))
+
+      it('is offered only where it is used', () => {
+        setup({ mode: 'upload_only' }, { modes: all, trash_folder: true })
+        expect(query('.drive-trash')).toBeNull()
+        respond({
+          mode: 'move_rename_delete',
+          trash_folder: '/.paperless-trash',
+        })
+        choose('move_rename_delete')
+        expect(query('.trash-folder').nativeElement.value).toBe(
+          '/.paperless-trash'
+        )
+        expect(query('.trash-off')).toBeNull()
+        setup(
+          { mode: 'move_rename_delete' },
+          { modes: all, trash_folder: false }
+        )
+        expect(query('.drive-trash')).toBeNull()
+      })
+
+      it('can be switched off and on, and renamed', () => {
+        setup(
+          { mode: 'move_rename_delete', trash_folder: '/Bin' },
+          { modes: all, trash_folder: true }
+        )
+        let update = respond({ trash_folder: '' })
+        query('.use-trash-folder').nativeElement.click()
+        fixture.detectChanges()
+        expect(update).toHaveBeenCalledWith(drives[0].id, { trash_folder: '' })
+        expect(query('.trash-off')).not.toBeNull()
+        update = respond({ trash_folder: '/.paperless-trash' })
+        query('.use-trash-folder').nativeElement.click()
+        fixture.detectChanges()
+        expect(update).toHaveBeenLastCalledWith(drives[0].id, {
+          trash_folder: '/.paperless-trash',
+        })
+        respond({ trash_folder: '/Old/Bin' })
+        const input = query('.trash-folder').nativeElement
+        input.value = 'Old/Bin'
+        input.dispatchEvent(new Event('change'))
+        expect(input.value).toBe('/Old/Bin')
+        update.mockClear()
+        component.changeTrashFolder(component.drives()[0], '/Old/Bin', input)
+        expect(update).not.toHaveBeenCalled()
+      })
+
+      it('keeps the old value if saving fails', () => {
+        setup(
+          { mode: 'move_rename_delete', trash_folder: '/Bin' },
+          { modes: all, trash_folder: true }
+        )
+        jest
+          .spyOn(service, 'updateDrive')
+          .mockReturnValue(throwError(() => new Error('no')))
+        const error = jest.spyOn(toast, 'showError')
+        const box = query('.use-trash-folder').nativeElement
+        box.click()
+        expect(box.checked).toBe(true)
+        const input = query('.trash-folder').nativeElement
+        input.value = '/Indexed'
+        input.dispatchEvent(new Event('change'))
+        expect(input.value).toBe('/Bin')
+        expect(error).toHaveBeenCalledTimes(2)
+      })
+    })
+
     it('shows a mode the adapter no longer supports', () => {
       setup({ mode: 'move_rename_delete' }, { modes: ['read_only'] })
       expect(row().query(By.css('select')).nativeElement.value).toBe(

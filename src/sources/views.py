@@ -30,6 +30,7 @@ from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils.translation import gettext as _
+from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter
 from drf_spectacular.utils import extend_schema
@@ -57,6 +58,7 @@ from documents.permissions import permitted_document_ids
 from documents.permissions import permitted_object_ids
 from documents.permissions import user_is_unrestricted
 from sources import conf
+from sources import deletion
 from sources import fileops
 from sources import merging
 from sources import ownership
@@ -65,6 +67,7 @@ from sources import removal
 from sources import services
 from sources import splitting
 from sources import storage_paths
+from sources.adapters import RemovedTo
 from sources.exceptions import AuthExpired
 from sources.exceptions import ConnectNotSupported
 from sources.exceptions import PreviewNotSupported
@@ -72,6 +75,7 @@ from sources.exceptions import SourceError
 from sources.exceptions import Throttled
 from sources.exceptions import UnknownAdapter
 from sources.locations import preferred_location
+from sources.models import DeletedFile
 from sources.models import DocumentLocation
 from sources.models import FileOperation
 from sources.models import IgnoredItem
@@ -90,12 +94,15 @@ from sources.serialisers import AdminConsentSerializer
 from sources.serialisers import AuthorizeUrlSerializer
 from sources.serialisers import AvailableDriveSerializer
 from sources.serialisers import ConnectSerializer
+from sources.serialisers import DeletedFileStateSerializer
 from sources.serialisers import DocumentSourcesSerializer
 from sources.serialisers import DriveFilterOptionSerializer
 from sources.serialisers import FileChangeDecisionResultSerializer
 from sources.serialisers import FileChangeDecisionSerializer
 from sources.serialisers import FileChangeSerializer
 from sources.serialisers import FileChangeSummarySerializer
+from sources.serialisers import FileDeletionSerializer
+from sources.serialisers import FileDeletionSummarySerializer
 from sources.serialisers import FileOperationStateSerializer
 from sources.serialisers import FolderEntrySerializer
 from sources.serialisers import IgnoredItemSerializer
@@ -124,6 +131,8 @@ from sources.serialisers import validate_rule_specs
 from sources.tasks import apply_permissions
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from django.db.models import QuerySet
     from rest_framework.request import Request
 
@@ -1175,10 +1184,31 @@ class DocumentSourcesView(APIView):
                 "blocked_operations": sorted(BLOCKED_OPERATIONS) if indexed else [],
                 "locations": locations,
                 "file_operation": fileops.state(operation) if operation else None,
+                "deleted_file": deletion.state(document.pk),
+                "on_delete": deletion.on_delete(document.pk),
             },
             context={"preferred_id": preferred.pk if preferred else None},
         ).data
         return Response(data)
+
+
+def _changeable_document(request: Request, document_id: int) -> Document:
+    document = get_object_or_404(
+        Document.objects.select_related("owner"),
+        pk=document_id,
+    )
+    user = request.user
+    if not user.has_perm("documents.view_document") or not (
+        user.is_superuser or has_perms_owner_aware(user, "view_document", document)
+    ):
+        if user.has_perm("documents.view_document"):
+            raise NotFound
+        raise PermissionDenied
+    if not user.has_perm("documents.change_document") or not (
+        user.is_superuser or has_perms_owner_aware(user, "change_document", document)
+    ):
+        raise PermissionDenied
+    return document
 
 
 class FileOperationRetryView(APIView):
@@ -1192,22 +1222,7 @@ class FileOperationRetryView(APIView):
 
     @extend_schema(request=None, responses=FileOperationStateSerializer)
     def post(self, request: Request, document_id: int) -> Response:
-        document = get_object_or_404(
-            Document.objects.select_related("owner"),
-            pk=document_id,
-        )
-        user = request.user
-        if not user.has_perm("documents.view_document") or not (
-            user.is_superuser or has_perms_owner_aware(user, "view_document", document)
-        ):
-            if user.has_perm("documents.view_document"):
-                raise NotFound
-            raise PermissionDenied
-        if not user.has_perm("documents.change_document") or not (
-            user.is_superuser
-            or has_perms_owner_aware(user, "change_document", document)
-        ):
-            raise PermissionDenied
+        document = _changeable_document(request, document_id)
         if not conf.enabled():
             raise Conflict(
                 detail={
@@ -1230,6 +1245,31 @@ class FileOperationRetryView(APIView):
         if state is None:  # the file is where it belongs already
             return Response(status=status.HTTP_204_NO_CONTENT)
         return Response(FileOperationStateSerializer(state).data)
+
+
+class DeletedFileRetryView(APIView):
+    """Try again to bring back the file of a restored document.
+
+    Requires the right to change the document.
+    """
+
+    permission_classes = (IsAuthenticated,)
+
+    @extend_schema(request=None, responses=DeletedFileStateSerializer)
+    def post(self, request: Request, document_id: int) -> Response:
+        document = _changeable_document(request, document_id)
+        rows = DeletedFile.objects.filter(document_id=document.pk)
+        if not conf.enabled() or not deletion.retry(rows):
+            raise Conflict(
+                detail={
+                    "detail": _("There is nothing to try again for this document."),
+                    "code": "no_deleted_file",
+                },
+            )
+        state = deletion.state(document.pk)
+        if state is None:  # it is back already
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        return Response(DeletedFileStateSerializer(state).data)
 
 
 class FileChangeViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
@@ -1305,6 +1345,92 @@ class FileChangeViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
         What was changed in Paperless stays.
         """
         return Response({"count": fileops.reject(self._selected(request))})
+
+
+class FileDeletionViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
+    """Files of deleted documents that wait for a confirmation or failed (#194)."""
+
+    serializer_class = FileDeletionSerializer
+    permission_classes = (IsSourcesAdmin,)
+    pagination_class = FileListPagination
+    filter_backends = (DjangoFilterBackend,)
+    filterset_fields = {"status": ["exact"]}
+
+    def get_queryset(self):
+        return (
+            (deletion.to_confirm() | deletion.failed())
+            .select_related("drive__account")
+            .order_by("drive_id", "path", "pk")
+        )
+
+    @extend_schema(responses=FileDeletionSummarySerializer)
+    @action(
+        detail=False,
+        methods=["get"],
+        pagination_class=None,
+        filter_backends=(),
+    )
+    def summary(self, request: Request) -> Response:
+        """How much is waiting, and how much did not work."""
+        return Response(
+            FileDeletionSummarySerializer(
+                {
+                    "waiting": deletion.to_confirm().count(),
+                    "failed": deletion.failed().count(),
+                    "limit": conf.confirm_file_changes_above(),
+                },
+            ).data,
+        )
+
+    def _decide(
+        self,
+        request: Request,
+        rows: QuerySet[DeletedFile],
+        decide: Callable[[QuerySet[DeletedFile]], int],
+    ) -> Response:
+        serializer = FileChangeDecisionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        if not serializer.validated_data["all"]:
+            rows = rows.filter(
+                document_id__in=serializer.validated_data["documents"],
+            )
+        return Response({"count": decide(rows)})
+
+    @extend_schema(
+        request=FileChangeDecisionSerializer,
+        responses=FileChangeDecisionResultSerializer,
+    )
+    @action(detail=False, methods=["post"], pagination_class=None)
+    def confirm(self, request: Request) -> Response:
+        """Delete the selected files."""
+        return self._decide(request, deletion.to_confirm(), deletion.confirm)
+
+    @extend_schema(
+        request=FileChangeDecisionSerializer,
+        responses=FileChangeDecisionResultSerializer,
+    )
+    @action(detail=False, methods=["post"], pagination_class=None)
+    def reject(self, request: Request) -> Response:
+        """Keep the selected files. Their documents stay in the trash."""
+        return self._decide(request, deletion.to_confirm(), deletion.reject)
+
+    @extend_schema(
+        request=FileChangeDecisionSerializer,
+        responses=FileChangeDecisionResultSerializer,
+    )
+    @action(detail=False, methods=["post"], pagination_class=None)
+    def retry(self, request: Request) -> Response:
+        """Try again to delete or restore the selected files that failed."""
+        return self._decide(request, deletion.failed(), deletion.retry)
+
+    @extend_schema(
+        request=FileChangeDecisionSerializer,
+        responses=FileChangeDecisionResultSerializer,
+    )
+    @action(detail=False, methods=["post"], pagination_class=None)
+    def dismiss(self, request: Request) -> Response:
+        """Accept for the selected files that they could not be deleted."""
+        return self._decide(request, deletion.failed(), deletion.dismiss)
 
 
 class StoragePathsView(APIView):
@@ -1416,11 +1542,19 @@ class IndexedDocumentsView(APIView):
         if not user_is_unrestricted(user):
             visible = visible.filter(pk__in=permitted_document_ids(user))
         indexed = indexed_document_ids(visible.values_list("pk", flat=True))
+        deleted = deletion.deleted_with(visible.values_list("pk", flat=True))
         return Response(
             IndexedDocumentsSerializer(
                 {
                     "indexed": indexed,
                     "blocked_operations": sorted(BLOCKED_OPERATIONS),
+                    "deleted_with_file": sorted(deleted),
+                    "deleted_for_good": sorted(
+                        pk for pk, place in deleted.items() if place == RemovedTo.GONE
+                    ),
+                    "sources_delete_files": SourceDrive.objects.filter(
+                        mode=SourceDrive.Mode.MOVE_RENAME_DELETE,
+                    ).exists(),
                 },
             ).data,
         )

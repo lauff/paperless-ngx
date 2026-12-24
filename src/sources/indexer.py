@@ -325,7 +325,11 @@ class IndexingHandler(EventHandler):
             and location.status == DocumentLocation.Status.PRESENT
         )
         if user_trashed:
-            # The user moved the document to the trash; leave it there.
+            # The user moved the document to the trash; leave it there. Its path is
+            # needed to delete or to ignore the file.
+            if location.path != item.path and not self.content_changed(location, item):
+                location.path, location.file_name = item.path, ""
+                location.save(update_fields=["path", "file_name"])
             return "trashed"
         if self.content_changed(location, item):
             return self._modified(location, item)

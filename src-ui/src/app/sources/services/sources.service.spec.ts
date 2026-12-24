@@ -252,4 +252,23 @@ describe('SourcesService', () => {
     expect(reject.request.body).toEqual({ documents: [3] })
     reject.flush({ count: 1 })
   })
+
+  it('lists and decides files of deleted documents', () => {
+    service.fileDeletionSummary().subscribe()
+    http.expectOne(`${base}file-deletions/summary/`).flush({})
+    service.listFileDeletions('failed', 2, 25).subscribe()
+    http
+      .expectOne(`${base}file-deletions/?status=failed&page=2&page_size=25`)
+      .flush({})
+    for (const decision of ['confirm', 'reject', 'retry', 'dismiss'] as const) {
+      service.decideFileDeletions(decision, { documents: [3] }).subscribe()
+      const request = http.expectOne(`${base}file-deletions/${decision}/`)
+      expect(request.request.body).toEqual({ documents: [3] })
+      request.flush({ count: 1 })
+    }
+    service.retryDeletedFile(12).subscribe()
+    const retry = http.expectOne(`${base}documents/12/deleted-file/retry/`)
+    expect(retry.request.method).toBe('POST')
+    retry.flush({})
+  })
 })

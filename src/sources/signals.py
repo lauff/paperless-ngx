@@ -16,6 +16,8 @@ from django.db.models.signals import post_delete
 from django.db.models.signals import post_save
 from django.db.models.signals import pre_delete
 from django.dispatch import receiver
+from django_softdelete.signals import post_restore
+from django_softdelete.signals import post_soft_delete
 
 from documents.signals import document_consumption_finished
 from sources import conf
@@ -58,6 +60,43 @@ def ignore_files_of_deleted_document(sender: Any, instance: Any, **kwargs: Any) 
         )
         if created:
             logger.info(f"Ignoring {path} from now on: its document was deleted")
+
+
+@receiver(
+    post_soft_delete,
+    sender="documents.Document",
+    dispatch_uid="sources_file_of_deleted_document",
+)
+def file_of_deleted_document(sender: Any, instance: Any, **kwargs: Any) -> None:
+    """The document went to the trash: so does its file, if the mode of the source
+    allows it and a user deleted the document (#194)."""
+    from sources import deletion
+
+    deletion.document_deleted(instance)
+
+
+@receiver(
+    post_restore,
+    sender="documents.Document",
+    dispatch_uid="sources_file_of_restored_document",
+)
+def file_of_restored_document(sender: Any, instance: Any, **kwargs: Any) -> None:
+    from sources import deletion
+
+    deletion.document_restored(instance)
+
+
+@receiver(
+    pre_delete,
+    sender="documents.Document",
+    dispatch_uid="sources_file_of_purged_document",
+)
+def file_of_purged_document(sender: Any, instance: Any, **kwargs: Any) -> None:
+    """The trash is emptied (see above for ``origin``)."""
+    if "origin" in kwargs:
+        from sources import deletion
+
+        deletion.document_purged(instance.pk)
 
 
 @receiver(task_postrun, dispatch_uid="sources_release_leases_task")

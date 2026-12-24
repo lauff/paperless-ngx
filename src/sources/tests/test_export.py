@@ -28,6 +28,7 @@ from sources import export as sources_export
 from sources import ownership
 from sources import splitting
 from sources.export import EXTERNAL_ORIGINAL
+from sources.models import DeletedFile
 from sources.models import DocumentLocation
 from sources.models import IgnoredItem
 from sources.models import PathRule
@@ -1028,3 +1029,28 @@ def test_export_never_opens_source_files_for_writing(
 
     export(export_dir, "--include-external-originals")
     export(export_dir, "--include-external-originals", "--zip")
+
+    def test_deleted_file_can_still_be_restored(
+        self,
+        collection: Collection,
+        export_dir: Path,
+    ) -> None:
+        document, location = collection.external(path="/a.pdf", content=b"a")
+        document.delete()
+        row = DeletedFile.objects.create(
+            document_id=document.pk,
+            drive=location.drive,
+            path="/a.pdf",
+            place=DeletedFile.Place.TRASH_FOLDER,
+            status=DeletedFile.Status.DONE,
+            removed={"place": "trash_folder", "path": "/.paperless-trash/a.pdf"},
+        )
+        export(export_dir)
+        wipe(collection.dirs)
+
+        import_(export_dir)
+
+        restored = DeletedFile.objects.get()
+        assert restored.document_id == document.pk
+        assert restored.removed == row.removed
+        assert restored.place == "trash_folder"

@@ -43,6 +43,7 @@ from django.utils import timezone
 
 from documents.models import Document
 from documents.permissions import get_permission_grantees
+from sources import deletion
 from sources.consumer import LocationSpec
 from sources.exceptions import SourceError
 from sources.locations import store_location
@@ -187,6 +188,9 @@ def _may_take_over(candidate: Candidate, spec: LocationSpec) -> bool:
     location = candidate.location
     if location is None:
         return True
+    if deletion.was_deleted(candidate.document.pk) and candidate.trashed_on_purpose:
+        # Only the user's own copy of it from the recycle bin brings it back.
+        return (location.drive_id, location.path) == (spec.drive_id, spec.path)
     if location.drive_id != spec.drive_id:
         return not candidate.trashed_on_purpose
     # the file itself is not an older copy of itself

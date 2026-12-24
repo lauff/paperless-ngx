@@ -16,6 +16,7 @@ the two commands (marked `# FORK(sources)`).
 | Drives, path rules, ignored files, photo check exemptions    | Yes. Drives from an export made before the modes existed become Read Only                                        |
 | Storage locations of storage paths                           | Yes                                                                                                              |
 | Document locations (drive, external ID, path, hashes, state) | Yes, also those of trashed documents                                                                             |
+| Files of deleted documents (where they went)                 | Yes                                                                                                              |
 | Sync state                                                   | Yes, **without cursor**                                                                                          |
 | Windows agent PCs and their shared folders                   | Yes, PCs **without device tokens**; pairing codes are not exported                                               |
 

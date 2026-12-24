@@ -46,6 +46,9 @@ from sources.adapters import Capabilities
 from sources.adapters import ChangeBatch
 from sources.adapters import ChangeEvent
 from sources.adapters import ChangeType
+from sources.adapters import Removal
+from sources.adapters import RemovedFile
+from sources.adapters import RemovedTo
 from sources.adapters import SourceAdapter
 from sources.adapters import SourceItem
 from sources.adapters import checked_name
@@ -458,9 +461,23 @@ class WindowsAgentAdapter(SourceAdapter):
         except NotAtomic:
             return None
 
-    def delete(self, item: SourceItem) -> None:
-        self._check_may_move()
-        self._change(protocol.DELETE, item, {"reason": protocol.REASON_MOVED})
+    def delete(
+        self,
+        item: SourceItem,
+        *,
+        reason: Removal = Removal.MOVED,
+    ) -> RemovedFile:
+        if reason == Removal.DOCUMENT and not self.capabilities.delete:
+            raise OperationRefused(self.type_key)
+        self._check_may_remove(reason)
+        result = self._change(
+            protocol.DELETE,
+            item,
+            {"reason": protocol.REASON_MOVED},
+        )
+        if result.get("location") == RemovedTo.RECYCLE_BIN:
+            return RemovedFile(RemovedTo.RECYCLE_BIN)
+        return RemovedFile()
 
     def discard_upload(self, item: SourceItem) -> None:
         if not self.can_upload() or not self.capabilities.move:

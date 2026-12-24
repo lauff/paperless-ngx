@@ -350,6 +350,18 @@
         <source>Not available: the selection contains documents indexed from a source. Paperless never changes their originals.</source>
         <target state="translated">Nicht verfügbar: Die Auswahl enthält Dokumente aus einer Quelle. Paperless verändert deren Originale nie.</target>
       </trans-unit>
+      <trans-unit id="sources.bulk.deleteFiles" datatype="html">
+        <source>Files that are deleted in their sources as well: <x id="count" equiv-text="files"/>.</source>
+        <target state="translated">Dateien, die auch in ihren Quellen gelöscht werden: <x id="count" equiv-text="files"/>.</target>
+      </trans-unit>
+      <trans-unit id="sources.bulk.deleteForGood" datatype="html">
+        <source>Of these, deleted for good without a recycle bin: <x id="count" equiv-text="forGood"/>.</source>
+        <target state="translated">Davon endgültig, ohne Papierkorb: <x id="count" equiv-text="forGood"/>.</target>
+      </trans-unit>
+      <trans-unit id="sources.bulk.deleteUnknown" datatype="html">
+        <source>Files in sources with the mode Move-Rename-Delete are deleted as well.</source>
+        <target state="translated">Dateien in Quellen mit dem Modus „Verschieben, umbenennen und löschen“ werden ebenfalls gelöscht.</target>
+      </trans-unit>
       <trans-unit id="sources.cancel" datatype="html">
         <source>Cancel</source>
         <target state="translated">Abbrechen</target>
@@ -434,9 +446,97 @@
         <source>Close</source>
         <target state="translated">Schließen</target>
       </trans-unit>
+      <trans-unit id="sources.delete.gone" datatype="html">
+        <source>The original file is deleted in its source as well, for good. Restoring the document does not bring it back.</source>
+        <target state="translated">Die Originaldatei wird auch in ihrer Quelle gelöscht, und zwar endgültig. Das Wiederherstellen des Dokuments bringt sie nicht zurück.</target>
+      </trans-unit>
       <trans-unit id="sources.delete.note" datatype="html">
         <source>The original file stays untouched in its source; this only affects the document in Paperless.</source>
         <target state="translated">Die Originaldatei bleibt in ihrer Quelle unverändert; betroffen ist nur das Dokument in Paperless.</target>
+      </trans-unit>
+      <trans-unit id="sources.delete.recycleBin" datatype="html">
+        <source>The original file is deleted in its source as well and goes to the recycle bin there.</source>
+        <target state="translated">Die Originaldatei wird auch in ihrer Quelle gelöscht und landet dort im Papierkorb.</target>
+      </trans-unit>
+      <trans-unit id="sources.delete.trashFolder" datatype="html">
+        <source>The original file is deleted in its source as well and goes to the Paperless trash folder there.</source>
+        <target state="translated">Die Originaldatei wird auch in ihrer Quelle gelöscht und landet dort im Papierkorb-Ordner von Paperless.</target>
+      </trans-unit>
+      <trans-unit id="sources.deleted.byHand" datatype="html">
+        <source>The file is in the recycle bin of its source and has to be restored there. Paperless then connects it to this document again.</source>
+        <target state="translated">Die Datei liegt im Papierkorb ihrer Quelle und muss dort wiederhergestellt werden. Paperless verbindet sie danach wieder mit diesem Dokument.</target>
+      </trans-unit>
+      <trans-unit id="sources.deleted.gone" datatype="html">
+        <source>The file was deleted for good. Text and metadata of the document are kept.</source>
+        <target state="translated">Die Datei wurde endgültig gelöscht. Text und Metadaten des Dokuments bleiben erhalten.</target>
+      </trans-unit>
+      <trans-unit id="sources.deleted.restoring" datatype="html">
+        <source>The file is being restored</source>
+        <target state="translated">Die Datei wird wiederhergestellt</target>
+      </trans-unit>
+      <trans-unit id="sources.deleted.title" datatype="html">
+        <source>The file was deleted with the document</source>
+        <target state="translated">Die Datei wurde mit dem Dokument gelöscht</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.confirm" datatype="html">
+        <source>Delete files</source>
+        <target state="translated">Dateien löschen</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.confirmBold" datatype="html">
+        <source>Delete <x id="count" equiv-text="this.summary().waiting"/> files?</source>
+        <target state="translated"><x id="count" equiv-text="this.summary().waiting"/> Dateien löschen?</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.confirmMessage" datatype="html">
+        <source>They go to the recycle bin or the trash folder of their source, if it has one. Files that were changed since are kept.</source>
+        <target state="translated">Sie landen im Papierkorb oder Papierkorb-Ordner ihrer Quelle, falls es einen gibt. Inzwischen geänderte Dateien bleiben erhalten.</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.confirmTitle" datatype="html">
+        <source>Delete files in the sources</source>
+        <target state="translated">Dateien in den Quellen löschen</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.confirmed" datatype="html">
+        <source>Files that are being deleted: <x id="count" equiv-text="count"/></source>
+        <target state="translated">Dateien, die gelöscht werden: <x id="count" equiv-text="count"/></target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.deleteOne" datatype="html">
+        <source>Delete</source>
+        <target state="translated">Löschen</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.failed" datatype="html">
+        <source>Files that could not be deleted or restored: <x id="INTERPOLATION" equiv-text="{{ summary().failed }}"/>.</source>
+        <target state="translated">Dateien, die nicht gelöscht oder wiederhergestellt werden konnten: <x id="INTERPOLATION" equiv-text="{{ summary().failed }}"/>.</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.failedLoad" datatype="html">
+        <source>The deleted files could not be loaded or changed.</source>
+        <target state="translated">Die gelöschten Dateien konnten nicht geladen oder geändert werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.gone" datatype="html">
+        <source>Is deleted for good.</source>
+        <target state="translated">Wird endgültig gelöscht.</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.keep" datatype="html">
+        <source>Keep files</source>
+        <target state="translated">Dateien behalten</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.keepOne" datatype="html">
+        <source>Keep</source>
+        <target state="translated">Behalten</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.kept" datatype="html">
+        <source>Files that stay in their source: <x id="count" equiv-text="count"/></source>
+        <target state="translated">Dateien, die in ihrer Quelle bleiben: <x id="count" equiv-text="count"/></target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.retried" datatype="html">
+        <source>Files that are tried again: <x id="count" equiv-text="count"/></source>
+        <target state="translated">Dateien, die erneut versucht werden: <x id="count" equiv-text="count"/></target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.title" datatype="html">
+        <source>Files of deleted documents</source>
+        <target state="translated">Dateien gelöschter Dokumente</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.waiting" datatype="html">
+        <source>Files waiting to be deleted: <x id="INTERPOLATION" equiv-text="{{ summary().waiting }}"/>. More than <x id="INTERPOLATION_1" equiv-text="{{ summary().limit }}"/> at once have to be confirmed.</source>
+        <target state="translated">Dateien, die gelöscht werden sollen: <x id="INTERPOLATION" equiv-text="{{ summary().waiting }}"/>. Mehr als <x id="INTERPOLATION_1" equiv-text="{{ summary().limit }}"/> auf einmal müssen bestätigt werden.</target>
       </trans-unit>
       <trans-unit id="sources.filter.notIndexed" datatype="html">
         <source>Not indexed</source>
@@ -775,8 +875,8 @@
         <target state="translated">Bezeichnung</target>
       </trans-unit>
       <trans-unit id="sources.page.info" datatype="html">
-        <source>Folders and drives whose documents are indexed in place. Paperless never moves, renames or deletes files there.</source>
-        <target state="translated">Ordner und Laufwerke, deren Dokumente an Ort und Stelle indiziert werden. Paperless verschiebt, benennt oder löscht dort keine Dateien.</target>
+        <source>Folders and drives whose documents are indexed in place. The mode of a source decides what Paperless may do with the files there.</source>
+        <target state="translated">Ordner und Laufwerke, deren Dokumente an Ort und Stelle indiziert werden. Der Modus einer Quelle legt fest, was Paperless mit den Dateien dort tun darf.</target>
       </trans-unit>
       <trans-unit id="sources.page.lastRun" datatype="html">
         <source>last sync <x id="INTERPOLATION" equiv-text="{{ drive.sync_state.last_run | customDate:&apos;medium&apos; }}"/></source>
@@ -1401,6 +1501,18 @@
       <trans-unit id="sources.test.noInclude" datatype="html">
         <source>No include rule matches.</source>
         <target state="translated">Keine Einschluss-Regel passt.</target>
+      </trans-unit>
+      <trans-unit id="sources.trash.label" datatype="html">
+        <source>Trash folder for deleted files</source>
+        <target state="translated">Papierkorb-Ordner für gelöschte Dateien</target>
+      </trans-unit>
+      <trans-unit id="sources.trash.off" datatype="html">
+        <source>If a document is deleted, its file is deleted for good.</source>
+        <target state="translated">Wird ein Dokument gelöscht, wird seine Datei endgültig gelöscht.</target>
+      </trans-unit>
+      <trans-unit id="sources.trash.path" datatype="html">
+        <source>Path of the trash folder</source>
+        <target state="translated">Pfad des Papierkorb-Ordners</target>
       </trans-unit>
     </body>
   </file>

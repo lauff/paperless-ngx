@@ -134,10 +134,11 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src/paperless/parsers/tesseract.py` | 4 | CMYK images are parsed from a temporary RGB copy (`sources.cmyk`), OCRmyPDF rejects them (#158) |
 | `src/documents/data_models.py` | 2 | `ConsumableDocument.source_location` for index-only consumption |
 | `src/documents/tasks.py` | 10 | Validate index-only requests, skip barcode splitting and collation; reprocess reads the original via `local_original` |
-| `src/documents/views.py` | 21 | Metadata, email and download/preview read originals of indexed documents from their source (`local_original`, `open_original`, `original_size`, `Content-Length`); page/file operations on indexed documents are rejected (`reject_file_operations`); changes to storage paths that lead into a source need access to it (`check_path_change`, #187); OCR zone replacement and "Remove all whitespace" (#162) |
+| `src/documents/bulk_edit.py` | 2 | Deleting documents also deletes their files if the source allows it (`deletes_files`, #194) |
+| `src/documents/views.py` | 23 | Deleting a document also deletes its file if the source allows it (`deletes_files`, #194); metadata, email and download/preview read originals of indexed documents from their source (`local_original`, `open_original`, `original_size`, `Content-Length`); page/file operations on indexed documents are rejected (`reject_file_operations`); changes to storage paths that lead into a source need access to it (`check_path_change`, #187); OCR zone replacement and "Remove all whitespace" (#162) |
 | `src/documents/bulk_download.py` | 4 | Bulk download reads originals via `local_original` |
 | `src/documents/management/commands/document_thumbnails.py` | 5 | Thumbnail regeneration reads originals via `local_original`, releases them per document |
-| `src/documents/workflows/actions.py` | 5 | Email and webhook actions attach the original of indexed documents |
+| `src/documents/workflows/actions.py` | 7 | Email and webhook actions attach the original of indexed documents; the trash action also deletes the file if the source allows it (`deletes_files`, #194) |
 | `src/paperless_testing/migrations.py` | 2 | Test infrastructure: migration tests recreate the `ApplicationConfiguration` singleton after their flush, so later tests on the same worker find it (#145) |
 | `src/documents/zone_ocr.py` | 8 | Zone OCR falls back to the original of indexed documents; OCR zone replacement and "Remove all whitespace" (#162) |
 | `src/documents/sanity_checker.py` | 4 | Check the source locations of indexed documents instead of a stored original; location/trash consistency |
@@ -151,10 +152,11 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src-ui/src/app/app-routing.module.ts` | 2 | Route `/sources` (import + spread of `SOURCES_ROUTES`) |
 | `src-ui/src/app/components/app-frame/app-frame.component.html` | 2 | Sidebar entry "Sources" for admins and owners of a source (begin/end comments) |
 | `src-ui/src/app/components/app-frame/app-frame.component.ts` | 4 | Sidebar shows the fork version (import, `versionString`); who gets the "Sources" entry (import, service) |
-| `src-ui/src/app/components/document-detail/document-detail.component.ts` | 5 | Import the embedded locations component; source state service (import, inject); delete dialog notes that the original stays in the source |
+| `src-ui/src/app/components/document-detail/document-detail.component.ts` | 5 | Import the embedded locations component; source state service (import, inject); delete dialog notes what happens to the original in the source |
 | `src-ui/src/app/components/document-detail/document-detail.component.html` | 5 | Embed `pngx-sources-document-locations` in the details tab; disable PDF editor and remove password for indexed documents (two begin/end blocks) |
 | `src-ui/angular.json` | 0 | Load the fork's German strings (`src/locale/fork/messages.de_DE.xlf`) next to upstream's for `de-DE`; JSON has no comments |
-| `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.ts` | 2 | Selection check service (import, inject) |
+| `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.ts` | 3 | Selection check service (import, inject); delete dialog notes which files in the sources are deleted as well (#194) |
+| `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.spec.ts` | 2 | Test: the delete dialog asks about files in the sources (#194) |
 | `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.html` | 3 | Check the selection when the actions menu opens; disable rotate, merge and merge as versions for indexed documents (begin/end block) |
 | `src/documents/filters.py` | 2 | Source filters on `/api/documents/` (`SourceDocumentFilterSet` as base class, #142) |
 | `src/documents/serialisers.py` | 10 | Saved views accept the fork's source filter rule types (`add_source_rule_types`, no model change); OCR zone replacement and "Remove all whitespace" (#162) |

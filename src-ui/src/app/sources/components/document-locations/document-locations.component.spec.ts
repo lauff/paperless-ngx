@@ -8,6 +8,7 @@ import { User } from 'src/app/data/user'
 import { PermissionsService } from 'src/app/services/permissions.service'
 import { ToastService } from 'src/app/services/toast.service'
 import {
+  DeletedFile,
   DocumentLocation,
   DocumentSources,
   FileOperation,
@@ -280,5 +281,53 @@ describe('DocumentLocationsComponent', () => {
     component.retry()
     expect(retry).not.toHaveBeenCalled()
     expect(component.operation()).toBeNull()
+  })
+
+  describe('file of a restored document', () => {
+    const deleted = (overrides: Partial<DeletedFile> = {}) =>
+      of({
+        ...external,
+        external: false,
+        locations: [],
+        deleted_file: {
+          status: 'failed',
+          place: 'recycle_bin',
+          path: '/Tax/a.pdf',
+          error: 'from the server',
+          can_retry: true,
+          ...overrides,
+        } as DeletedFile,
+      })
+
+    it('has to be restored by hand', () => {
+      setup(false, deleted())
+      expect(text('.deleted-path')).toBe('/Tax/a.pdf')
+      expect(text('.deleted-hint')).toContain('has to be restored there')
+      const retry = jest
+        .spyOn(service, 'retryDeletedFile')
+        .mockReturnValue(of(null))
+      fixture.debugElement.query(By.css('.retry-deleted')).nativeElement.click()
+      expect(retry).toHaveBeenCalledWith(12)
+      expect(service.documentSources).toHaveBeenCalledTimes(2)
+    })
+
+    it('is gone', () => {
+      setup(false, deleted({ place: 'gone', can_retry: false }))
+      expect(text('.deleted-hint')).toContain('deleted for good')
+      expect(text('.retry-deleted')).toBeUndefined()
+    })
+
+    it('is coming back or failed for another reason', () => {
+      setup(false, deleted({ status: 'queued', error: 'offline' }))
+      expect(text('.sources-deleted-file')).toContain('is being restored')
+      expect(text('.deleted-hint')).toBe('offline')
+      expect(
+        component.deletedHint({
+          status: 'failed',
+          place: 'trash_folder',
+          error: 'x',
+        } as DeletedFile)
+      ).toBe('x')
+    })
   })
 })

@@ -7,9 +7,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sources.adapters import Removal
 from sources.exceptions import FileChanged
 from sources.exceptions import FileLocked
+from sources.exceptions import NameTaken
 from sources.exceptions import OperationRefused
+from sources.exceptions import RestoreByHand
 from sources.exceptions import SourceUnavailable
 from sources.exceptions import Throttled
 from sources_onedrive.adapter import OneDriveAdapter
@@ -194,3 +197,70 @@ def test_without_write_permission(
     with pytest.raises(OperationRefused, match="Sign in"):
         adapter.move(adapter.stat_path("/a.pdf"), "/", "b.pdf")
     adapter.close()
+
+
+@pytest.fixture
+def deleting(adapter: OneDriveAdapter) -> OneDriveAdapter:
+    adapter.drive.mode = "move_rename_delete"
+    return adapter
+
+
+def test_restore_from_the_recycle_bin(
+    deleting: OneDriveAdapter,
+    drive: FakeGraphDrive,
+    graph_httpx: GraphMock,
+) -> None:
+    deleting.drive.account.kind = "personal"
+    drive.create("/A/a.pdf", b"a")
+    item = deleting.stat_path("/A/a.pdf")
+    removed = deleting.delete(item, reason=Removal.DOCUMENT)
+    assert (removed.place, removed.external_id) == ("recycle_bin", item.external_id)
+    graph_httpx.requests.clear()
+    restored = deleting.restore(removed, "/New", "b.pdf")
+    assert (restored.path, restored.external_id) == ("/New/b.pdf", item.external_id)
+    [request] = [r for r in graph_httpx.requests if r.url.path.endswith("/restore")]
+    assert request.method == "POST"
+    assert request.url.path == f"/v1.0/me/drive/items/{item.external_id}/restore"
+    assert json.loads(request.content) == {
+        "parentReference": {"id": drive.find("/New").id},
+        "name": "b.pdf",
+    }
+
+
+def test_restore_never_replaces(
+    deleting: OneDriveAdapter,
+    drive: FakeGraphDrive,
+    graph_httpx: GraphMock,
+) -> None:
+    deleting.drive.account.kind = "personal"
+    drive.create("/A/a.pdf", b"a")
+    removed = deleting.delete(deleting.stat_path("/A/a.pdf"), reason=Removal.DOCUMENT)
+    drive.create("/A/a.pdf", b"another")
+    graph_httpx.requests.clear()
+    with pytest.raises(NameTaken):
+        deleting.restore(removed, "/A", "a.pdf")
+    assert {r.method for r in graph_httpx.requests} == {"GET"}
+
+
+def test_business_files_are_restored_by_hand(
+    deleting: OneDriveAdapter,
+    drive: FakeGraphDrive,
+    graph_httpx: GraphMock,
+) -> None:
+    deleting.drive.account.kind = "business"
+    drive.create("/A/a.pdf", b"a")
+    removed = deleting.delete(deleting.stat_path("/A/a.pdf"), reason=Removal.DOCUMENT)
+    graph_httpx.requests.clear()
+    with pytest.raises(RestoreByHand):
+        deleting.restore(removed, "/A", "a.pdf")
+    assert graph_httpx.requests == []
+
+
+def test_never_empties_the_recycle_bin(
+    deleting: OneDriveAdapter,
+    drive: FakeGraphDrive,
+) -> None:
+    drive.create("/A/a.pdf", b"a")
+    removed = deleting.delete(deleting.stat_path("/A/a.pdf"), reason=Removal.DOCUMENT)
+    with pytest.raises(OperationRefused):
+        deleting.purge(removed)

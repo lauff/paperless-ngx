@@ -37,6 +37,7 @@ from sources.pathrules import InvalidRule
 from sources.pathrules import Rule
 from sources.pathrules import RuleSet
 from sources.pathrules import normalize
+from sources.pathrules import trashed_paths
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -110,7 +111,12 @@ def compile_rules(
         if errors:
             raise RuleErrors(errors)
     try:
-        ruleset = RuleSet(rules, case_sensitive=drive.case_sensitive)
+        ruleset = RuleSet(
+            rules,
+            case_sensitive=drive.case_sensitive,
+            trash_folder=drive.trash_folder,
+            trashed=trashed_paths(drive),
+        )
     except InvalidRule as exc:  # unknown kind
         raise RuleErrors({0: str(exc)}) from exc
     return CompiledRules(ruleset=ruleset, rules=rules)

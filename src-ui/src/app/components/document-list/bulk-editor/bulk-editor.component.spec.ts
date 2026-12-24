@@ -1261,6 +1261,12 @@ describe('BulkEditorComponent', () => {
     fixture.detectChanges()
     component.applyDelete()
     expect(modal).not.toBeUndefined()
+    // FORK(sources): begin, the dialog says which files are deleted as well
+    httpTestingController
+      .expectOne(`${environment.apiBaseUrl}sources/documents/indexed/`)
+      .flush({ deleted_with_file: [3] })
+    expect(modal.componentInstance.message).toContain('sources as well: 1')
+    // FORK(sources): end
     modal.componentInstance.confirm()
     let req = httpTestingController.expectOne(
       `${environment.apiBaseUrl}documents/delete/`

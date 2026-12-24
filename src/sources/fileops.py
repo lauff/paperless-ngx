@@ -28,8 +28,9 @@ Guarantees:
   uploaded file is not indexed a second time (:func:`expects`).
 * A file that was changed or moved by hand is synced first.
 
-Not part of this module: identical files (:mod:`sources.merging`), and moves
-between sources and into paperless (:mod:`sources.transfers`).
+Not part of this module: identical files (:mod:`sources.merging`), moves between
+sources and into paperless (:mod:`sources.transfers`), and the files of deleted
+documents (:mod:`sources.deletion`), which use the same tasks and locks.
 """
 
 from __future__ import annotations
@@ -58,6 +59,8 @@ from documents.utils import compute_checksum
 from sources import conf
 from sources import merging
 from sources import targets
+from sources.adapters import Removal
+from sources.adapters import RemovedFile
 from sources.adapters import SourceItem
 from sources.adapters import normalize_path
 from sources.backlog import SOURCE_DOWN
@@ -567,6 +570,7 @@ def request_dispatch() -> None:
 
 def dispatch() -> dict[str, int]:
     """Queue the collected operations, or have a large change confirmed."""
+    from sources import deletion
     from sources import splitting
 
     if splitting.in_the_way():
@@ -580,9 +584,21 @@ def dispatch() -> dict[str, int]:
         counts = {"queued": 0, "confirm": 0}
         _dispatch_changes(counts)
         _dispatch_indexed(counts)
+        deletion.dispatch(counts)
         return counts
     finally:
         lock.release()
+
+
+def settled(times: Iterable[datetime.datetime]) -> bool:
+    """Whether no more changes are expected to follow those made at ``times``."""
+    now, times = timezone.now(), list(times)
+    if max(times) > now - datetime.timedelta(seconds=SETTLE_SECONDS) and min(
+        times,
+    ) > now - datetime.timedelta(seconds=SETTLE_MAX_SECONDS):
+        request_dispatch()
+        return False
+    return True
 
 
 def _dispatch_changes(counts: dict[str, int]) -> None:
@@ -591,13 +607,7 @@ def _dispatch_changes(counts: dict[str, int]) -> None:
         cause=Cause.CHANGE,
     )
     times = list(collected.values_list("collected_at", flat=True))
-    if not times:
-        return
-    now = timezone.now()
-    if max(times) > now - datetime.timedelta(seconds=SETTLE_SECONDS) and min(
-        times,
-    ) > now - datetime.timedelta(seconds=SETTLE_MAX_SECONDS):
-        request_dispatch()  # more may follow
+    if not times or not settled(times):
         return
     others = FileOperation.objects.filter(cause=Cause.CHANGE)
     _queue_or_confirm(collected, others, CHANGE_WINDOW, counts)
@@ -778,6 +788,11 @@ def kick(drive_id: int | None, *, countdown: int = 0) -> None:
 def source_available(drive: SourceDrive) -> None:
     """``drive`` was synced: continue what waited for it, and start what was
     collected while it was indexed."""
+    from sources import deletion
+
+    deletion.source_available(drive.pk)
+    if deletion.due(drive.pk).exists():
+        kick(drive.pk)
     affected = FileOperation.objects.filter(Q(drive=drive) | Q(old_drive=drive))
     affected.filter(
         status__in=(Status.QUEUED, Status.RUNNING),
@@ -797,8 +812,11 @@ def source_available(drive: SourceDrive) -> None:
 
 def has_work() -> bool:
     """Whether :func:`process` may have something to do after a restart."""
+    from sources import deletion
+
     return (
-        FileOperation.global_objects.filter(
+        deletion.has_work()
+        or FileOperation.global_objects.filter(
             Q(indexing=True)
             | Q(status__in=(Status.COLLECTED, Status.QUEUED, Status.RUNNING)),
         ).exists()
@@ -822,6 +840,7 @@ def process() -> dict[str, int]:
         | Q(status=Status.FAILED, attempts=0),
     )
     # The source was removed.
+    from sources import deletion
     from sources import transfers
 
     transfers.source_removed()
@@ -836,7 +855,10 @@ def process() -> dict[str, int]:
     }:
         evaluate(document_id)
     counts = dispatch()
-    for drive_id in _due().order_by().values_list("drive_id", flat=True).distinct():
+    for drive_id in {
+        *_due().values_list("drive_id", flat=True),
+        *deletion.due().values_list("drive_id", flat=True),
+    }:
         kick(drive_id)
     return counts
 
@@ -880,6 +902,8 @@ def run_drive(drive_id: int, *, budget: float = TIME_BUDGET) -> str:
 
 
 def _run_locked(drive_id: int, deadline: float) -> str:
+    from sources import deletion
+
     seen: set[int] = set()
     while True:
         operation_id = (
@@ -900,16 +924,30 @@ def _run_locked(drive_id: int, deadline: float) -> str:
             FileOperation.objects.filter(
                 drive_id=drive_id,
                 status=Status.QUEUED,
-            ).update(source_down=True, not_before=_later(1))
+            ).update(source_down=True, not_before=next_try(1))
             raise
-    if _due(drive_id).exists():
+    seen = set()
+    while (
+        row_id := deletion.due(drive_id)
+        .exclude(pk__in=seen)
+        .order_by("queued_at", "pk")
+        .values_list("pk", flat=True)
+        .first()
+    ) is not None:
+        if time.monotonic() >= deadline:
+            return CONTINUE
+        seen.add(row_id)
+        deletion.run(row_id)
+    if _due(drive_id).exists() or deletion.due(drive_id).exists():
         return CONTINUE  # queued while the last one was running
     _schedule_retries(drive_id)
     return FINISHED
 
 
 def _schedule_retries(drive_id: int) -> None:
-    following = (
+    from sources import deletion
+
+    operation = (
         FileOperation.objects.filter(
             drive_id=drive_id,
             status__in=(Status.QUEUED, Status.RUNNING),
@@ -919,12 +957,14 @@ def _schedule_retries(drive_id: int) -> None:
         .values_list("not_before", flat=True)
         .first()
     )
-    if following is not None:
+    times = [t for t in (operation, deletion.next_attempt(drive_id)) if t is not None]
+    if times:
+        following = min(times)
         seconds = (following - timezone.now()).total_seconds()
         kick(drive_id, countdown=max(1, int(seconds) + 1))
 
 
-def _later(attempts: int) -> datetime.datetime:
+def next_try(attempts: int) -> datetime.datetime:
     seconds = min(RETRY_SECONDS * 2 ** max(0, attempts - 1), RETRY_MAX_SECONDS)
     return timezone.now() + datetime.timedelta(seconds=seconds)
 
@@ -942,6 +982,8 @@ class Job:
     #: Of the source the file is in, or was until the document was switched
     #: over. ``None`` if that source was removed.
     origin: SourceAdapter | None
+    #: Where the file went that was removed in favor of an identical one.
+    removed: RemovedFile | None = None
 
     def trying(self, path: str) -> None:
         """Record the next step before it is done."""
@@ -1061,7 +1103,7 @@ def _run(operation_id: int, drive_id: int) -> None:
                 break
     except (SyncFirst, merging.NotIndexedYet) as exc:
         _again(operation, str(exc), recovering=recovering)
-        _request_sync(getattr(exc, "drive_id", None) or drive_id)
+        request_sync(getattr(exc, "drive_id", None) or drive_id)
     except OriginDown as exc:
         logger.info("%s has to wait: %s", operation, exc)
         _again(operation, str(exc), recovering=recovering, source_down=True)
@@ -1119,13 +1161,13 @@ def _again(
         operation.status = Status.QUEUED
     operation.error = error
     operation.source_down = source_down
-    operation.not_before = _later(operation.attempts)
+    operation.not_before = next_try(operation.attempts)
     operation.save(
         update_fields=["status", "error", "source_down", "not_before", "modified"],
     )
 
 
-def _request_sync(drive_id: int) -> None:
+def request_sync(drive_id: int) -> None:
     from sources.tasks import sync_drive
 
     transaction.on_commit(lambda: sync_drive.delay(drive_id))
@@ -1304,9 +1346,9 @@ def merge(job: Job, twin: merging.Twin, item: SourceItem | None) -> None:
     if item is not None:
         try:
             with at_origin(job):
-                job.origin.delete(item)
+                job.removed = job.origin.delete(item, reason=Removal.IDENTICAL)
         except ItemNotFound:
-            pass
+            job.removed = RemovedFile()
         except FileChanged as exc:
             raise SyncFirst(
                 "The file was changed in the source.",
@@ -1316,12 +1358,21 @@ def merge(job: Job, twin: merging.Twin, item: SourceItem | None) -> None:
 
 
 def _finish_merge(job: Job) -> None:
+    from sources import deletion
+
     operation = job.operation
     with transaction.atomic():
         keep = Document.objects.select_for_update().get(pk=operation.merged_into)
         merging.merge_documents(keep, job.document)
         rebase(keep.pk)
         finished(operation)
+        if job.location is not None:
+            deletion.document_merged(
+                job.document,
+                job.location,
+                job.removed or RemovedFile(),
+                keep.pk,
+            )
         merging.discard(job.document)
     logger.info(
         "Document %s was merged into %s: %s is the same file",
@@ -1408,9 +1459,9 @@ def _twin_is_there(job: Job) -> bool:
                 own = job.origin.stat(job.location.as_item())
                 if not is_unchanged(job.origin, job.location, own):
                     return False
-                job.origin.delete(own)
+                job.removed = job.origin.delete(own, reason=Removal.IDENTICAL)
         except ItemNotFound:
-            pass
+            job.removed = job.origin.find_removed(job.location.as_item())
     return True
 
 
@@ -1578,6 +1629,10 @@ def expects(drive: SourceDrive, item: SourceItem) -> bool:
     The sync can see a file before its document knows about it. It must not be
     indexed as a new document then.
     """
+    from sources import deletion
+
+    if deletion.expects(drive.pk, item.path):
+        return True
     all_running = FileOperation.global_objects.filter(status=Status.RUNNING)
     old_files = all_running.filter(old_drive=drive, old_file__isnull=False)
     if any(
@@ -1600,6 +1655,10 @@ def protects(location: DocumentLocation, adapter: SourceAdapter) -> bool:
     A listing that ran while paperless moved the file may have missed it in both
     places, so the source is asked again.
     """
+    from sources import deletion
+
+    if deletion.protects(location.document_id):
+        return True
     operation = FileOperation.global_objects.filter(
         document_id=location.document_id,
     ).first()

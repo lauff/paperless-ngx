@@ -805,6 +805,8 @@ class GraphMock:
                 200,
                 json={"value": [d.drive_json() for d in site.drives]},
             )
+        if m := re.fullmatch(r"/me/drive/items/([^/]+)/restore", path):
+            return self._restore(request, account.drive, m.group(1))
         m = re.fullmatch(r"/(?:me/drive|drives/(?P<drive>[^/]+))(?P<rest>.*)", path)
         if not m:
             return _error(400, "invalidRequest", f"unsupported path {path}")
@@ -921,6 +923,26 @@ class GraphMock:
         if suffix == "/delta" and method == "GET":
             return self._delta(request, drive, item, query)
         return _error(400, "invalidRequest", f"unsupported {method} {rest}")
+
+    def _restore(
+        self,
+        request: httpx.Request,
+        drive: FakeGraphDrive,
+        item_id: str,
+    ) -> httpx.Response:
+        if drive.drive_type != "personal":
+            return _error(400, "notSupported", "Only for OneDrive Personal.")
+        item = next((i for i in self.recycled if i.id == item_id), None)
+        if item is None:
+            return _error(404, "itemNotFound", "not in the recycle bin")
+        body = json.loads(request.content or b"{}")
+        item.parent_id = body["parentReference"]["id"]
+        item.name = body["name"]
+        item.deleted = False
+        item.version += 1
+        self.recycled.remove(item)
+        drive._touch(item)
+        return httpx.Response(200, json={"id": item.id, "name": item.name})
 
     def _change(
         self,

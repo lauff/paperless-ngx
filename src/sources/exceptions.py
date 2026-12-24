@@ -61,6 +61,10 @@ class NotAtomic(OperationRefused):
     """
 
 
+class RestoreByHand(OperationRefused):
+    """Paperless can't restore the file, only the user can, in the recycle bin."""
+
+
 class PreviewNotSupported(SourceError):
     """The adapter cannot list the paths of a source without syncing it."""
 

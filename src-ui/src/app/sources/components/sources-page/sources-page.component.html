@@ -1,7 +1,7 @@
 <pngx-page-header
   title="Sources"
   i18n-title="@@sources.page.title"
-  info="Folders and drives whose documents are indexed in place. Paperless never moves, renames or deletes files there."
+  info="Folders and drives whose documents are indexed in place. The mode of a source decides what Paperless may do with the files there."
   i18n-info="@@sources.page.info"
   [loading]="loading()">
   <button type="button" class="btn btn-sm btn-primary add-source" (click)="addSource()">
@@ -98,6 +98,7 @@
 }
 
 <pngx-sources-file-changes></pngx-sources-file-changes>
+<pngx-sources-file-deletions></pngx-sources-file-deletions>
 
 <pngx-sources-storage-path-review></pngx-sources-storage-path-review>
 
@@ -179,6 +180,19 @@
                   </span>
                 }
               </div>
+              @if (usesTrashFolder(drive)) {
+                <div class="small text-muted mt-1 d-flex align-items-center flex-wrap gap-2 drive-trash">
+                  <div class="form-check mb-0">
+                    <input type="checkbox" class="form-check-input use-trash-folder" [id]="'driveTrash' + drive.id" #useTrash [checked]="!!drive.trash_folder" (change)="changeTrashFolder(drive, useTrash.checked ? defaultTrashFolder : '', useTrash)" />
+                    <label class="form-check-label" [for]="'driveTrash' + drive.id" i18n="@@sources.trash.label">Trash folder for deleted files</label>
+                  </div>
+                  @if (drive.trash_folder) {
+                    <input type="text" class="form-control form-control-sm w-auto font-monospace trash-folder" #trashFolder [value]="drive.trash_folder" (change)="changeTrashFolder(drive, trashFolder.value, trashFolder)" aria-label="Path of the trash folder" i18n-aria-label="@@sources.trash.path" />
+                  } @else if (drive.mode === 'move_rename_delete') {
+                    <span class="text-warning trash-off" i18n="@@sources.trash.off">If a document is deleted, its file is deleted for good.</span>
+                  }
+                </div>
+              }
             }
             <div class="small mt-1 drive-stats">
               <ng-container i18n="@@sources.page.stats">{{ drive.sync_state?.items_total ?? 0 }} files indexed · {{ drive.rule_count ?? 0 }} rules · {{ drive.ignored_count ?? 0 }} ignored</ng-container>

@@ -1816,6 +1816,8 @@ class TestDocumentLocations:
             "blocked_operations": [],
             "locations": [],
             "file_operation": None,
+            "deleted_file": None,
+            "on_delete": "keep",
         }
 
     def test_stored_original_with_location_is_not_indexed(

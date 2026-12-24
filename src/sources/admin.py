@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from sources.models import DeletedFile
 from sources.models import DocumentLocation
 from sources.models import FileOperation
 from sources.models import IgnoredItem
@@ -108,6 +109,23 @@ class FileOperationAdmin(admin.ModelAdmin):
     list_filter = ("status", "kind", "cause", "drive")
     readonly_fields = tuple(
         f.name for f in FileOperation._meta.get_fields() if f.concrete
+    )
+
+    def has_add_permission(self, request) -> bool:
+        return False
+
+    def has_change_permission(self, request, obj=None) -> bool:
+        return False
+
+
+@admin.register(DeletedFile)
+class DeletedFileAdmin(admin.ModelAdmin):
+    """Read-only: driven by the documents and their trash."""
+
+    list_display = ("document_id", "title", "wanted", "place", "status", "drive")
+    list_filter = ("status", "place", "wanted", "drive")
+    readonly_fields = tuple(
+        f.name for f in DeletedFile._meta.get_fields() if f.concrete
     )
 
     def has_add_permission(self, request) -> bool:

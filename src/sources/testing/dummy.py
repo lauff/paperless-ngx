@@ -25,6 +25,9 @@ from sources.adapters import Capabilities
 from sources.adapters import ChangeBatch
 from sources.adapters import ChangeEvent
 from sources.adapters import ChangeType
+from sources.adapters import Removal
+from sources.adapters import RemovedFile
+from sources.adapters import RemovedTo
 from sources.adapters import SourceAdapter
 from sources.adapters import SourceItem
 from sources.adapters import checked_name
@@ -58,6 +61,8 @@ class DummyBackend:
     log: list[tuple[ChangeType, str, str | None]] = field(default_factory=list)
     available: bool = True
     page_size: int = 1000
+    #: Files that were deleted through paperless, by ID.
+    recycle_bin: dict[str, _File] = field(default_factory=dict)
     #: IDs of files that are open in another program.
     locked: set[str] = field(default_factory=set)
     _ids: Any = field(default_factory=lambda: itertools.count(1))
@@ -91,6 +96,13 @@ class DummyBackend:
         f = self._require(path)
         del self.files[f.external_id]
         self.log.append((ChangeType.DELETED, f.external_id, f.path))
+
+    def put_back(self, external_id: str, path: str | None = None) -> None:
+        """Restore a file from the recycle bin."""
+        f = self.recycle_bin.pop(external_id)
+        f.path = path or f.path
+        self.files[external_id] = f
+        self.log.append((ChangeType.CREATED, external_id, None))
 
     def snapshot(self) -> dict[str, tuple[str, bytes]]:
         return {i: (f.path, f.content) for i, f in self.files.items()}
@@ -137,6 +149,8 @@ class DummyAdapter(SourceAdapter):
         stable_ids=True,
         upload=True,
         move=True,
+        delete=True,
+        recycle_bin=True,
         streaming=True,
         preview=True,
     )
@@ -276,9 +290,33 @@ class DummyAdapter(SourceAdapter):
         f.version += 1
         return self.stat(item)
 
-    def delete(self, item: SourceItem) -> None:
+    def delete(
+        self,
+        item: SourceItem,
+        *,
+        reason: Removal = Removal.MOVED,
+    ) -> RemovedFile:
+        self._check_may_remove(reason)
+        f = self._unchanged(item)
+        self.backend.delete(f.path)
+        self.backend.recycle_bin[f.external_id] = f
+        return self.find_removed(item)
+
+    def find_removed(self, item: SourceItem) -> RemovedFile:
+        return RemovedFile(
+            place=RemovedTo.RECYCLE_BIN,
+            external_id=item.external_id,
+        )
+
+    def restore(self, removed: RemovedFile, folder: str, name: str) -> SourceItem:
         self._check_may_move()
-        self.backend.delete(self._unchanged(item).path)
+        self._check()
+        f = self.backend.recycle_bin.get(removed.external_id)
+        if f is None:
+            raise ItemNotFound(removed.external_id)
+        path = self._free_path(folder, name)
+        self.backend.put_back(f.external_id, path)
+        return self.stat(self.backend.item(f))
 
     def discard_upload(self, item: SourceItem) -> None:
         if not self.accepts_files:

@@ -1,11 +1,11 @@
 import { Injectable, inject, signal } from '@angular/core'
-import { DocumentSources } from '../data/sources'
+import { DeleteOutcome, DocumentSources } from '../data/sources'
 import { SourcesService } from './sources.service'
 
 /**
  * Source state of documents, for the small hooks in upstream's document
  * detail: hide file operations the backend blocks for indexed documents and
- * explain in the delete dialog that the original stays in the source.
+ * explain in the delete dialog what happens to the original in the source.
  *
  * Loads lazily on first use per document and caches the answer. Errors
  * (sources not installed, no permission) count as "no source state", so
@@ -50,11 +50,21 @@ export class SourcesDocumentStateService {
 
   /** Extra sentence for the delete dialog, empty for upstream documents */
   deleteNote(documentId: number | undefined): string {
-    if (!this.get(documentId)?.external) return ''
-    return (
-      ' ' +
-      $localize`:@@sources.delete.note:The original file stays untouched in its source; this only affects the document in Paperless.`
-    )
+    const state = this.get(documentId)
+    return state?.external ? ` ${this.deleteText(state.on_delete)}` : ''
+  }
+
+  private deleteText(outcome: DeleteOutcome | undefined): string {
+    switch (outcome) {
+      case 'recycle_bin':
+        return $localize`:@@sources.delete.recycleBin:The original file is deleted in its source as well and goes to the recycle bin there.`
+      case 'trash_folder':
+        return $localize`:@@sources.delete.trashFolder:The original file is deleted in its source as well and goes to the Paperless trash folder there.`
+      case 'gone':
+        return $localize`:@@sources.delete.gone:The original file is deleted in its source as well, for good. Restoring the document does not bring it back.`
+      default:
+        return $localize`:@@sources.delete.note:The original file stays untouched in its source; this only affects the document in Paperless.`
+    }
   }
 
   private load(documentId: number) {

@@ -210,8 +210,10 @@ def discard_document(document_id: int) -> None:
     """Permanently remove a document nobody needs (see ``sources.moves``)."""
     from documents.bulk_edit import delete
     from documents.tasks import empty_trash
+    from sources.on_purpose import keeps_files
 
-    delete([document_id])  # search index, client notification
+    with keeps_files():
+        delete([document_id])  # search index, client notification
     empty_trash(doc_ids=[document_id])
 
 

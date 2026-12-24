@@ -48,12 +48,17 @@ from sources.adapters import ChangeBatch
 from sources.adapters import ChangeEvent
 from sources.adapters import ChangeType
 from sources.adapters import KnownPaths
+from sources.adapters import Removal
+from sources.adapters import RemovedFile
+from sources.adapters import RemovedTo
 from sources.adapters import SourceAdapter
 from sources.adapters import SourceItem
 from sources.adapters import checked_name
 from sources.adapters import normalize_path
 from sources.exceptions import ItemNotFound
+from sources.exceptions import NameTaken
 from sources.exceptions import OperationRefused
+from sources.exceptions import RestoreByHand
 from sources.exceptions import SourceUnavailable
 from sources.exceptions import UploadNotSupported
 from sources_onedrive import discovery
@@ -151,6 +156,8 @@ class OneDriveAdapter(SourceAdapter):
         stable_ids=True,
         upload=True,
         move=True,
+        delete=True,
+        recycle_bin=True,
         streaming=True,
         preview=True,
         interactive_auth=True,
@@ -720,10 +727,50 @@ class OneDriveAdapter(SourceAdapter):
         logger.info("Moved %s to %s in %s", item.path, moved.path, self.drive_id)
         return moved
 
-    def delete(self, item: SourceItem) -> None:
+    def delete(
+        self,
+        item: SourceItem,
+        *,
+        reason: Removal = Removal.MOVED,
+    ) -> RemovedFile:
         """Into Microsoft's recycle bin."""
-        self._check_may_move()
+        self._check_may_remove(reason)
         self._remove(item)
+        return self.find_removed(item)
+
+    def find_removed(self, item: SourceItem) -> RemovedFile:
+        # The file keeps its ID there.
+        return RemovedFile(
+            place=RemovedTo.RECYCLE_BIN,
+            external_id=item.external_id,
+            size=item.size,
+        )
+
+    def restore(self, removed: RemovedFile, folder: str, name: str) -> SourceItem:
+        """Only for a personal OneDrive; Graph offers nothing else."""
+        self._check_may_move()
+        if self.drive.account.kind != "personal":
+            raise RestoreByHand(removed.external_id)
+        checked_name(name)
+        folder = normalize_path(folder)
+        path = normalize_path(f"{folder}/{name}")
+        # Graph does not say what happens if the name is taken, so look first.
+        if self.stat_path(path) is not None:
+            raise NameTaken(path)
+        with moving.existing_folder(
+            self.client,
+            self.drive_id,
+            self._full(folder),
+        ) as parent_id:
+            moving.restore_item(
+                self.client,
+                removed.external_id,
+                name=name,
+                parent_id=parent_id,
+            )
+        restored = self.stat(SourceItem(external_id=removed.external_id, path=path))
+        logger.info("Restored %s in %s", restored.path, self.drive_id)
+        return restored
 
     def discard_upload(self, item: SourceItem) -> None:
         if not self.accepts_files:

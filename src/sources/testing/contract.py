@@ -24,6 +24,8 @@ import pytest
 from sources import conf
 from sources.adapters import ChangeEvent
 from sources.adapters import ChangeType
+from sources.adapters import Removal
+from sources.adapters import RemovedTo
 from sources.adapters import SourceAdapter
 from sources.adapters import SourceItem
 from sources.exceptions import FileChanged
@@ -31,6 +33,7 @@ from sources.exceptions import ItemNotFound
 from sources.exceptions import NameTaken
 from sources.exceptions import OperationRefused
 from sources.exceptions import PreviewNotSupported
+from sources.exceptions import RestoreByHand
 from sources.exceptions import UploadNotSupported
 
 if TYPE_CHECKING:
@@ -475,9 +478,52 @@ class AdapterContract:
         movable.set_mode(mode)
         with pytest.raises(OperationRefused):
             movable.adapter.move(item, "/B", "b.pdf")
-        with pytest.raises(OperationRefused):
-            movable.adapter.delete(item)
+        for reason in Removal:
+            with pytest.raises(OperationRefused):
+                movable.adapter.delete(item, reason=reason)
         assert movable.snapshot() == before
+
+    def test_deleting_documents_needs_its_mode(self, movable: AdapterHarness) -> None:
+        movable.create("/A/a.pdf", b"a")
+        before = movable.snapshot()
+        item = self._stat(movable, "/A/a.pdf")
+        with pytest.raises(OperationRefused):
+            movable.adapter.delete(item, reason=Removal.DOCUMENT)
+        assert movable.snapshot() == before
+
+    def test_delete_and_restore(self, movable: AdapterHarness) -> None:
+        """A removed file comes back with its content, or only by hand."""
+        adapter = movable.adapter
+        if not adapter.capabilities.delete:
+            pytest.skip("adapter does not delete files of documents")
+        movable.set_mode("move_rename_delete")
+        movable.create("/A/a.pdf", b"deleted content")
+        movable.create("/A/b.pdf", b"b")
+        events, cursor = self._initial(movable)
+        item = adapter.stat(_find(events, "/A/a.pdf"))
+        removed = adapter.delete(item, reason=Removal.DOCUMENT)
+        assert removed.place == adapter.removes_to
+        assert adapter.stat_path("/A/a.pdf") is None
+        assert adapter.find_removed(item).place == removed.place
+        if removed.place == RemovedTo.GONE:
+            with pytest.raises((RestoreByHand, ItemNotFound)):
+                adapter.restore(removed, "/A", "a.pdf")
+            return
+        with pytest.raises((NameTaken, RestoreByHand)):
+            adapter.restore(removed, "/A", "b.pdf")
+        try:
+            restored = adapter.restore(removed, "/New", "c.pdf")
+        except RestoreByHand:
+            return
+        assert restored.path == "/New/c.pdf"
+        with adapter.open_stream(restored) as stream:
+            assert stream.read() == b"deleted content"
+        if adapter.capabilities.stable_ids:
+            assert restored.external_id == item.external_id
+        events, _ = self._next(movable, cursor)
+        assert "/New/c.pdf" in _paths(events)
+        with pytest.raises(ItemNotFound):
+            adapter.restore(removed, "/A", "a.pdf")
 
     def test_read_only_refuses_uploads(
         self,

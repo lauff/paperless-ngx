@@ -31,7 +31,7 @@ The runner stores the cursor after every page, also inside a full listing. When 
 | Known file, new content                                           | New version of its document (upstream versioning), metadata kept, also if the new content equals that of another document              | `modified`            |
 | File deleted (or missing from a full listing)                     | The document goes to the trash; if the file was copied shortly before, the document [follows the copy](#moved-files)                   | `deleted` / `moved`   |
 | File reappears                                                    | Location and document restored                                                                                                         | `restored`            |
-| Document was moved to the trash by a user                         | Left in the trash                                                                                                                      | `trashed`             |
+| Document was moved to the trash by a user                         | Left in the trash; with [Move-Rename-Delete](FILE_OPERATIONS.md#deleting) the file is deleted                                          | `trashed`             |
 
 Content is compared by the strongest fingerprint both sides have: SHA-256, then the source hash (Graph `quickXorHash`, also computed for local files), then cTag, then size and modification time.
 
@@ -47,7 +47,7 @@ A document follows its file when a user moves it. Within a source the adapter re
 The check runs with the source's hash before the download and again with the SHA-256 after it.
 
 - One file takes over exactly one document. Among several, the same source and path is preferred, then the same file name, then the file that disappeared last.
-- A document that a user moved to the trash is only taken over if the file reappears in the same source.
+- A document that a user moved to the trash is only taken over if the file reappears in the same source. If Paperless deleted the file with it, only this file itself counts (its ID or its old path).
 - A document of which paperless stores the original is never taken over.
 - Documents of a removed source are reconnected by their checksum when the source is added again.
 - In another source the document keeps its owner and also gets the permissions of the new source (see [Owner and permissions](#owner-and-permissions)).
@@ -99,7 +99,7 @@ Consumption completes a row when the consumer stores the file's location; any ot
 ## Deleting and renaming in paperless
 
 - A new title or storage path renames or moves the file in its source if the mode of the source allows it ([FILE_OPERATIONS.md](FILE_OPERATIONS.md)); otherwise only the document changes. `FILENAME_FORMAT` has no effect: indexed documents have no stored original (`filename` is empty), so upstream's file mover skips them.
-- Moving a document to the trash can be undone; the sync leaves its files alone (`trashed`). Emptying the trash deletes archive, thumbnail and index entry, never the file in the source, and puts the files that were still present on the drive's ignore list (reason "Document deleted"), so the next sync does not index them again. `PAPERLESS_SOURCES_IGNORE_DELETED=false` turns this off.
+- Moving a document to the trash can be undone; the sync leaves its files alone (`trashed`). Emptying the trash deletes archive, thumbnail and index entry, never a file in the source (except from the Paperless trash folder, see [FILE_OPERATIONS.md](FILE_OPERATIONS.md#deleting)), and puts the files that were still present on the drive's ignore list (reason "Document deleted"), so the next sync does not index them again. `PAPERLESS_SOURCES_IGNORE_DELETED=false` turns this off.
 
 ## Removing a source
 

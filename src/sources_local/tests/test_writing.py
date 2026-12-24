@@ -8,6 +8,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sources.adapters import Removal
+from sources.adapters import RemovedFile
+from sources.adapters import RemovedTo
 from sources.exceptions import FileLocked
 from sources.exceptions import NameTaken
 from sources.exceptions import OperationRefused
@@ -258,3 +261,95 @@ class TestUpload:
         adapter.upload("/", "two.pdf", file)
         assert not leftover.exists()
         assert other.exists()
+
+
+class TestTrashFolder:
+    @pytest.fixture
+    def adapter(self, root: Path) -> LocalFolderAdapter:
+        drive = FakeDrive(
+            str(root),
+            mode="move_rename_delete",
+            trash_folder="/.paperless-trash",
+        )
+        (root / "a.pdf").write_bytes(b"a")
+        return LocalFolderAdapter(drive)
+
+    @pytest.fixture
+    def other_file_system(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The trash folder is a mount of its own."""
+        rename = rename_no_replace
+
+        def fail(source: Path, target: Path) -> None:
+            if (".paperless-trash" in str(source)) != (
+                ".paperless-trash" in str(target)
+            ):
+                raise OSError(errno.EXDEV, "cross-device")
+            rename(source, target)
+
+        monkeypatch.setattr("sources_local.adapter.rename_no_replace", fail)
+
+    def names(self, root: Path) -> list[str]:
+        return sorted(
+            p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()
+        )
+
+    def test_completing_a_move_leaves_nothing(
+        self,
+        adapter: LocalFolderAdapter,
+        root: Path,
+    ) -> None:
+        removed = adapter.delete(adapter.stat_path("/a.pdf"))
+        assert removed.place == "gone"
+        assert self.names(root) == []
+
+    def test_identical_file(self, adapter: LocalFolderAdapter, root: Path) -> None:
+        adapter.drive.mode = "move_rename"
+        item = adapter.stat_path("/a.pdf")
+        removed = adapter.delete(item, reason=Removal.IDENTICAL)
+        assert removed.path == "/.paperless-trash/a.pdf"
+        with pytest.raises(OperationRefused):
+            adapter.purge(removed)
+        assert self.names(root) == [".paperless-trash/a.pdf"]
+
+    @pytest.mark.usefixtures("other_file_system")
+    def test_other_file_system(self, adapter: LocalFolderAdapter, root: Path) -> None:
+        item = adapter.stat_path("/a.pdf")
+        removed = adapter.delete(item, reason=Removal.DOCUMENT)
+        assert self.names(root) == [".paperless-trash/a.pdf"]
+        restored = adapter.restore(removed, "/New", "a.pdf")
+        assert restored.path == "/New/a.pdf"
+        assert self.names(root) == ["New/a.pdf"]
+
+    @pytest.mark.usefixtures("other_file_system")
+    def test_interrupted_copy_is_used(
+        self,
+        adapter: LocalFolderAdapter,
+        root: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        item = adapter.stat_path("/a.pdf")
+        with monkeypatch.context() as patch:
+            patch.setattr(adapter, "_remove", unsupported())
+            with pytest.raises(OSError, match="Invalid"):
+                adapter.delete(item, reason=Removal.DOCUMENT)
+        assert self.names(root) == [".paperless-trash/a.pdf", "a.pdf"]
+        adapter.delete(item, reason=Removal.DOCUMENT)
+        assert self.names(root) == [".paperless-trash/a.pdf"]
+
+    def test_purge(self, adapter: LocalFolderAdapter, root: Path) -> None:
+        item = adapter.stat_path("/a.pdf")
+        removed = adapter.delete(item, reason=Removal.DOCUMENT)
+        adapter.purge(removed)
+        assert self.names(root) == []
+        adapter.purge(removed)  # gone already
+
+    def test_purge_only_the_known_file(
+        self,
+        adapter: LocalFolderAdapter,
+        root: Path,
+    ) -> None:
+        (root / "b.pdf").write_bytes(b"b")
+        adapter.purge(RemovedFile(place=RemovedTo.TRASH_FOLDER, path="/b.pdf"))
+        adapter.purge(RemovedFile(place=RemovedTo.TRASH_FOLDER, path="/../x"))
+        adapter.purge(RemovedFile())
+        assert self.names(root) == ["a.pdf", "b.pdf"]

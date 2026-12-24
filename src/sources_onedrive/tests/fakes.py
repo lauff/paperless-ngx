@@ -12,6 +12,7 @@ class MemoryAccount:
     """Stands in for ``SourceAccount``: plain-dict credentials, no DB."""
 
     pk = None
+    kind = "other"
 
     def __init__(self, credentials: dict[str, Any] | None = None) -> None:
         self._credentials = copy.deepcopy(credentials or {})

@@ -1,3 +1,4 @@
+import { signal } from '@angular/core'
 import { TestBed } from '@angular/core/testing'
 import { of, Subject, throwError } from 'rxjs'
 import { IndexedDocuments } from '../data/sources'
@@ -93,5 +94,58 @@ describe('SourcesSelectionService', () => {
     expect(service.blocks(selected, 'rotate')).toBe(false)
     service.check(true, selected)
     expect(service.blocks(selected, 'rotate')).toBe(true)
+  })
+
+  describe('deleting', () => {
+    const note = (
+      answer: Partial<IndexedDocuments>,
+      selected = new Set([1, 100]),
+      all = false
+    ) => {
+      indexedDocuments.mockReturnValue(
+        of({ indexed: [], blocked_operations: [], ...answer })
+      )
+      const dialog = { message: 'Before.', buttonsEnabled: signal(true) }
+      service.noteDeletion(dialog as any, selected, all)
+      expect(dialog.buttonsEnabled()).toBe(true)
+      return dialog.message
+    }
+
+    it('says how many files are deleted as well', () => {
+      expect(note({})).toBe('Before.')
+      expect(note({ deleted_with_file: [1, 100], deleted_for_good: [] })).toBe(
+        'Before. Files that are deleted in their sources as well: 2.'
+      )
+      expect(
+        note({ deleted_with_file: [1, 100], deleted_for_good: [100] })
+      ).toContain('for good without a recycle bin: 1.')
+      expect(indexedDocuments).toHaveBeenLastCalledWith([1, 100])
+    })
+
+    it('warns in general if the selection is not known', () => {
+      const text = 'Files in sources with the mode'
+      expect(note({ sources_delete_files: true }, new Set(), true)).toContain(
+        text
+      )
+      expect(indexedDocuments).toHaveBeenLastCalledWith([])
+      expect(note({ sources_delete_files: false }, new Set(), true)).toBe(
+        'Before.'
+      )
+      const huge = new Set(
+        Array.from({ length: MAX_CHECKED_SELECTION + 1 }, (_, i) => i)
+      )
+      expect(note({ sources_delete_files: true }, huge)).toContain(text)
+    })
+
+    it('waits for the answer, but not after an error', () => {
+      const answer = new Subject<IndexedDocuments>()
+      indexedDocuments.mockReturnValue(answer)
+      const dialog = { message: 'Before.', buttonsEnabled: signal(true) }
+      service.noteDeletion(dialog as any, new Set([1]))
+      expect(dialog.buttonsEnabled()).toBe(false)
+      answer.error(new Error('no'))
+      expect(dialog.buttonsEnabled()).toBe(true)
+      expect(dialog.message).toBe('Before.')
+    })
   })
 })

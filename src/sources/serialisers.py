@@ -21,13 +21,16 @@ from rest_framework import serializers
 from documents.serialisers import SetPermissionsMixin
 from documents.serialisers import SetPermissionsSerializer
 from documents.serialisers import StoragePathSerializer
+from sources import deletion
 from sources import naming
 from sources import ownership
 from sources import problems
 from sources import services
 from sources import storage_paths
+from sources import targets
 from sources.adapters import normalize_path
 from sources.exceptions import UnknownAdapter
+from sources.models import DeletedFile
 from sources.models import DocumentLocation
 from sources.models import FileOperation
 from sources.models import IgnoredItem
@@ -213,6 +216,12 @@ class CapabilitiesSerializer(serializers.Serializer):
     )
     external_mode = serializers.BooleanField(
         help_text="The mode is set outside Paperless (Windows: on the PC).",
+    )
+    recycle_bin = serializers.BooleanField(
+        help_text="Deleted files go to a recycle bin of the source.",
+    )
+    trash_folder = serializers.BooleanField(
+        help_text="A trash folder can be set for deleted files.",
     )
 
 
@@ -712,6 +721,7 @@ class SourceDriveSerializer(serializers.ModelSerializer):
             "active",
             "mode",
             "mode_needs_sign_in",
+            "trash_folder",
             "priority",
             "case_sensitive",
             "photo_heuristic",
@@ -730,6 +740,14 @@ class SourceDriveSerializer(serializers.ModelSerializer):
             "permissions_confirmed",
         )
         read_only_fields = ("created", "inherit_permissions")
+        extra_kwargs = {
+            "trash_folder": {
+                "help_text": "Where deleted files go in a source without a "
+                "recycle bin. Empty: they are deleted for good. Set to "
+                f"{deletion.DEFAULT_TRASH_FOLDER} when the mode allows deleting "
+                "for the first time and the field is not given.",
+            },
+        }
 
     def get_mode_needs_sign_in(self, drive: SourceDrive) -> bool:
         try:
@@ -750,6 +768,51 @@ class SourceDriveSerializer(serializers.ModelSerializer):
         if mode not in capabilities.modes:
             raise serializers.ValidationError(
                 {"mode": _("This source does not support the selected mode.")},
+            )
+
+    def validate_trash_folder(self, value: str) -> str:
+        if not value.strip():
+            return ""
+        folder = _normalize_root(value.strip())
+        if folder == "/":
+            raise serializers.ValidationError(
+                _("Select a folder below the root of the source."),
+            )
+        if any(targets.clean_segment(part) != part for part in folder[1:].split("/")):
+            raise serializers.ValidationError(
+                _("This folder name is not possible in every file system."),
+            )
+        return folder
+
+    def _validate_trash_folder(
+        self,
+        account: SourceAccount,
+        attrs: dict[str, Any],
+    ) -> None:
+        drive = self.instance
+        folder = attrs.get("trash_folder")
+        if folder is None:
+            deletes = SourceDrive.Mode.MOVE_RENAME_DELETE
+            if attrs.get("mode") != deletes or (
+                drive and (drive.trash_folder or drive.mode == deletes)
+            ):
+                return
+            if not _adapter_cls(account.adapter_type).capabilities.trash_folder:
+                return
+            folder = attrs["trash_folder"] = deletion.DEFAULT_TRASH_FOLDER
+        if not folder or (drive and folder == drive.trash_folder):
+            return
+        if not _adapter_cls(account.adapter_type).capabilities.trash_folder:
+            raise serializers.ValidationError(
+                {"trash_folder": _("This source does not need a trash folder.")},
+            )
+        if drive and deletion.has_indexed_files(drive, folder):
+            raise serializers.ValidationError(
+                {
+                    "trash_folder": _(
+                        "This folder contains indexed files. Select another one.",
+                    ),
+                },
             )
 
     def get_owner(self, drive: SourceDrive) -> int | None:
@@ -841,6 +904,7 @@ class SourceDriveSerializer(serializers.ModelSerializer):
                 )
             if "mode" in attrs:
                 self._validate_mode(self.instance.account, attrs["mode"])
+            self._validate_trash_folder(self.instance.account, attrs)
             return attrs
         account = attrs["account"]
         if account.removing:
@@ -855,6 +919,7 @@ class SourceDriveSerializer(serializers.ModelSerializer):
             ) from None
         if "mode" in attrs:
             self._validate_mode(account, attrs["mode"])
+        self._validate_trash_folder(account, attrs)
         root = attrs.get("root_path", "/")
         if SourceDrive.objects.filter(
             account=account,
@@ -1124,6 +1189,59 @@ class FileChangeSerializer(serializers.Serializer):
         return self.context.get("twins", {}).get(operation.document_id)
 
 
+class DeletedFileStateSerializer(serializers.Serializer):
+    """Where the file of a document went that was deleted, or is coming back."""
+
+    status = serializers.ChoiceField(choices=DeletedFile.Status.choices)
+    place = serializers.ChoiceField(choices=DeletedFile.Place.choices)
+    path = serializers.CharField(help_text="Where it was in the source.")
+    error = serializers.CharField(allow_blank=True)
+    can_retry = serializers.BooleanField()
+
+
+class FileDeletionSerializer(serializers.ModelSerializer):
+    """The file of a deleted document that waits for an admin."""
+
+    document = serializers.IntegerField(source="document_id")
+    drive_name = serializers.CharField(source="drive.name")
+    removes_to = serializers.SerializerMethodField(
+        help_text="Where the file goes when it is deleted.",
+    )
+
+    class Meta:
+        model = DeletedFile
+        fields = (
+            "document",
+            "title",
+            "drive",
+            "drive_name",
+            "path",
+            "status",
+            "place",
+            "wanted",
+            "removes_to",
+            "error",
+            "created",
+        )
+        read_only_fields = fields
+
+    @extend_schema_field(
+        serializers.ChoiceField(choices=deletion.OUTCOMES),
+    )
+    def get_removes_to(self, row: DeletedFile) -> str:
+        return deletion.outcome(row.drive)
+
+
+class FileDeletionSummarySerializer(serializers.Serializer):
+    waiting = serializers.IntegerField(help_text="Files waiting for a decision.")
+    failed = serializers.IntegerField(
+        help_text="Files that could not be deleted or restored.",
+    )
+    limit = serializers.IntegerField(
+        help_text="PAPERLESS_SOURCES_CONFIRM_FILE_CHANGES_ABOVE",
+    )
+
+
 class FileChangeSummarySerializer(serializers.Serializer):
     waiting = serializers.IntegerField(help_text="Files waiting for a decision.")
     collected = serializers.IntegerField(
@@ -1174,6 +1292,15 @@ class DocumentSourcesSerializer(serializers.Serializer):
         allow_null=True,
         help_text="Upload, move or rename of the file; null if nothing is "
         "planned and nothing happened yet.",
+    )
+    deleted_file = DeletedFileStateSerializer(
+        allow_null=True,
+        help_text="After the document was restored from the trash: its file, if "
+        "it is not back.",
+    )
+    on_delete = serializers.ChoiceField(
+        choices=deletion.OUTCOMES,
+        help_text="What deleting the document does with its file.",
     )
 
 
@@ -1278,3 +1405,16 @@ class IndexedDocumentsSerializer(serializers.Serializer):
         "source; file operations are rejected for them.",
     )
     blocked_operations = serializers.ListField(child=serializers.CharField())
+    deleted_with_file = serializers.ListField(
+        child=serializers.IntegerField(),
+        help_text="The documents whose file in the source is deleted together "
+        "with them.",
+    )
+    deleted_for_good = serializers.ListField(
+        child=serializers.IntegerField(),
+        help_text="Of these, the ones whose file does not go to a recycle bin "
+        "or trash folder.",
+    )
+    sources_delete_files = serializers.BooleanField(
+        help_text="Whether any source deletes files together with their documents.",
+    )
