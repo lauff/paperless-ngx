@@ -53,6 +53,8 @@ from sources.adapters import normalize_path
 from sources.exceptions import FileChanged
 from sources.exceptions import ItemNotFound
 from sources.exceptions import NameTaken
+from sources.exceptions import NotAtomic
+from sources.exceptions import OperationRefused
 from sources.exceptions import SourceUnavailable
 from sources.exceptions import UploadNotSupported
 from sources.hashing import hash_file
@@ -432,8 +434,44 @@ class LocalFolderAdapter(SourceAdapter):
         logger.info("Moved %s to %s in %s", item.path, source_path, self.root)
         return self._stat_item(source_path, info, external_id=item.external_id)
 
+    def move_directly(
+        self,
+        item: SourceItem,
+        target: SourceAdapter,
+        folder: str,
+        name: str,
+    ) -> SourceItem | None:
+        """A rename, if both folders are on the same file system."""
+        if not isinstance(target, LocalFolderAdapter):
+            return None
+        self._check_may_move()
+        if not target.accepts_files:
+            raise OperationRefused("The mode of the target does not allow new files.")
+        self._check_root()
+        target._check_root()
+        folder = normalize_path(folder)
+        new_path = checked_folder(target.root, folder) / checked_name(name)
+        try:
+            with translated_errors(item.path):
+                path, info = self._unchanged(item)
+                with created_folder(new_path.parent):
+                    rename_no_replace(path, new_path)
+        except NotAtomic:
+            return None
+        source_path = PurePosixPath(folder, name).as_posix()
+        logger.info("Moved %s to %s", path, new_path)
+        return target._stat_item(source_path, info)
+
     def delete(self, item: SourceItem) -> None:
         self._check_may_move()
+        self._remove(item)
+
+    def discard_upload(self, item: SourceItem) -> None:
+        if not self.accepts_files:
+            raise OperationRefused("This source is read only.")
+        self._remove(item)
+
+    def _remove(self, item: SourceItem) -> None:
         self._check_root()
         with translated_errors(item.path):
             path, _info = self._unchanged(item)

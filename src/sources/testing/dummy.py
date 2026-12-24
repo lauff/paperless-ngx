@@ -33,6 +33,7 @@ from sources.exceptions import FileChanged
 from sources.exceptions import FileLocked
 from sources.exceptions import ItemNotFound
 from sources.exceptions import NameTaken
+from sources.exceptions import OperationRefused
 from sources.exceptions import SourceUnavailable
 from sources.exceptions import UploadNotSupported
 
@@ -261,7 +262,6 @@ class DummyAdapter(SourceAdapter):
         ]
 
     def _unchanged(self, item: SourceItem) -> _File:
-        self._check_may_move()
         f = self._get(item)
         if f.external_id in self.backend.locked:
             raise FileLocked(item.path)
@@ -270,12 +270,19 @@ class DummyAdapter(SourceAdapter):
         return f
 
     def move(self, item: SourceItem, folder: str, name: str) -> SourceItem:
+        self._check_may_move()
         f = self._unchanged(item)
         self.backend.move(f.path, self._free_path(folder, name, f))
         f.version += 1
         return self.stat(item)
 
     def delete(self, item: SourceItem) -> None:
+        self._check_may_move()
+        self.backend.delete(self._unchanged(item).path)
+
+    def discard_upload(self, item: SourceItem) -> None:
+        if not self.accepts_files:
+            raise OperationRefused("This source is read only.")
         self.backend.delete(self._unchanged(item).path)
 
 

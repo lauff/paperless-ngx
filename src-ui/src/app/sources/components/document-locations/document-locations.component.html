@@ -5,6 +5,12 @@
         @if (operation.kind === 'upload') {
           <pngx-bs-icon name="box-arrow-up" class="me-1"></pngx-bs-icon>
           <ng-container i18n="@@sources.operation.upload">Upload to a source</ng-container>
+        } @else if (operation.kind === 'transfer') {
+          <pngx-bs-icon name="folder" class="me-1"></pngx-bs-icon>
+          <ng-container i18n="@@sources.operation.transfer">Move the file to another source</ng-container>
+        } @else if (operation.kind === 'store') {
+          <pngx-bs-icon name="folder" class="me-1"></pngx-bs-icon>
+          <ng-container i18n="@@sources.operation.store">Move the file into Paperless</ng-container>
         } @else {
           <pngx-bs-icon name="folder" class="me-1"></pngx-bs-icon>
           <ng-container i18n="@@sources.operation.move">Rename or move the file</ng-container>

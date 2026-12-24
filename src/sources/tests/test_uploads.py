@@ -324,7 +324,7 @@ class TestUpload:
                 def crash(*args, **kwargs) -> None:
                     raise Crash
 
-                patch.setattr(fileops, "_switch_over", crash)
+                patch.setattr(fileops, "switch_over", crash)
             else:
                 CloudAdapter.hook = crash_at(step)
             cloud.work()
@@ -364,13 +364,29 @@ class TestUpload:
         self,
         cloud: Cloud,
         uploaded: Document,
+        content: bytes,
     ) -> None:
-        """The file ID was stored: neither its place nor its content matter."""
-        external_id = cloud.backend.create("/Moved/by user.pdf", b"changed")
+        """The file ID was stored: its place does not matter."""
+        external_id = cloud.backend.create("/Moved/by user.pdf", content)
         self.running(cloud, uploaded, external_id=external_id)
         cloud.work()
         assert cloud.paths == ["/Moved/by user.pdf"]
         assert cloud.location(uploaded).external_id == external_id
+
+    def test_recorded_file_changed_by_the_user(
+        self,
+        cloud: Cloud,
+        uploaded: Document,
+        target: str,
+    ) -> None:
+        """Nothing was compared yet, so the original is not given up for it."""
+        external_id = cloud.backend.create("/Moved/by user.pdf", b"changed")
+        self.running(cloud, uploaded, external_id=external_id)
+        cloud.work()
+        cloud.work()
+        assert cloud.paths == sorted([target, "/Moved/by user.pdf"])
+        assert cloud.backend._by_path("/Moved/by user.pdf").content == b"changed"
+        assert cloud.location(uploaded).path == target
 
     def test_recorded_file_that_is_gone_is_uploaded_again(
         self,
@@ -555,8 +571,8 @@ class TestStoredCopy:
         other = tmp_path / "share" / "a.pdf"
         other.parent.mkdir()
         other.touch()
-        fileops._remove_stored_copy(other)
-        fileops._remove_stored_copy(paperless_dirs.originals_dir)
+        fileops.remove_stored_copy(other)
+        fileops.remove_stored_copy(paperless_dirs.originals_dir)
         assert other.exists()
         assert paperless_dirs.originals_dir.exists()
 

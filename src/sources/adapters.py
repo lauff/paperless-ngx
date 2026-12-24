@@ -283,17 +283,11 @@ class SourceAdapter(abc.ABC):
         Raises :class:`~sources.exceptions.NameTaken`,
         :class:`~sources.exceptions.ItemNotFound`,
         :class:`~sources.exceptions.FileChanged` (it differs from ``item``),
-        :class:`~sources.exceptions.FileLocked` or
-        :class:`~sources.exceptions.OperationRefused`, all without having
-        changed anything, besides the errors of :meth:`changes`.
-        """
-        raise OperationRefused(self.type_key)
-
-    def delete(self, item: SourceItem) -> None:
-        """Remove ``item``, into the recycle bin if the source has one.
-
-        Only if the file still is the one described by ``item`` (as returned by
-        :meth:`stat`); same errors as :meth:`move`.
+        :class:`~sources.exceptions.FileLocked`,
+        :class:`~sources.exceptions.NotAtomic` (only possible by copying, which
+        the core does then) or :class:`~sources.exceptions.OperationRefused`,
+        all without having changed anything, besides the errors of
+        :meth:`changes`.
         """
         raise OperationRefused(self.type_key)
 
@@ -304,18 +298,29 @@ class SourceAdapter(abc.ABC):
         folder: str,
         name: str,
     ) -> SourceItem | None:
-        """Move ``item`` into another drive in one atomic step.
+        """Move ``item`` of this source into the source ``target`` in one step.
 
-        Returns the file as ``target`` sees it, or ``None`` if the source cannot
-        do that; nothing was changed then and the caller copies the file.
-        Otherwise like :meth:`move`.
+        Like :meth:`move`, but returns the file as ``target`` reports it.
+        ``None`` if that is not possible: the core copies the file then, checks
+        the copy and removes the old file. Only a shortcut, so optional.
         """
         return None
 
     def discard_upload(self, item: SourceItem) -> None:
-        """Remove a file :meth:`upload` has just created, if nobody changed it.
+        """Remove a file that paperless has just created with :meth:`upload`.
 
-        Needs only the mode of :meth:`upload`; same errors as :meth:`move`.
+        Called when a move between sources is undone, because the old file was
+        changed meanwhile. Allowed in every mode that accepts files, but only as
+        long as the file still is the one described by ``item``; same errors as
+        :meth:`delete`. With the default the copy stays and is indexed.
+        """
+        raise OperationRefused(self.type_key)
+
+    def delete(self, item: SourceItem) -> None:
+        """Remove ``item``, into the recycle bin if the source has one.
+
+        Only if the file still is the one described by ``item`` (as returned by
+        :meth:`stat`); same errors as :meth:`move`.
         """
         raise OperationRefused(self.type_key)
 

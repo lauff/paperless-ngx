@@ -240,21 +240,6 @@ class TestMode:
         assert cloud.operation(document).status == Status.REFUSED
         assert cloud.paths == ["/a.pdf"]
 
-    @pytest.mark.parametrize("location", ["paperless", "source"])
-    def test_other_storage_locations_wait_for_the_next_step(
-        self,
-        cloud: Cloud,
-        location: str,
-    ) -> None:
-        other = Cloud(cloud.capture, "Private")
-        document = cloud.indexed("/a.pdf")
-        cloud.change(document, storage_path=other.storage_path("X/a", location))
-        operation = cloud.operation(document)
-        assert operation.status == Status.REFUSED
-        assert "between sources" in operation.error
-        cloud.work()
-        assert cloud.paths == ["/a.pdf"]
-
 
 class TestInvalidTarget:
     def test_excluded_folder(self, cloud: Cloud) -> None:

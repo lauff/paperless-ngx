@@ -568,6 +568,31 @@ class AdapterContract:
             (ChangeType.DELETED, "/A/a.pdf"),
         ]
 
+    def test_discard_upload(self, harness: AdapterHarness, tmp_path: Path) -> None:
+        """Only a new file that nobody changed, in every mode with uploads."""
+        adapter = harness.adapter
+        if (
+            type(adapter).discard_upload is SourceAdapter.discard_upload
+            or not adapter.capabilities.move
+        ):
+            pytest.skip("adapter does not take uploads back")
+        upload = tmp_path / "upload.pdf"
+        upload.write_bytes(b"uploaded")
+        harness.create("/A/a.pdf", b"a")
+        before = harness.snapshot()
+        adapter.discard_upload(adapter.upload("/A", "upload.pdf", upload))
+        assert harness.snapshot() == before
+        item = adapter.upload("/A", "upload.pdf", upload)
+        harness.settle()
+        harness.modify("/A/upload.pdf", b"changed since")
+        before = harness.snapshot()
+        with pytest.raises(FileChanged):
+            adapter.discard_upload(item)
+        harness.set_mode("read_only")
+        with pytest.raises(OperationRefused):
+            adapter.discard_upload(item)
+        assert harness.snapshot() == before
+
     def test_list_folder(self, movable: AdapterHarness) -> None:
         movable.create("/A/a.pdf", b"aa")
         movable.create("/A/Sub/b.pdf", b"b")
