@@ -54,6 +54,7 @@ from django.utils import timezone
 from filelock import FileLock
 
 from sources import conf
+from sources import interrupted_tasks
 from sources.exceptions import AuthExpired
 from sources.exceptions import ItemNotFound
 from sources.exceptions import SourceUnavailable
@@ -387,8 +388,10 @@ def release_interrupted(worker: str) -> int:
                 Q(started_at__isnull=True) | Q(worker__in=gone),
             ),
         )
+        tokens = [item.token for item in items]
         for item in items:
             _interrupted(item)
+        interrupted_tasks.close_requeued(tokens)
     return len(items)
 
 
@@ -427,8 +430,10 @@ def reclaim_stale() -> int:
             | Q(started_at__lt=now - started_limit),
         ),
     )
+    tokens = [item.token for item in stale]
     for item in stale:
         _fail(item, "No result from the consumer, assuming it was interrupted")
+    interrupted_tasks.close_requeued(tokens)
     return len(stale)
 
 

@@ -90,10 +90,23 @@ def dispatch_consume(
     input_doc: ConsumableDocument,
     overrides: DocumentMetadataOverrides,
 ) -> None:
-    """Queue ``consume_file`` once the current transaction has committed."""
+    """Queue ``consume_file`` once the current transaction has committed.
+
+    Keyword arguments and the header give the task list the file name, owner
+    and trigger. The backlog token is also the task ID, so the backlog finds
+    the task of an interrupted consumption (#185).
+    """
+    from documents.models import PaperlessTask
     from documents.tasks import consume_file
 
-    transaction.on_commit(lambda: consume_file.delay(input_doc, overrides))
+    token = (input_doc.source_location or {}).get("pending")
+    transaction.on_commit(
+        lambda: consume_file.apply_async(
+            kwargs={"input_doc": input_doc, "overrides": overrides},
+            headers={"trigger_source": PaperlessTask.TriggerSource.FOLDER_CONSUME},
+            task_id=token or None,
+        ),
+    )
 
 
 def spec_item(spec: LocationSpec) -> SourceItem:
