@@ -8,6 +8,7 @@ way a user would in OneDrive or on disk.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import io
 import itertools
@@ -24,11 +25,20 @@ from sources.adapters import Capabilities
 from sources.adapters import ChangeBatch
 from sources.adapters import ChangeEvent
 from sources.adapters import ChangeType
+from sources.adapters import Removal
+from sources.adapters import RemovedFile
+from sources.adapters import RemovedTo
 from sources.adapters import SourceAdapter
 from sources.adapters import SourceItem
+from sources.adapters import checked_name
 from sources.adapters import normalize_path
+from sources.exceptions import FileChanged
+from sources.exceptions import FileLocked
 from sources.exceptions import ItemNotFound
+from sources.exceptions import NameTaken
+from sources.exceptions import OperationRefused
 from sources.exceptions import SourceUnavailable
+from sources.exceptions import UploadNotSupported
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -51,6 +61,10 @@ class DummyBackend:
     log: list[tuple[ChangeType, str, str | None]] = field(default_factory=list)
     available: bool = True
     page_size: int = 1000
+    #: Files that were deleted through paperless, by ID.
+    recycle_bin: dict[str, _File] = field(default_factory=dict)
+    #: IDs of files that are open in another program.
+    locked: set[str] = field(default_factory=set)
     _ids: Any = field(default_factory=lambda: itertools.count(1))
 
     # --- user operations (outside paperless) ---
@@ -82,6 +96,13 @@ class DummyBackend:
         f = self._require(path)
         del self.files[f.external_id]
         self.log.append((ChangeType.DELETED, f.external_id, f.path))
+
+    def put_back(self, external_id: str, path: str | None = None) -> None:
+        """Restore a file from the recycle bin."""
+        f = self.recycle_bin.pop(external_id)
+        f.path = path or f.path
+        self.files[external_id] = f
+        self.log.append((ChangeType.CREATED, external_id, None))
 
     def snapshot(self) -> dict[str, tuple[str, bytes]]:
         return {i: (f.path, f.content) for i, f in self.files.items()}
@@ -127,6 +148,9 @@ class DummyAdapter(SourceAdapter):
         push_notifications=False,
         stable_ids=True,
         upload=True,
+        move=True,
+        delete=True,
+        recycle_bin=True,
         streaming=True,
         preview=True,
     )
@@ -220,18 +244,84 @@ class DummyAdapter(SourceAdapter):
         return item.external_id in self.backend.files
 
     def upload(self, folder: str, name: str, file: Path) -> SourceItem:
+        if not self.accepts_files:
+            msg = "This source is read only."
+            raise UploadNotSupported(msg)
         self._check()
-        stem, dot, ext = name.rpartition(".")
-        if not dot:
-            stem, ext = name, ""
-        candidate = name
-        for n in itertools.count(1):
-            path = posixpath.join(normalize_path(folder), candidate)
-            if self.backend._by_path(path) is None:
-                break
-            candidate = f"{stem} ({n}).{ext}" if ext else f"{stem} ({n})"
+        path = self._free_path(folder, name)
         ext_id = self.backend.create(path, file.read_bytes())
         return self.backend.item(self.backend.files[ext_id])
+
+    def _free_path(self, folder: str, name: str, own: _File | None = None) -> str:
+        path = posixpath.join(normalize_path(folder), checked_name(name))
+        if self.backend._by_path(path) not in (None, own):
+            raise NameTaken(path)
+        return path
+
+    def stat(self, item: SourceItem) -> SourceItem:
+        # Like most sources: no SHA-256 without reading the file.
+        return dataclasses.replace(self.backend.item(self._get(item)), sha256=None)
+
+    def stat_path(self, path: str) -> SourceItem | None:
+        self._check()
+        f = self.backend._by_path(path)
+        return None if f is None else self.stat(self.backend.item(f))
+
+    def list_folder(self, folder: str) -> list[SourceItem]:
+        self._check()
+        return [
+            self.stat(self.backend.item(f))
+            for f in self.backend.files.values()
+            if posixpath.dirname(f.path).casefold() == normalize_path(folder).casefold()
+        ]
+
+    def _unchanged(self, item: SourceItem) -> _File:
+        f = self._get(item)
+        if f.external_id in self.backend.locked:
+            raise FileLocked(item.path)
+        if self.backend.item(f).etag != item.etag:
+            raise FileChanged(item.path)
+        return f
+
+    def move(self, item: SourceItem, folder: str, name: str) -> SourceItem:
+        self._check_may_move()
+        f = self._unchanged(item)
+        self.backend.move(f.path, self._free_path(folder, name, f))
+        f.version += 1
+        return self.stat(item)
+
+    def delete(
+        self,
+        item: SourceItem,
+        *,
+        reason: Removal = Removal.MOVED,
+    ) -> RemovedFile:
+        self._check_may_remove(reason)
+        f = self._unchanged(item)
+        self.backend.delete(f.path)
+        self.backend.recycle_bin[f.external_id] = f
+        return self.find_removed(item)
+
+    def find_removed(self, item: SourceItem) -> RemovedFile:
+        return RemovedFile(
+            place=RemovedTo.RECYCLE_BIN,
+            external_id=item.external_id,
+        )
+
+    def restore(self, removed: RemovedFile, folder: str, name: str) -> SourceItem:
+        self._check_may_move()
+        self._check()
+        f = self.backend.recycle_bin.get(removed.external_id)
+        if f is None:
+            raise ItemNotFound(removed.external_id)
+        path = self._free_path(folder, name)
+        self.backend.put_back(f.external_id, path)
+        return self.stat(self.backend.item(f))
+
+    def discard_upload(self, item: SourceItem) -> None:
+        if not self.accepts_files:
+            raise OperationRefused("This source is read only.")
+        self.backend.delete(self._unchanged(item).path)
 
 
 @dataclass
@@ -239,3 +329,4 @@ class DummyDrive:
     """Minimal stand-in for ``SourceDrive`` in adapter-level tests."""
 
     backend: DummyBackend = field(default_factory=DummyBackend)
+    mode: str = "move_rename"

@@ -37,6 +37,15 @@ def restore_rows() -> None:
         ApplicationConfiguration.objects.create()
 
 
+def restart_sequences() -> None:
+    """Flush again, so that all IDs start at 1. Only for an empty database."""
+    from django.contrib.contenttypes.models import ContentType
+    from django.core.management import call_command
+
+    call_command("flush", interactive=False, reset_sequences=True, verbosity=0)
+    ContentType.objects.clear_cache()
+
+
 def restore_after_teardown(item: pytest.Item) -> Iterator[None]:
     """Body of a ``pytest_runtest_teardown`` hook wrapper: runs after every
     fixture of ``item`` was torn down, i.e. after the flush."""
@@ -46,4 +55,5 @@ def restore_after_teardown(item: pytest.Item) -> Iterator[None]:
     from pytest_django.plugin import blocking_manager_key
 
     with item.config.stash[blocking_manager_key].unblock():
+        restart_sequences()
         restore_rows()

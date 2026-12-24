@@ -5,9 +5,12 @@ from django.urls import path
 from rest_framework.routers import SimpleRouter
 
 from sources.views import AdapterTypesView
+from sources.views import DeletedFileRetryView
 from sources.views import DocumentSourcesView
-from sources.views import DocumentUploadView
 from sources.views import DriveFilterOptionsView
+from sources.views import FileChangeViewSet
+from sources.views import FileDeletionViewSet
+from sources.views import FileOperationRetryView
 from sources.views import IgnoredItemViewSet
 from sources.views import IndexedDocumentsView
 from sources.views import OAuthCallbackView
@@ -15,6 +18,10 @@ from sources.views import PathRuleViewSet
 from sources.views import SourceAccountViewSet
 from sources.views import SourceDriveViewSet
 from sources.views import SourcesStatusView
+from sources.views import StorageMovePreviewView
+from sources.views import StorageMoveView
+from sources.views import StoragePathsView
+from sources.views import StoragePathView
 
 app_name = "sources"
 
@@ -23,6 +30,8 @@ router.register("accounts", SourceAccountViewSet, basename="account")
 router.register("drives", SourceDriveViewSet, basename="drive")
 router.register("rules", PathRuleViewSet, basename="rule")
 router.register("ignored", IgnoredItemViewSet, basename="ignored")
+router.register("file-changes", FileChangeViewSet, basename="file-change")
+router.register("file-deletions", FileDeletionViewSet, basename="file-deletion")
 
 urlpatterns = [
     path("status/", SourcesStatusView.as_view(), name="status"),
@@ -44,9 +53,26 @@ urlpatterns = [
         name="document",
     ),
     path(
-        "documents/<int:document_id>/upload/",
-        DocumentUploadView.as_view(),
-        name="document-upload",
+        "documents/<int:document_id>/file-operation/retry/",
+        FileOperationRetryView.as_view(),
+        name="document-file-operation-retry",
+    ),
+    path(
+        "documents/<int:document_id>/deleted-file/retry/",
+        DeletedFileRetryView.as_view(),
+        name="document-deleted-file-retry",
+    ),
+    path("storage-moves/", StorageMoveView.as_view(), name="storage-moves"),
+    path(
+        "storage-moves/preview/",
+        StorageMovePreviewView.as_view(),
+        name="storage-moves-preview",
+    ),
+    path("storage-paths/", StoragePathsView.as_view(), name="storage-paths"),
+    path(
+        "storage-paths/<int:pk>/",
+        StoragePathView.as_view(),
+        name="storage-path",
     ),
     path("onedrive/", include("sources_onedrive.urls")),
     path("agent/", include("sources_windows_agent.urls")),

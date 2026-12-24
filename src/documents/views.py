@@ -288,7 +288,9 @@ from sources.access import complete_file_response  # FORK(sources)
 from sources.access import local_original  # FORK(sources)
 from sources.access import open_original  # FORK(sources)
 from sources.access import original_size  # FORK(sources)
+from sources.on_purpose import deletes_files  # FORK(sources)
 from sources.operations import reject_file_operations  # FORK(sources)
+from sources.storage_paths import check_path_change  # FORK(sources)
 
 if settings.AUDIT_LOG_ENABLED:
     from auditlog.models import LogEntry
@@ -1366,6 +1368,7 @@ class DocumentViewSet(
         serializer = self.get_serializer(queryset, many=True)
         return Response({"results": serializer.data, "selection_data": selection_data})
 
+    @deletes_files  # FORK(sources): also deletes the file if the source allows it
     def destroy(self, request, *args, **kwargs):
         from documents.search import get_backend
 
@@ -4268,6 +4271,13 @@ class StoragePathViewSet(PermissionsAwareDocumentCountMixin, ModelViewSet[Storag
             # Test action does not require object level permissions
             self.permission_classes = (IsAuthenticated, ViewDocumentsPermissions)
         return super().get_permissions()
+
+    # FORK(sources): begin, protect paths whose files go to a source
+    def perform_update(self, serializer):
+        check_path_change(self.request.user, serializer)
+        super().perform_update(serializer)
+
+    # FORK(sources): end
 
     def destroy(self, request, *args, **kwargs):
         """

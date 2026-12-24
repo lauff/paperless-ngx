@@ -2,14 +2,16 @@ from django.contrib import admin
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from sources.models import DeletedFile
 from sources.models import DocumentLocation
+from sources.models import FileOperation
 from sources.models import IgnoredItem
-from sources.models import OutboxItem
 from sources.models import PathRule
 from sources.models import PendingItem
 from sources.models import PhotoCheckExemption
 from sources.models import SourceAccount
 from sources.models import SourceDrive
+from sources.models import StoragePathTarget
 from sources.models import SyncState
 
 
@@ -51,8 +53,8 @@ class PathRuleInline(admin.TabularInline):
 
 @admin.register(SourceDrive)
 class SourceDriveAdmin(admin.ModelAdmin):
-    list_display = ("name", "short_name", "kind", "account", "active", "priority")
-    list_filter = ("kind", "active", "photo_heuristic")
+    list_display = ("name", "short_name", "kind", "account", "active", "mode")
+    list_filter = ("kind", "active", "mode", "photo_heuristic")
     search_fields = ("name", "short_name", "external_id")
     inlines = (PathRuleInline,)
 
@@ -85,13 +87,46 @@ class PhotoCheckExemptionAdmin(admin.ModelAdmin):
     search_fields = ("external_id",)
 
 
-@admin.register(OutboxItem)
-class OutboxItemAdmin(admin.ModelAdmin):
-    """Read-only: the outbox is driven by approvals and the upload task."""
+@admin.register(StoragePathTarget)
+class StoragePathTargetAdmin(admin.ModelAdmin):
+    list_display = ("storage_path", "location", "drive", "review")
+    list_filter = ("location", "review")
 
-    list_display = ("document", "status", "drive", "folder", "file_name", "attempts")
-    list_filter = ("status", "drive")
-    readonly_fields = tuple(f.name for f in OutboxItem._meta.get_fields() if f.concrete)
+
+@admin.register(FileOperation)
+class FileOperationAdmin(admin.ModelAdmin):
+    """Read-only: driven by the documents and the file operation tasks."""
+
+    list_display = (
+        "document",
+        "kind",
+        "status",
+        "drive",
+        "folder",
+        "file_name",
+        "attempts",
+    )
+    list_filter = ("status", "kind", "cause", "drive")
+    readonly_fields = tuple(
+        f.name for f in FileOperation._meta.get_fields() if f.concrete
+    )
+
+    def has_add_permission(self, request) -> bool:
+        return False
+
+    def has_change_permission(self, request, obj=None) -> bool:
+        return False
+
+
+@admin.register(DeletedFile)
+class DeletedFileAdmin(admin.ModelAdmin):
+    """Read-only: driven by the documents and their trash."""
+
+    list_display = ("document_id", "title", "wanted", "place", "status", "drive")
+    list_filter = ("status", "place", "wanted", "drive")
+    readonly_fields = tuple(
+        f.name for f in DeletedFile._meta.get_fields() if f.concrete
+    )
 
     def has_add_permission(self, request) -> bool:
         return False

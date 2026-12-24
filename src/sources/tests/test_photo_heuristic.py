@@ -186,30 +186,34 @@ class TestPhotoHeuristicSync:
         assert not IgnoredItem.objects.exists()
         photo_verdict.assert_not_called()
 
-    def test_copy_of_indexed_photo_attaches_without_check(
+    def test_moved_photo_is_not_checked(
         self,
         share: Path,
         consumed: list,  # noqa: F811
         photo_verdict,
-        mocker,
+        tmp_path: Path,
     ) -> None:
-        """Duplicate match comes first: same content is another location."""
+        """A file that is already indexed keeps its document (#188)."""
         drive = make_share_drive(share, enabled=False)
         sync(drive)
         document = doc_at("/Docs/IMG_0001.jpg")
-        drive.photo_heuristic = True
-        drive.save()
-        (share / "Copies").mkdir()
-        shutil.copy2(share / "Docs" / "IMG_0001.jpg", share / "Copies" / "same.jpg")
-        borrow = mocker.spy(IndexingHandler, "borrow")
+        other_root = tmp_path / "other"
+        other_root.mkdir()
+        shutil.move(share / "Docs" / "IMG_0001.jpg", other_root / "same.jpg")
+        other = create_drive(
+            SourceAccount.objects.create(adapter_type="local", name="Other"),
+            external_id=str(other_root),
+            name="Other",
+            short_name="other",
+        )
+        other.photo_heuristic = True
+        other.save()
 
-        counts = sync(drive)
+        sync(other)
 
-        assert counts["attached"] == 1
-        assert borrow.call_count == 0
         photo_verdict.assert_not_called()
         assert not IgnoredItem.objects.exists()
-        assert doc_at("/Copies/same.jpg") == document
+        assert doc_at("/same.jpg") == document
 
     def test_photo_with_text_is_indexed(
         self,

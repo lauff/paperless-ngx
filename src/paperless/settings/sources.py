@@ -42,17 +42,14 @@ __all__ = [
     "SOURCES_ONEDRIVE_MAX_RETRY_WAIT",
     "SOURCES_ONEDRIVE_TENANT",
     "SOURCES_ONEDRIVE_TIMEOUT",
-    "SOURCES_ONEDRIVE_UPLOAD",
     "SOURCES_ONEDRIVE_WEBHOOK_URL",
     "SOURCES_PHOTO_MIN_WORDS",
     "SOURCES_PHOTO_OCR_TIMEOUT",
     "SOURCES_SECRET_KEY",
     "SOURCES_SYNC_CRON",
     "SOURCES_TMP_DIR",
-    "SOURCES_UPLOAD_APPROVAL",
     "SOURCES_UPLOAD_CRON",
     "SOURCES_UPLOAD_DEFAULT_PATH",
-    "SOURCES_UPLOAD_ENABLED",
 ]
 
 # Master switch. When off, no source is synced and paperless behaves like upstream.
@@ -104,30 +101,29 @@ SOURCES_PHOTO_OCR_TIMEOUT: int = get_int_from_env(
     60,
 )
 
-# --- Upload path back to the sources (outbox), see _fork/UPLOADS.md ---
+# --- File operations in the sources, see _fork/FILE_OPERATIONS.md ---
 
-# Write new uploads (app, scanner, mail, API) once into a source. Off: uploads
-# stay in paperless' own storage as upstream.
-SOURCES_UPLOAD_ENABLED: bool = get_bool_from_env(
-    "PAPERLESS_SOURCES_UPLOAD_ENABLED",
-    "false",
-)
-# When an upload is released to its source: "inbox" (no inbox tag left),
-# "immediate" (right after consumption) or "manual" (only via the API/UI).
-SOURCES_UPLOAD_APPROVAL: str = (
-    os.getenv("PAPERLESS_SOURCES_UPLOAD_APPROVAL", "inbox").strip().lower()
-)
-# Target template for uploads without a storage path, same syntax as a
+# Whether a source accepts files is set by its mode, where a file goes by the
+# storage location of its storage path (#187).
+
+# Target template for new uploads without a storage path, same syntax as a
 # storage path with the drive short name as first segment. Empty: such
-# uploads wait in the outbox until a storage path is set.
+# uploads stay in paperless' own storage.
 SOURCES_UPLOAD_DEFAULT_PATH: str = os.getenv(
     "PAPERLESS_SOURCES_UPLOAD_DEFAULT_PATH",
     "",
 )
 
-# How often the outbox is checked for approved uploads (crontab, or "disable").
-# Approval is also picked up right away when a document is saved.
+# How often waiting uploads, moves and renames are looked at again (crontab, or
+# "disable"). Changes of a document are picked up right away.
 SOURCES_UPLOAD_CRON: str = os.getenv("PAPERLESS_SOURCES_UPLOAD_CRON", "*/5 * * * *")
+
+# If one change would rename or move more files in the sources than this, it
+# waits until an admin confirms it on the Sources page. 0: never ask.
+SOURCES_CONFIRM_FILE_CHANGES_ABOVE: int = get_int_from_env(
+    "PAPERLESS_SOURCES_CONFIRM_FILE_CHANGES_ABOVE",
+    50,
+)
 
 
 # --- Local folder adapter, see _fork/ADAPTER.md ("Immediate changes") ---
@@ -165,11 +161,6 @@ SOURCES_ONEDRIVE_CLIENT_SECRET: str = os.getenv(
 # "common" (personal + work accounts), "organizations", "consumers" or a
 # tenant ID/domain for a single-tenant app registration.
 SOURCES_ONEDRIVE_TENANT: str = os.getenv("PAPERLESS_SOURCES_ONEDRIVE_TENANT", "common")
-# Request write permissions (needed for uploads, #31). Off: read-only scopes.
-SOURCES_ONEDRIVE_UPLOAD: bool = get_bool_from_env(
-    "PAPERLESS_SOURCES_ONEDRIVE_UPLOAD",
-    "false",
-)
 # Public https URL of /api/sources/onedrive/webhook/ for change notifications
 # (#30). Empty: no webhooks, changes are found by polling only.
 SOURCES_ONEDRIVE_WEBHOOK_URL: str = os.getenv(
@@ -248,10 +239,10 @@ def parse_sources_beat_schedule(value: str) -> dict:
             "schedule": crontab(minute="17"),
             "options": {"expires": 50 * 60.0},
         }
-    if SOURCES_UPLOAD_ENABLED and SOURCES_UPLOAD_CRON.strip() != "disable":
+    if SOURCES_UPLOAD_CRON.strip() != "disable":
         minute, hour, day_month, month, day_week = SOURCES_UPLOAD_CRON.split()
         schedule["Upload approved documents to sources"] = {
-            "task": "sources.tasks.process_outbox",
+            "task": "sources.tasks.process_file_operations",
             "schedule": crontab(minute, hour, day_week, day_month, month),
             "options": {"expires": 4.5 * 60.0},
         }
@@ -292,7 +283,18 @@ SOURCES_ENUM_NAME_OVERRIDES: dict[str, str] = {
     "DocumentLocationStatusEnum": "sources.models.DocumentLocation.Status",
     "PathRuleKindEnum": "sources.models.PathRule.Kind",
     "IgnoredItemReasonEnum": "sources.models.IgnoredItem.Reason",
-    "OutboxItemStatusEnum": "sources.models.OutboxItem.Status",
+    "FileOperationStatusEnum": "sources.models.FileOperation.Status",
+    "FileOperationKindEnum": "sources.models.FileOperation.Kind",
+    "FileOperationCauseEnum": "sources.models.FileOperation.Cause",
+    "DeletedFileStatusEnum": "sources.models.DeletedFile.Status",
+    "DeletedFilePlaceEnum": "sources.models.DeletedFile.Place",
+    "DeletedFileWantedEnum": "sources.models.DeletedFile.Wanted",
+    "DeletedFileOutcomeEnum": "sources.deletion.OUTCOMES",
+    "SourceDriveModeEnum": "sources.models.SourceDrive.Mode",
+    "StorageLocationEnum": "sources.models.StoragePathTarget.Location",
+    "StorageLocationReviewEnum": "sources.models.StoragePathTarget.Review",
     # Upstream enum that shares the field name "reason"; pinned to its upstream name.
     "ReasonEnum": "paperless.settings.sources._zone_ocr_skip_reasons",
+    # The same for "mode" (OCR mode).
+    "ModeEnum": "paperless.models.ModeChoices",
 }

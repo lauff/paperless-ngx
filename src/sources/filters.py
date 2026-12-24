@@ -6,14 +6,15 @@ parameters below are available on ``GET /api/documents/`` and everywhere else
 that filter set is used (full-text search, saved views, bulk selection).
 
 * ``source_drive__id__in=1,2`` - a location in any of these drives
-* ``source_drive__id__all=1,2`` - locations in all of these drives
+* ``source_drive__id__all=1,2`` - locations in all of these drives; kept for
+  existing clients, a document has only one file (#188)
 * ``source_drive__id__none=1,2`` - no location in these drives
 * ``is_indexed=true|false`` - any location at all / none (uploads that only
   live in paperless' own storage)
 * ``source_path=text`` - a location whose source path contains the text or
   matches it as a pattern (``*``, ``**``, ``?``), see :func:`path_condition`.
   Together with ``source_drive__id__in`` or ``__all`` the path has to match in
-  the selected drives, not in any other location of the document.
+  the selected drives.
 
 Only live locations count: ``DocumentLocation.objects`` hides the
 soft-deleted locations of trashed documents. Malformed ID lists are ignored
@@ -50,6 +51,7 @@ from django_filters.rest_framework import FilterSet
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from documents.models import SavedViewFilterRule
 from sources.models import DocumentLocation
 from sources.pathrules import InvalidRule
 from sources.pathrules import glob_to_regex
@@ -90,6 +92,17 @@ def add_source_rule_types(field: serializers.ChoiceField) -> None:
         *field.choices.items(),
         *((value, label) for value, label in SOURCES_RULE_TYPES if value not in known),
     ]
+
+
+def convert_all_drives_rules() -> int:
+    """Saved views: "in all of these sources" becomes "in any of these" (#188).
+
+    A document has only one file, so the former finds nothing for more than one
+    source.
+    """
+    return SavedViewFilterRule.objects.filter(rule_type=FILTER_SOURCE_DRIVE_ALL).update(
+        rule_type=FILTER_SOURCE_DRIVE_ANY,
+    )
 
 
 def parse_ids(value: str | None) -> list[int] | None:

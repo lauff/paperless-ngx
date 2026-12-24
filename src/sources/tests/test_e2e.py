@@ -32,6 +32,7 @@ from documents.models import Document
 from documents.models import StoragePath
 from documents.models import Tag
 from paperless_testing import samples
+from sources import fileops
 from sources import indexer as indexer_module
 from sources import tasks as sources_tasks
 from sources.models import DocumentLocation
@@ -122,6 +123,13 @@ class Ledger:
         assert path not in self.expected_onedrive, f"{path} already existed"
         self.expected_onedrive[path] = self.onedrive_state()[path]
 
+    def paperless_moved_in_share(self, old: str, new: str) -> None:
+        """Accept one moved file, with the same content and times."""
+        self.expected_share[new.lstrip("/")] = self.expected_share.pop(old.lstrip("/"))
+
+    def paperless_moved_in_onedrive(self, old: str, new: str) -> None:
+        self.expected_onedrive[new] = self.expected_onedrive.pop(old)
+
     def user_changed_sources(self) -> None:
         """Accept the current state after the test changed a source as the user."""
         self.expected_share = self.share_state()
@@ -186,21 +194,29 @@ def environment(
     settings.SOURCES_ONEDRIVE_CLIENT_ID = "test-client-id"
     settings.SOURCES_ONEDRIVE_CLIENT_SECRET = "test-client-secret"
     settings.SOURCES_ONEDRIVE_TENANT = "common"
-    settings.SOURCES_ONEDRIVE_UPLOAD = True
     settings.SOURCES_ONEDRIVE_MAX_RETRIES = 4
-    settings.SOURCES_UPLOAD_ENABLED = True
-    settings.SOURCES_UPLOAD_APPROVAL = "inbox"
     settings.SOURCES_UPLOAD_DEFAULT_PATH = ""
     monkeypatch.setattr(
         indexer_module,
         "dispatch_consume",
-        lambda doc, overrides: tasks.consume_file(doc, overrides),
+        # As a task, so the signals of its end are sent as well
+        lambda doc, overrides: tasks.consume_file.apply(
+            kwargs={"input_doc": doc, "overrides": overrides},
+            throw=True,
+        ),
     )
 
-    def upload_now(item_id: int) -> None:
-        sources_tasks.upload_document.apply(args=(item_id,), throw=True)
-
-    monkeypatch.setattr(sources_tasks.upload_document, "delay", upload_now)
+    monkeypatch.setattr(sources_tasks.feed_backlog, "delay", lambda: None)
+    monkeypatch.setattr(fileops, "SETTLE_SECONDS", 0)
+    for task in (
+        sources_tasks.dispatch_file_operations,
+        sources_tasks.run_file_operations,
+    ):
+        monkeypatch.setattr(
+            task,
+            "apply_async",
+            lambda args=(), countdown=None, task=task: task.apply(args, throw=True),
+        )
 
 
 @pytest.fixture
@@ -224,6 +240,7 @@ def onedrive_drive(
     account.credentials = {
         "refresh_token": graph_account.refresh_token,
         "token_tenant": "common",
+        "scope": "Files.ReadWrite.All",
     }
     account.save()
     return create_drive(
@@ -233,6 +250,7 @@ def onedrive_drive(
         short_name="od",
         kind=SourceDrive.Kind.ONEDRIVE,
         web_url=onedrive.web_url,
+        mode=SourceDrive.Mode.UPLOAD_ONLY,
     )
 
 
@@ -297,7 +315,7 @@ def test_index_only_lifecycle(
     assert share_counts["queued"] == 4, share_counts
     assert share_counts["filtered"] == 2, share_counts  # Pictures/, Videos/
     assert onedrive_counts["filtered"] == 2, onedrive_counts  # Camera Roll/, .mov
-    assert Document.objects.count() == 5
+    assert Document.objects.count() == 6
     assert not [p for p in paperless_dirs.originals_dir.rglob("*") if p.is_file()]
     assert Document.objects.filter(filename__isnull=False).count() == 0
 
@@ -309,15 +327,16 @@ def test_index_only_lifecycle(
     assert receipt.mime_type == "image/jpeg"
     assert scan.mime_type == "image/png"
 
-    # 2. Identical copies in two sources are one document with two locations.
-    assert located(onedrive_drive, "/Contracts/contract.pdf") == contract
-    assert paths_of(contract) == {
-        ("nas", "/Contracts/contract.pdf"),
-        ("od", "/Contracts/contract.pdf"),
-    }
+    # 2. Identical files in two sources are two documents, and each shows the
+    #    other one as a duplicate, as in upstream.
+    copy = located(onedrive_drive, "/Contracts/contract.pdf")
+    assert copy != contract
+    for one, other in ((contract, copy), (copy, contract)):
+        assert len(paths_of(one)) == 1
+        details = admin_client.get(f"/api/documents/{one.pk}/").json()
+        assert [d["id"] for d in details["duplicate_documents"]] == [other.pk]
     response = admin_client.get(f"/api/sources/documents/{contract.pk}/")
     assert response.status_code == 200
-    assert response.json()["duplicate"] is True
     assert response.json()["indexed"] is True
 
     # 3. A single scan in an included folder is ignored.
@@ -390,20 +409,22 @@ def test_index_only_lifecycle(
     ledger.assert_unchanged("syncing the user's changes")
     assert share_counts["moved"] == 1, share_counts
     assert share_counts["deleted"] == 1, share_counts
-    assert onedrive_counts["split"] == 1, onedrive_counts
+    assert onedrive_counts["modified"] == 1, onedrive_counts
 
     assert located(share_drive, "/Taxes/2026/notice.pdf") == notice
     assert not Document.objects.filter(pk=receipt.pk).exists()
     assert Document.deleted_objects.filter(pk=receipt.pk).exists()
-    # The unchanged copy keeps the document; the changed one is split off
-    # with a copy of the metadata.
+    # The changed file got a new version; its copy has nothing to do with it.
     contract.refresh_from_db()
     assert paths_of(contract) == {("nas", "/Contracts/contract.pdf")}
+    assert contract.title == "Rental contract"
+    assert not contract.versions.exists()
     signed = located(onedrive_drive, "/Contracts/contract.pdf")
-    assert signed != contract
-    assert signed.title == "Rental contract"
-    assert [t.name for t in signed.tags.all()] == ["Contracts"]
+    assert signed == copy
+    assert signed.versions.count() == 1
+    assert not signed.tags.exists()
     response = admin_client.get(f"/api/documents/{signed.pk}/download/?original=true")
+    assert response.status_code == 200, response.content
     assert body(response) == NOTICE + b"\n% signed copy"
 
     # So far nothing was written to a source or stored as an original.
@@ -411,10 +432,16 @@ def test_index_only_lifecycle(
     assert graph_writes(graph_httpx) == []
     assert not [p for p in paperless_dirs.originals_dir.rglob("*") if p.is_file()]
 
-    # 8. A new upload (e.g. from the mobile app) waits in the outbox while it
+    # 8. A new upload (e.g. from the mobile app) waits while it
     #    has the inbox tag, then is written once into the OneDrive.
     inbox = Tag.objects.create(name="Inbox", is_inbox_tag=True)
-    target = StoragePath.objects.create(name="Letters", path="od/Letters/{{ title }}")
+    target = StoragePath.objects.create(name="Letters", path="Letters/{{ title }}")
+    response = admin_client.patch(
+        f"/api/sources/storage-paths/{target.pk}/",
+        {"location": "source", "drive": onedrive_drive.pk},
+        format="json",
+    )
+    assert response.status_code == 200, response.content
     letter = upload(
         admin_client,
         django_capture_on_commit_callbacks,
@@ -423,7 +450,7 @@ def test_index_only_lifecycle(
         tags=[inbox.pk],
         storage_path=target.pk,
     )
-    assert letter.filename  # waits as an upstream original (the outbox)
+    assert letter.filename  # waits as an upstream original (until it is uploaded)
     ledger.assert_unchanged("an upload waiting in the inbox")
 
     with django_capture_on_commit_callbacks(execute=True):
@@ -456,7 +483,61 @@ def test_index_only_lifecycle(
     assert body(response) == LETTER
     ledger.assert_unchanged("a second sync after the upload")
 
-    # 9. The share is removed with its documents (#163): what exists only there
+    # 9. Renaming and moving (#191): not before the mode allows it, then in both
+    #    sources, without a new document.
+    def edit(document: Document, **values) -> dict:
+        with django_capture_on_commit_callbacks(execute=True):
+            response = admin_client.patch(
+                f"/api/documents/{document.pk}/",
+                values,
+                format="json",
+            )
+        assert response.status_code == 200, response.content
+        return admin_client.get(f"/api/sources/documents/{document.pk}/").json()[
+            "file_operation"
+        ]
+
+    state = edit(letter, title="Letter to ACME")
+    assert state["status"] == "refused"
+    ledger.assert_unchanged("a new title in an upload only source")
+
+    for drive in (share_drive, onedrive_drive):
+        response = admin_client.patch(
+            f"/api/sources/drives/{drive.pk}/",
+            {"mode": "move_rename"},
+            format="json",
+        )
+        assert response.status_code == 200, response.content
+    ledger.assert_unchanged("allowing to rename and move")
+
+    ((_, old),) = paths_of(notice)
+    state = edit(notice, title="Tax notice: 2024")
+    assert state["status"] == "done", state
+    new = f"{old.rpartition('/')[0]}/Tax notice- 2024.pdf"
+    ledger.paperless_moved_in_share(old, new)
+    ledger.assert_unchanged("renaming a file in the share")
+
+    archive = StoragePath.objects.create(name="Archive", path="Archive/{{ title }}")
+    state = edit(letter, storage_path=archive.pk)
+    assert state["status"] == "done", state
+    ledger.paperless_moved_in_onedrive(
+        "/Letters/letter.pdf",
+        "/Archive/Letter to ACME.pdf",
+    )
+    ledger.assert_unchanged("moving a file in the OneDrive")
+
+    documents = set(Document.objects.values_list("pk", flat=True))
+    for drive, path, document in (
+        (share_drive, new, notice),
+        (onedrive_drive, "/Archive/Letter to ACME.pdf", letter),
+    ):
+        for full in (False, True):
+            sync(drive, full=full)
+            assert located(drive, path) == document
+    assert set(Document.objects.values_list("pk", flat=True)) == documents
+    ledger.assert_unchanged("syncs after moving")
+
+    # 10. The share is removed with its documents (#163): what exists only there
     #    goes to the trash, files and documents of the OneDrive stay.
     kept = set(
         DocumentLocation.objects.filter(drive=onedrive_drive).values_list(
@@ -477,7 +558,8 @@ def test_index_only_lifecycle(
         )
     assert response.status_code == 202, response.content
     assert not SourceDrive.objects.filter(pk=share_drive.pk).exists()
-    assert set(Document.objects.values_list("pk", flat=True)) == kept
+    roots = Document.objects.filter(root_document=None)
+    assert set(roots.values_list("pk", flat=True)) == kept
     assert Document.deleted_objects.filter(pk=notice.pk).exists()
     assert Document.deleted_objects.filter(pk=contract.pk).exists()
     ledger.assert_unchanged("end of the scenario")

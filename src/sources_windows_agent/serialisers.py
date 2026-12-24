@@ -5,10 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 from django.utils.translation import gettext_lazy as _
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from sources.models import SourceDrive
 from sources.serialisers import RuleSpecSerializer
 from sources_windows_agent import presence
+from sources_windows_agent import services
 from sources_windows_agent.models import AgentDevice
 from sources_windows_agent.models import AgentShare
 
@@ -52,6 +55,9 @@ class AgentShareSerializer(serializers.ModelSerializer):
         read_only=True,
         default=None,
     )
+    mode = serializers.SerializerMethodField(
+        help_text="Mode of the source, or the one it gets when it is enabled.",
+    )
     drive_active = serializers.BooleanField(
         source="drive.active",
         read_only=True,
@@ -68,6 +74,8 @@ class AgentShareSerializer(serializers.ModelSerializer):
             "native_root",
             "file_system",
             "uploads_allowed",
+            "recycle_bin",
+            "mode",
             "state",
             "present",
             "drive",
@@ -77,6 +85,10 @@ class AgentShareSerializer(serializers.ModelSerializer):
             "last_reported",
         )
         read_only_fields = fields
+
+    @extend_schema_field(serializers.ChoiceField(choices=SourceDrive.Mode.choices))
+    def get_mode(self, share: AgentShare) -> str:
+        return share.drive.mode if share.drive else services.reported_mode(share)
 
 
 class AgentDeviceSerializer(serializers.ModelSerializer):
@@ -118,6 +130,7 @@ class AgentDeviceSerializer(serializers.ModelSerializer):
             "os",
             "agent_version",
             "protocol_version",
+            "trash_folder",
             "update_required",
             "removing",
             "status",

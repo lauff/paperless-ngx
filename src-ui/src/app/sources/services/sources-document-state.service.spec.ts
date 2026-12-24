@@ -9,9 +9,8 @@ const indexed: DocumentSources = {
   external: true,
   indexed: true,
   blocked_operations: ['edit_pdf', 'remove_password', 'rotate'],
-  duplicate: false,
   locations: [],
-  upload: null,
+  file_operation: null,
 }
 
 const storedWithLocation: DocumentSources = {
@@ -59,7 +58,7 @@ describe('SourcesDocumentStateService', () => {
   it('blocks only the operations the backend lists', () => {
     expect(service.blocks(7, 'remove_password')).toBe(true)
     expect(service.blocks(7, 'delete')).toBe(false)
-    expect(service.blockedHint(7, 'edit_pdf')).toContain('never changed')
+    expect(service.blockedHint(7, 'edit_pdf')).toContain('never changes')
     expect(service.blockedHint(7, 'delete')).toBeNull()
   })
 
@@ -93,5 +92,15 @@ describe('SourcesDocumentStateService', () => {
     service.get(7)
     service.refresh(7)
     expect(documentSources).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['recycle_bin', 'recycle bin'],
+    ['trash_folder', 'trash folder'],
+    ['gone', 'for good'],
+    ['keep', 'stays untouched'],
+  ])('says where the file goes when deleting: %s', (on_delete, text) => {
+    documentSources.mockReturnValue(of({ ...indexed, on_delete }))
+    expect(service.deleteNote(7)).toContain(text)
   })
 })

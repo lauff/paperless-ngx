@@ -13,8 +13,10 @@ the two commands (marked `# FORK(sources)`).
 | Originals of indexed documents                               | **Not exported** by default; the manifest keeps the reference. With `--include-external-originals`: fetched once |
 | Source accounts                                              | Yes, **without credentials**                                                                                     |
 | Owner and permissions of accounts and drives                 | Yes, including whether they are confirmed and inherited                                                          |
-| Drives, path rules, ignored files, photo check exemptions    | Yes                                                                                                              |
+| Drives, path rules, ignored files, photo check exemptions    | Yes. Drives from an export made before the modes existed become Read Only                                        |
+| Storage locations of storage paths                           | Yes                                                                                                              |
 | Document locations (drive, external ID, path, hashes, state) | Yes, also those of trashed documents                                                                             |
+| Files of deleted documents (where they went)                 | Yes                                                                                                              |
 | Sync state                                                   | Yes, **without cursor**                                                                                          |
 | Windows agent PCs and their shared folders                   | Yes, PCs **without device tokens**; pairing codes are not exported                                               |
 
@@ -57,6 +59,10 @@ and stores it under the usual name; the record then has
 - A local folder is restored with its path on the old machine. If the folder
   is mounted elsewhere on the new machine, change the drive's path before the
   first sync.
+
+- Exports from before every file had its own document (#188) can still be
+  imported. Documents that stand for several files are split afterwards, see
+  [Splitting existing documents](INDEXING.md#splitting-existing-documents).
 
 An export that contains indexed documents can only be imported by this fork:
 upstream's importer requires an original for every document.

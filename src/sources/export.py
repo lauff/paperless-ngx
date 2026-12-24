@@ -34,12 +34,14 @@ from documents.utils import compute_checksum
 from sources.access import FALLBACK_ERRORS
 from sources.access import _fetch_location
 from sources.locations import present_locations
+from sources.models import DeletedFile
 from sources.models import DocumentLocation
 from sources.models import IgnoredItem
 from sources.models import PathRule
 from sources.models import PhotoCheckExemption
 from sources.models import SourceAccount
 from sources.models import SourceDrive
+from sources.models import StoragePathTarget
 from sources.models import SyncState
 
 if TYPE_CHECKING:
@@ -77,12 +79,16 @@ SOURCE_APPS: Final[tuple[str, ...]] = (
 
 #: Models that are not exported, with the reason.
 NOT_EXPORTED_MODELS: Final[dict[str, str]] = {
-    "sources.outboxitem": (
-        "transient upload queue; done items are only a record, pending uploads "
-        "keep their stored original, which the upstream exporter exports"
+    "sources.fileoperation": (
+        "work queue; after an import the current targets are recorded again, and "
+        "pending uploads keep their stored original, which the exporter exports"
     ),
     "sources_windows_agent.pairingcode": (
         "single use and valid for minutes; a new code is created when pairing"
+    ),
+    "sources.splitprogress": (
+        "progress of a one-time change; an import with documents that stand for "
+        "several files starts it again"
     ),
     "sources.pendingitem": (
         "transient work queue; rebuilt by the next sync, which re-queues every "
@@ -104,6 +110,8 @@ def manifest_querysets() -> dict[str, QuerySet[Any]]:
         "source_path_rules": PathRule.objects.order_by("pk"),
         "source_ignored_items": IgnoredItem.objects.order_by("pk"),
         "source_photo_exemptions": PhotoCheckExemption.objects.order_by("pk"),
+        "source_storage_path_targets": StoragePathTarget.objects.order_by("pk"),
+        "source_deleted_files": DeletedFile.objects.order_by("pk"),
         "document_locations": DocumentLocation.global_objects.order_by("pk"),
         # Windows agent: PCs (without their tokens) and their shared folders,
         # so a PC paired again after the import gets its sources back.
@@ -124,9 +132,11 @@ EXPORTED_MODELS: Final[frozenset[str]] = frozenset(
         "sources.sourceaccount",
         "sources.sourcedrive",
         "sources.syncstate",
+        "sources.storagepathtarget",
         "sources.pathrule",
         "sources.ignoreditem",
         "sources.photocheckexemption",
+        "sources.deletedfile",
         "sources.documentlocation",
         "sources_windows_agent.agentdevice",
         "sources_windows_agent.agentshare",
@@ -241,6 +251,17 @@ def existing_export_matches(target: Path, document: Document) -> bool:
 # --------------------------------------------------------------------------
 # Import
 # --------------------------------------------------------------------------
+
+
+def after_import() -> None:
+    """Adapt what an export from an older version contains.
+
+    Documents that stand for several files (#188) are split in the background
+    (:mod:`sources.splitting`).
+    """
+    from sources.filters import convert_all_drives_rules
+
+    convert_all_drives_rules()
 
 
 def accounts_to_reconnect() -> list[SourceAccount]:

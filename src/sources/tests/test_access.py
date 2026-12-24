@@ -221,6 +221,27 @@ class TestExternalDocuments:
         with pytest.raises(OriginalUnavailable):
             open_original(doc)
 
+    def test_versions(self, tmp_root: Path) -> None:
+        """The file in the source is the newest version, older ones are gone."""
+        root, loc, _ = make_external(b"newest")
+        old = DocumentFactory(root_document=root, version_index=1, filename=None)
+        new = DocumentFactory(root_document=root, version_index=2, filename=None)
+        assert access.is_external(old)
+        assert access.is_external(new)
+        with original_file(new) as path:
+            assert path.read_bytes() == b"newest"
+        with open_original(new) as stream:
+            assert stream.read() == b"newest"
+        assert access.original_size(new) == loc.size
+        with pytest.raises(OriginalMissing), original_file(old):
+            pass  # pragma: no cover
+        with pytest.raises(OriginalMissing):
+            open_original(old)
+        assert access.original_size(old) is None
+        new.delete()
+        with original_file(old) as path:
+            assert path.read_bytes() == b"newest"
+
     def test_no_present_location(self, tmp_root: Path) -> None:
         doc, loc, _ = make_external()
         loc.status = DocumentLocation.Status.DELETED

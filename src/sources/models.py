@@ -5,12 +5,13 @@
 * :class:`SourceDrive` - one indexed drive of an account (a OneDrive, a
   SharePoint library, a local folder).
 * :class:`SyncState` - where the last sync of a drive stopped.
-* :class:`DocumentLocation` - links a paperless document to 1..n files in
-  sources. Files with identical content share one document.
+* :class:`DocumentLocation` - the file in a source a paperless document
+  stands for. Every file is a document of its own.
 * :class:`PathRule` / :class:`IgnoredItem` - which files of a drive are
   indexed.
-* :class:`OutboxItem` - an upload waiting to be written once into a source.
+* :class:`FileOperation` - what happens to the file of a document in a source.
 * :class:`PendingItem` - files waiting to be downloaded and consumed.
+* :class:`SplitProgress` - progress of splitting documents with several files.
 
 All tables live in this app, so upstream migrations stay conflict-free. No
 model here ever touches the files it describes.
@@ -122,6 +123,15 @@ class SourceDrive(models.Model):
         LOCAL = "local", _("Local folder")
         OTHER = "other", _("Other")
 
+    class Mode(models.TextChoices):
+        """What paperless may do with the files; each includes the ones before."""
+
+        READ_ONLY = "read_only", _("Read only")
+        #: Accepts new files.
+        UPLOAD_ONLY = "upload_only", _("Upload only")
+        MOVE_RENAME = "move_rename", _("Move and rename")
+        MOVE_RENAME_DELETE = "move_rename_delete", _("Move, rename and delete")
+
     account = models.ForeignKey(
         SourceAccount,
         on_delete=models.CASCADE,
@@ -139,11 +149,26 @@ class SourceDrive(models.Model):
     # Selected root folder inside the drive (source path), "/" = whole drive.
     root_path = models.CharField(_("root folder"), max_length=1024, default="/")
     name = models.CharField(_("name"), max_length=256)
-    # First segment of storage paths for uploads, e.g. "business".
+    # First segment of paths in workflow filters and the default upload path.
     short_name = models.SlugField(_("short name"), max_length=64, unique=True)
     web_url = models.URLField(_("web URL"), max_length=2048, blank=True)
     active = models.BooleanField(_("active"), default=True)
-    # Lower value = preferred when a document has several locations.
+    mode = models.CharField(
+        _("mode"),
+        max_length=20,
+        choices=Mode.choices,
+        default=Mode.READ_ONLY,
+    )
+    # Where deleted files go if the source has no recycle bin (#194): a folder in
+    # the source that is never indexed. Empty: they are deleted for good.
+    trash_folder = models.CharField(
+        _("Paperless trash folder"),
+        max_length=1024,
+        blank=True,
+        default="",
+    )
+    # Unused since every file has its own document (#188), except for choosing
+    # the copy that keeps the document when old ones are split.
     priority = models.IntegerField(_("priority"), default=100)
     case_sensitive = models.BooleanField(_("case-sensitive path rules"), default=False)
     # Skip new images that look like photos (camera EXIF, no text), see #36.
@@ -195,6 +220,21 @@ class SourceDrive(models.Model):
         """Being removed together with its documents (see ``sources.removal``)."""
         return self.removal_requested_at is not None
 
+    @property
+    def accepts_files(self) -> bool:
+        """Whether the mode allows creating new files."""
+        return self.mode != self.Mode.READ_ONLY
+
+    @property
+    def may_move(self) -> bool:
+        """Whether the mode allows moving and renaming files."""
+        return self.mode in {self.Mode.MOVE_RENAME, self.Mode.MOVE_RENAME_DELETE}
+
+    @property
+    def may_delete(self) -> bool:
+        """Whether files are deleted together with their documents."""
+        return self.mode == self.Mode.MOVE_RENAME_DELETE
+
     def get_adapter(self):
         """Instantiate the registered adapter for this drive."""
         from sources.registry import registry
@@ -228,7 +268,7 @@ class SyncState(models.Model):
 
 
 class DocumentLocation(SoftDeleteModel):
-    """One file in a source that holds the content of a paperless document.
+    """The file in a source that holds the content of a paperless document.
 
     Soft-deletable like ``Document``: moving a document to the trash
     soft-deletes its locations with the same transaction, restoring it brings
@@ -273,6 +313,16 @@ class DocumentLocation(SoftDeleteModel):
         db_index=True,
     )
     last_seen = models.DateTimeField(_("last seen"), null=True, blank=True)
+    # When the file was found to be gone (status DELETED).
+    gone_at = models.DateTimeField(_("gone since"), null=True, blank=True)
+    # Hash of the document's metadata right after it was indexed: tells whether
+    # anybody has changed it since (sources.moves).
+    indexed_state = models.CharField(
+        _("state after indexing"),
+        max_length=64,
+        blank=True,
+        editable=False,
+    )
     created = models.DateTimeField(_("created"), auto_now_add=True)
 
     class Meta:
@@ -420,75 +470,300 @@ class PhotoCheckExemption(models.Model):
         return f"{self.drive.short_name}:{self.external_id}"
 
 
-class OutboxItem(SoftDeleteModel):
-    """An uploaded document whose original waits to be written to a source.
+class FileOperation(SoftDeleteModel):
+    """What happens to the file of a document in a source (#191).
 
-    Soft-deletable like ``Document``, so moving a waiting upload to the trash
-    and restoring it keeps its place in the outbox.
-
-    Created when a new upload (app, scanner, mail, API) has been consumed
-    while ``PAPERLESS_SOURCES_UPLOAD_ENABLED`` is on. Until the upload is
-    done, the original is paperless' own stored file in ``ORIGINALS_DIR``
-    (the outbox). After the upload the document is an indexed document like
-    any other and this row stays as a record with status ``done``; nothing is
-    ever written again. See ``sources.outbox`` and ``_fork/UPLOADS.md``.
+    One row per document: created when it was uploaded or indexed, and used
+    again for every later operation. It holds the last evaluated target, so a
+    file only moves when its target changes, and the operation that is waiting
+    or running. Recorded before anything is changed, so it can be resumed.
+    Soft-deletable like ``Document``. See ``sources.fileops`` and
+    ``_fork/FILE_OPERATIONS.md``.
     """
 
     class Status(models.TextChoices):
-        #: Waiting for approval or for a valid target.
-        WAITING = "waiting", _("Waiting for approval")
-        #: Approved, the upload task is queued.
+        #: Nothing to do: the file is where it belongs.
+        IDLE = "idle", _("Nothing to do")
+        #: The document has an inbox tag.
+        WAITING = "waiting", _("Waiting for the inbox tag")
+        #: Recorded; starts with the next dispatch, or once a source is indexed.
+        COLLECTED = "collected", _("Planned")
+        #: Part of a large change that an admin has to confirm.
+        CONFIRM = "confirm", _("Waiting for confirmation")
         QUEUED = "queued", _("Queued")
-        #: The upload has started. Also the marker that protects against a
-        #: second upload after a crash (see ``sources.outbox.upload``).
-        UPLOADING = "uploading", _("Uploading")
-        DONE = "done", _("Uploaded")
-        #: The target is invalid or does not accept uploads; re-checked when
-        #: the document changes.
+        #: Started. After a crash it is resumed from here.
+        RUNNING = "running", _("Running")
+        DONE = "done", _("Done")
+        #: The target is invalid or the source refused the operation.
         FAILED = "failed", _("Failed")
+        #: The mode of the source does not allow it: only changed in paperless.
+        REFUSED = "refused", _("Not allowed by the mode")
+
+    class Kind(models.TextChoices):
+        UPLOAD = "upload", _("Upload")
+        MOVE = "move", _("Move or rename")
+        #: From one source to another one.
+        TRANSFER = "transfer", _("Move to another source")
+        #: From a source into paperless' own storage.
+        STORE = "store", _("Move into Paperless")
+
+    class Cause(models.TextChoices):
+        CHANGE = "change", _("Change of a document")
+        INDEXING = "indexing", _("Indexing")
 
     document = models.OneToOneField(
         "documents.Document",
         on_delete=models.CASCADE,
-        related_name="outbox_item",
+        related_name="file_operation",
         verbose_name=_("document"),
     )
     status = models.CharField(
         _("status"),
         max_length=16,
         choices=Status.choices,
-        default=Status.WAITING,
+        default=Status.IDLE,
         db_index=True,
     )
-    #: Set by an explicit approval (API) in ``manual`` mode, or recorded when
-    #: an automatic approval queued the upload.
-    approved_at = models.DateTimeField(_("approved"), null=True, blank=True)
-    # Target, recorded when the upload starts (and the result afterwards).
+    kind = models.CharField(
+        _("kind"),
+        max_length=16,
+        choices=Kind.choices,
+        default=Kind.MOVE,
+    )
+    cause = models.CharField(
+        _("cause"),
+        max_length=16,
+        choices=Cause.choices,
+        default=Cause.CHANGE,
+    )
+    # The last evaluated target (sources.targets.Wanted). NULL: not known yet.
+    base_path = models.TextField(_("evaluated path"), null=True, blank=True)
+    base_name = models.TextField(_("evaluated name"), null=True, blank=True)
+    # The target this operation is for; becomes the evaluated one at its end.
+    wanted_path = models.TextField(_("wanted path"), blank=True)
+    wanted_name = models.TextField(_("wanted name"), blank=True)
+    # Being indexed: evaluated once all workflows ran.
+    indexing = models.BooleanField(_("being indexed"), default=False)
+    # Target. For STORE the source of the file: every operation belongs to the
+    # queue of one source.
     drive = models.ForeignKey(
         SourceDrive,
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
-        related_name="outbox_items",
+        related_name="file_operations",
         verbose_name=_("target drive"),
     )
     folder = models.TextField(_("target folder"), blank=True)
     file_name = models.CharField(_("target file name"), max_length=1024, blank=True)
+    # Where the file was before: source path, empty for uploads.
+    old_drive = models.ForeignKey(
+        SourceDrive,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name=_("old drive"),
+    )
+    old_path = models.TextField(_("old path"), blank=True)
+    # The document already uses the copy at the target; this file (a
+    # sources.consumer.LocationSpec) still has to be removed.
+    old_file = models.JSONField(_("file to remove"), null=True, blank=True)
+    # The path being tried, stored before; the final one afterwards.
+    path = models.TextField(_("new path"), blank=True)
     external_id = models.CharField(_("external ID"), max_length=1024, blank=True)
-    path = models.TextField(_("uploaded path"), blank=True)
+    # The document at the target this one is merged into (identical files).
+    merged_into = models.PositiveIntegerField(_("merged into"), null=True, blank=True)
     error = models.TextField(_("error"), blank=True)
     attempts = models.PositiveIntegerField(_("attempts"), default=0)
+    # Confirmed by an admin: not counted again.
+    confirmed = models.BooleanField(_("confirmed"), default=False)
+    collected_at = models.DateTimeField(_("planned at"), null=True, blank=True)
+    queued_at = models.DateTimeField(_("queued at"), null=True, blank=True)
+    not_before = models.DateTimeField(_("not before"), null=True, blank=True)
+    # Waits because the source can't be reached; continues after its next sync.
+    source_down = models.BooleanField(_("source not reachable"), default=False)
     created = models.DateTimeField(_("created"), auto_now_add=True)
     modified = models.DateTimeField(_("modified"), auto_now=True)
-    uploaded_at = models.DateTimeField(_("uploaded"), null=True, blank=True)
+    finished_at = models.DateTimeField(_("finished"), null=True, blank=True)
 
     class Meta:
-        verbose_name = _("outbox item")
-        verbose_name_plural = _("outbox items")
+        verbose_name = _("file operation")
+        verbose_name_plural = _("file operations")
         ordering = ("created", "pk")
+        indexes = [
+            models.Index(fields=["drive", "status"], name="sources_fileop_drive"),
+        ]
 
     def __str__(self) -> str:
-        return f"Outbox item of document {self.document_id} ({self.status})"
+        return f"File operation of document {self.document_id} ({self.status})"
+
+
+class DeletedFile(models.Model):
+    """The file of a document in the trash: to be deleted, or where it went (#194).
+
+    One row per document, from the deletion until the file is back or purged. It
+    outlives the document (no foreign key): emptying the trash must not cancel a
+    deletion that waits for an offline source. See :mod:`sources.deletion`.
+    """
+
+    class Wanted(models.TextChoices):
+        """What the document asks for; may change at any time."""
+
+        DELETED = "deleted", _("Deleted")
+        #: The document left the trash.
+        RESTORED = "restored", _("Restored")
+        #: The document was deleted permanently.
+        PURGED = "purged", _("Deleted for good")
+
+    class Place(models.TextChoices):
+        """Where the file is."""
+
+        SOURCE = "source", _("In its place in the source")
+        RECYCLE_BIN = "recycle_bin", _("Recycle bin of the source")
+        TRASH_FOLDER = "trash_folder", _("Paperless trash folder")
+        GONE = "gone", _("Deleted for good")
+
+    class Status(models.TextChoices):
+        COLLECTED = "collected", _("Planned")
+        CONFIRM = "confirm", _("Waiting for confirmation")
+        QUEUED = "queued", _("Queued")
+        RUNNING = "running", _("Running")
+        DONE = "done", _("Done")
+        #: Not possible; the file stays where it is.
+        FAILED = "failed", _("Failed")
+
+    document_id = models.PositiveIntegerField(_("document"), unique=True)
+    title = models.CharField(_("title"), max_length=128, blank=True)
+    drive = models.ForeignKey(
+        SourceDrive,
+        on_delete=models.CASCADE,
+        related_name="deleted_files",
+        verbose_name=_("drive"),
+    )
+    wanted = models.CharField(
+        _("wanted"),
+        max_length=16,
+        choices=Wanted.choices,
+        default=Wanted.DELETED,
+    )
+    place = models.CharField(
+        _("place"),
+        max_length=16,
+        choices=Place.choices,
+        default=Place.SOURCE,
+    )
+    status = models.CharField(
+        _("status"),
+        max_length=16,
+        choices=Status.choices,
+        default=Status.COLLECTED,
+        db_index=True,
+    )
+    # The file as it was in the source (sources.consumer.LocationSpec).
+    file = models.JSONField(_("file"), default=dict)
+    path = models.TextField(_("path in the source"))
+    # In the recycle bin or trash folder (sources.adapters.RemovedFile).
+    removed = models.JSONField(_("removed file"), null=True, blank=True)
+    # The document of the same file this one was merged into: its file is copied
+    # if the own one can't be restored.
+    merged_into = models.PositiveIntegerField(_("merged into"), null=True, blank=True)
+    # The adapter was asked to remove the file; its answer may have been lost.
+    started = models.BooleanField(_("started"), default=False)
+    # The path tried last when restoring, stored before.
+    restore_path = models.TextField(_("restored to"), blank=True)
+    error = models.TextField(_("error"), blank=True)
+    attempts = models.PositiveIntegerField(_("attempts"), default=0)
+    # Confirmed by an admin: not counted again.
+    confirmed = models.BooleanField(_("confirmed"), default=False)
+    created = models.DateTimeField(_("created"), auto_now_add=True)
+    modified = models.DateTimeField(_("modified"), auto_now=True)
+    queued_at = models.DateTimeField(_("queued at"), null=True, blank=True)
+    not_before = models.DateTimeField(_("not before"), null=True, blank=True)
+    source_down = models.BooleanField(_("source not reachable"), default=False)
+    finished_at = models.DateTimeField(_("finished"), null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("file of a deleted document")
+        verbose_name_plural = _("files of deleted documents")
+        ordering = ("created", "pk")
+        indexes = [
+            models.Index(fields=["drive", "status"], name="sources_delfile_drive"),
+        ]
+
+    def __str__(self) -> str:
+        return f"File of deleted document {self.document_id} ({self.status})"
+
+
+class StoragePathTarget(models.Model):
+    """Where the files of a storage path go: its storage location (#187).
+
+    Kept outside upstream's ``StoragePath``. A storage path without a row stays
+    where it is ("current location").
+    """
+
+    class Location(models.TextChoices):
+        CURRENT = "current", _("Current location")
+        SOURCE = "source", _("Source")
+        PAPERLESS = "paperless", _("Paperless")
+
+    class Review(models.TextChoices):
+        """What the update did with a path that starts with a short name."""
+
+        NONE = "", _("Nothing to review")
+        #: The short name became the storage location.
+        CONVERTED = "converted", _("Converted")
+        #: Left alone, because uploads were switched off.
+        CANDIDATE = "candidate", _("May mean a source")
+
+    storage_path = models.OneToOneField(
+        "documents.StoragePath",
+        on_delete=models.CASCADE,
+        related_name="source_target",
+        verbose_name=_("storage path"),
+    )
+    location = models.CharField(
+        _("storage location"),
+        max_length=16,
+        choices=Location.choices,
+        default=Location.CURRENT,
+    )
+    # Only for SOURCE. Empty: the source was removed; files stay where they are
+    # until another location is selected.
+    drive = models.ForeignKey(
+        SourceDrive,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="storage_path_targets",
+        verbose_name=_("source"),
+    )
+    removed_drive_name = models.CharField(
+        _("name of the removed source"),
+        max_length=256,
+        blank=True,
+    )
+    review = models.CharField(
+        _("review after the update"),
+        max_length=16,
+        choices=Review.choices,
+        default=Review.NONE,
+        blank=True,
+    )
+    # The path before the update converted it.
+    original_path = models.TextField(_("path before the update"), blank=True)
+
+    class Meta:
+        verbose_name = _("storage location of a storage path")
+        verbose_name_plural = _("storage locations of storage paths")
+        ordering = ("storage_path_id",)
+
+    def __str__(self) -> str:
+        return f"{self.storage_path}: {self.drive or self.location}"
+
+    @property
+    def source_removed(self) -> bool:
+        return self.location == self.Location.SOURCE and self.drive_id is None
 
 
 class PendingItem(models.Model):
@@ -504,7 +779,6 @@ class PendingItem(models.Model):
     class Kind(models.TextChoices):
         NEW = "new", _("New file")
         MODIFIED = "modified", _("New version")
-        SPLIT = "split", _("Split off a copy")
 
     class Status(models.TextChoices):
         PENDING = "pending", _("Pending")
@@ -528,7 +802,7 @@ class PendingItem(models.Model):
         choices=Kind.choices,
         default=Kind.NEW,
     )
-    # The existing document for MODIFIED (new version) and SPLIT (metadata).
+    # The existing document for MODIFIED (new version).
     document_id = models.PositiveIntegerField(_("document"), null=True, blank=True)
     priority = models.SmallIntegerField(_("priority"), default=0)
     status = models.CharField(
@@ -561,6 +835,19 @@ class PendingItem(models.Model):
         blank=True,
     )
     finished_at = models.DateTimeField(_("finished"), null=True, blank=True)
+    # Not to be processed before; see waiting_for and sources.fileops.
+    not_before = models.DateTimeField(_("not before"), null=True, blank=True)
+    # The file may have been moved here from this source, which can't be
+    # reached right now (sources.moves), and since when it waits for that.
+    waiting_for = models.ForeignKey(
+        SourceDrive,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name=_("waiting for"),
+    )
+    waiting_since = models.DateTimeField(_("waiting since"), null=True, blank=True)
 
     class Meta:
         verbose_name = _("pending file")
@@ -581,3 +868,24 @@ class PendingItem(models.Model):
 
     def __str__(self) -> str:
         return f"{self.drive.short_name}:{self.path} ({self.status})"
+
+
+class SplitProgress(models.Model):
+    """Progress of splitting documents that stand for several files (#188).
+
+    One row for the current or last run, see :mod:`sources.splitting`.
+    """
+
+    total = models.PositiveIntegerField(_("files to split off"), default=0)
+    done = models.PositiveIntegerField(_("documents created"), default=0)
+    # Documents that could not be split (logged); they stay as they are.
+    skipped = models.JSONField(_("skipped documents"), default=list, blank=True)
+    started_at = models.DateTimeField(_("started"))
+    finished_at = models.DateTimeField(_("finished"), null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("document split")
+        verbose_name_plural = _("document splits")
+
+    def __str__(self) -> str:
+        return f"{self.done} of {self.total} documents created"

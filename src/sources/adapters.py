@@ -8,10 +8,12 @@ is in ``_fork/ADAPTER.md``.
 
 Design rules:
 
-* Adapters are **read-only** towards existing files. The only write method is
-  :meth:`SourceAdapter.upload`, which creates a *new* file and never
-  overwrites an existing one. There is deliberately no ``delete``, ``move``,
-  ``rename`` or ``write`` method, and the contract test suite checks that.
+* Adapters never change the **content** of a file and never overwrite one.
+  What they may do besides reading depends on the mode of the drive (#187):
+  :meth:`SourceAdapter.upload` creates a new file, :meth:`SourceAdapter.move`
+  moves or renames one, :meth:`SourceAdapter.delete` removes one, and
+  :meth:`SourceAdapter.restore` brings one back. Each checks the mode itself,
+  and the contract test suite checks that it does.
 * Paths are *source paths*: POSIX style, relative to the source root, with a
   leading ``/`` (``/Finance/2024/invoice.pdf``). See :func:`normalize_path`.
 * Only files are reported, never folders.
@@ -35,7 +37,9 @@ from typing import ClassVar
 
 from sources import conf
 from sources.exceptions import ConnectNotSupported
+from sources.exceptions import OperationRefused
 from sources.exceptions import PreviewNotSupported
+from sources.exceptions import RestoreByHand
 from sources.exceptions import UploadNotSupported
 
 if TYPE_CHECKING:
@@ -71,6 +75,14 @@ def normalize_path(path: str) -> str:
     return normalized
 
 
+def checked_name(name: str) -> str:
+    """``name`` if it is a plain file name, otherwise ``ValueError``."""
+    if not name or "/" in name or "\\" in name or "\0" in name or name in {".", ".."}:
+        msg = f"Invalid file name: {name!r}"
+        raise ValueError(msg)
+    return name
+
+
 class ChangeType(enum.StrEnum):
     CREATED = "created"
     MODIFIED = "modified"
@@ -104,6 +116,44 @@ class SourceItem:
     @property
     def parent(self) -> str:
         return posixpath.dirname(self.path) or "/"
+
+
+class Removal(enum.StrEnum):
+    """Why a file is removed (:meth:`SourceAdapter.delete`)."""
+
+    #: The verified file exists at its new place; completes a move.
+    MOVED = "moved"
+    #: The same file exists in the target folder; only that one is kept.
+    IDENTICAL = "identical"
+    #: Its document was deleted. Needs the mode Move-Rename-Delete.
+    DOCUMENT = "document"
+
+
+class RemovedTo(enum.StrEnum):
+    """Where a removed file is."""
+
+    #: The recycle bin of the source itself.
+    RECYCLE_BIN = "recycle_bin"
+    #: The Paperless trash folder of the source.
+    TRASH_FOLDER = "trash_folder"
+    #: Deleted for good.
+    GONE = "gone"
+
+
+@dataclass(frozen=True, slots=True)
+class RemovedFile:
+    """A file that :meth:`SourceAdapter.delete` removed.
+
+    Enough to find it again; stored by :mod:`sources.deletion`. ``path`` is the
+    place in the trash folder, in a form that only the adapter has to
+    understand.
+    """
+
+    place: RemovedTo = RemovedTo.GONE
+    external_id: str = ""
+    path: str = ""
+    size: int | None = None
+    etag: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,12 +204,41 @@ class Capabilities:
     push_notifications: bool = False
     stable_ids: bool = False
     upload: bool = False
+    #: ``move``, ``delete``, ``stat``, ``stat_path`` and ``list_folder`` are
+    #: implemented.
+    move: bool = False
+    #: ``delete`` also removes files of deleted documents; ``restore``,
+    #: ``find_removed`` and, with a trash folder, ``purge`` are implemented.
+    delete: bool = False
+    #: Removed files go to a recycle bin of the source. Otherwise a Paperless
+    #: trash folder (``drive.trash_folder``) can be switched on.
+    recycle_bin: bool = False
+    #: ``upload`` picks another name itself if the name is taken, instead of
+    #: raising ``NameTaken`` (Windows agent).
+    renames_uploads: bool = False
     streaming: bool = True
     #: ``list_paths`` is implemented (rule preview before the first sync).
     preview: bool = False
     #: ``start_auth``/``finish_auth``/``list_available_drives`` are implemented
     #: (accounts are connected through a browser sign-in, e.g. OAuth).
     interactive_auth: bool = False
+    #: The mode is set outside paperless (Windows agent: on the PC).
+    external_mode: bool = False
+
+    @property
+    def modes(self) -> tuple[str, ...]:
+        """The modes (``SourceDrive.Mode``) this adapter can carry out."""
+        return (
+            "read_only",
+            *(("upload_only",) if self.upload else ()),
+            *(("move_rename",) if self.move else ()),
+            *(("move_rename_delete",) if self.move and self.delete else ()),
+        )
+
+    @property
+    def trash_folder(self) -> bool:
+        """Whether a trash folder can be set in paperless."""
+        return self.delete and not self.recycle_bin and not self.external_mode
 
 
 class SourceAdapter(abc.ABC):
@@ -229,27 +308,186 @@ class SourceAdapter(abc.ABC):
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
 
-    # --- writing (new files only) -----------------------------------------
+    # --- writing (new files) ----------------------------------------------
 
     def upload(self, folder: str, name: str, file: Path) -> SourceItem:
         """Create a **new** file ``name`` in ``folder`` with the content of ``file``.
 
-        Must never overwrite an existing file: on a name conflict the adapter
-        picks a new name (conflict behavior "rename"). Only available when
+        Must never overwrite an existing file: if the name is taken it raises
+        :class:`~sources.exceptions.NameTaken`, and the caller picks another one
+        (with ``capabilities.renames_uploads`` the source does). The file must
+        only become visible under its name once it is complete. Missing folders
+        are created, and removed again if the upload fails. Only available when
         ``capabilities.upload`` is true.
         """
         raise UploadNotSupported(self.type_key)
 
+    # --- changing existing files (capabilities.move) ------------------------
+
+    def move(self, item: SourceItem, folder: str, name: str) -> SourceItem:
+        """Move ``item`` to ``name`` in ``folder``, in one atomic step.
+
+        Returns the file at its new place, with the same ``external_id`` if the
+        source has stable IDs. Never replaces a file; missing folders are
+        created, and removed again on failure. ``item`` is a file as returned
+        by :meth:`stat`.
+
+        Raises :class:`~sources.exceptions.NameTaken`,
+        :class:`~sources.exceptions.ItemNotFound`,
+        :class:`~sources.exceptions.FileChanged` (it differs from ``item``),
+        :class:`~sources.exceptions.FileLocked`,
+        :class:`~sources.exceptions.NotAtomic` (only possible by copying, which
+        the core does then) or :class:`~sources.exceptions.OperationRefused`,
+        all without having changed anything, besides the errors of
+        :meth:`changes`.
+        """
+        raise OperationRefused(self.type_key)
+
+    def move_directly(
+        self,
+        item: SourceItem,
+        target: SourceAdapter,
+        folder: str,
+        name: str,
+    ) -> SourceItem | None:
+        """Move ``item`` of this source into the source ``target`` in one step.
+
+        Like :meth:`move`, but returns the file as ``target`` reports it.
+        ``None`` if that is not possible: the core copies the file then, checks
+        the copy and removes the old file. Only a shortcut, so optional.
+        """
+        return None
+
+    def discard_upload(self, item: SourceItem) -> None:
+        """Remove a file that paperless has just created with :meth:`upload`.
+
+        Called when a move between sources is undone, because the old file was
+        changed meanwhile. Allowed in every mode that accepts files, but only as
+        long as the file still is the one described by ``item``; same errors as
+        :meth:`delete`. With the default the copy stays and is indexed.
+        """
+        raise OperationRefused(self.type_key)
+
+    def delete(
+        self,
+        item: SourceItem,
+        *,
+        reason: Removal = Removal.MOVED,
+    ) -> RemovedFile:
+        """Remove ``item``, into the recycle bin if the source has one.
+
+        A source without one uses its trash folder, if one is set, unless a move
+        is completed (``Removal.MOVED``). ``Removal.DOCUMENT`` needs the mode
+        Move-Rename-Delete, the others Move-Rename.
+
+        Only if the file still is the one described by ``item`` (as returned by
+        :meth:`stat`); same errors as :meth:`move`. A source that would have to
+        delete a file for good although it has a recycle bin or trash folder
+        refuses instead.
+        """
+        raise OperationRefused(self.type_key)
+
+    def find_removed(self, item: SourceItem) -> RemovedFile:
+        """Where ``item`` is after a :meth:`delete` whose answer was lost.
+
+        Called if the file is gone and paperless had started to remove it.
+        """
+        return RemovedFile()
+
+    def restore(self, removed: RemovedFile, folder: str, name: str) -> SourceItem:
+        """Bring a removed file back as ``name`` in ``folder``.
+
+        Never replaces a file (:class:`~sources.exceptions.NameTaken`); missing
+        folders are created. Raises :class:`~sources.exceptions.ItemNotFound` if
+        it is no longer there and :class:`~sources.exceptions.RestoreByHand` if
+        only the user can restore it. Needs the mode Move-Rename.
+        """
+        raise RestoreByHand(self.type_key)
+
+    def purge(self, removed: RemovedFile) -> None:
+        """Delete a file in the trash folder for good.
+
+        Never touches anything else, in particular no recycle bin. Needs the
+        mode Move-Rename-Delete. No error if the file is gone already.
+        """
+        raise OperationRefused(self.type_key)
+
+    @property
+    def removes_to(self) -> RemovedTo:
+        """Where files of deleted documents go (configuration only)."""
+        if self.capabilities.recycle_bin:
+            return RemovedTo.RECYCLE_BIN
+        if getattr(self.drive, "trash_folder", ""):
+            return RemovedTo.TRASH_FOLDER
+        return RemovedTo.GONE
+
+    def stat(self, item: SourceItem) -> SourceItem:
+        """The current state of ``item`` as the source reports it, without
+        reading the content. Raises :class:`~sources.exceptions.ItemNotFound`."""
+        raise NotImplementedError
+
+    def stat_path(self, path: str) -> SourceItem | None:
+        """The file at ``path``, or ``None``."""
+        raise NotImplementedError
+
+    def list_folder(self, folder: str) -> list[SourceItem]:
+        """The files directly in ``folder``; empty if it does not exist."""
+        raise NotImplementedError
+
+    def _check_may_remove(self, reason: Removal) -> None:
+        if reason == Removal.DOCUMENT and not self.may_delete:
+            msg = "The mode of this source does not allow deleting files."
+            raise OperationRefused(msg)
+        self._check_may_move()
+
+    def _check_may_move(self) -> None:
+        if not self.may_move:
+            msg = "The mode of this source does not allow moving files."
+            raise OperationRefused(msg)
+        if self.needs_sign_in():
+            msg = "Sign in to the account again to allow writing."
+            raise OperationRefused(msg)
+
     def can_upload(self) -> bool:
         """Whether this drive accepts uploads right now (configuration only).
 
-        Defaults to ``capabilities.upload``. Adapters override it for
-        per-drive or per-setting switches (e.g. a Windows agent share that
+        Defaults to ``capabilities.upload`` and the mode of the drive. Adapters
+        extend it for per-drive or per-setting switches (e.g. a Windows agent share that
         allows uploads, OneDrive write permissions). Must be cheap and must not
         contact the source: an offline source raises ``SourceUnavailable``
-        from :meth:`upload` instead, which the outbox retries.
+        from :meth:`upload` instead, which is retried.
         """
-        return self.capabilities.upload
+        return self.capabilities.upload and self.accepts_files
+
+    @property
+    def accepts_files(self) -> bool:
+        """Whether the mode of the drive allows new files.
+
+        A missing or unknown mode counts as read only.
+        """
+        return getattr(self.drive, "mode", "read_only") in {
+            "upload_only",
+            "move_rename",
+            "move_rename_delete",
+        }
+
+    @property
+    def may_move(self) -> bool:
+        """Whether the mode of the drive allows moving and renaming files."""
+        return getattr(self.drive, "mode", "read_only") in {
+            "move_rename",
+            "move_rename_delete",
+        }
+
+    @property
+    def may_delete(self) -> bool:
+        """Whether files are deleted together with their documents."""
+        return getattr(self.drive, "mode", "read_only") == "move_rename_delete"
+
+    def needs_sign_in(self) -> bool:
+        """Whether the account must sign in again before the mode takes effect,
+        because it has no write permission yet. No network call."""
+        return False
 
     # --- health -----------------------------------------------------------
 
@@ -318,8 +556,13 @@ class SourceAdapter(abc.ABC):
         redirect_uri: str,
         state: str,
         kind: str | None = None,
+        write: bool = False,
     ) -> AuthStart:
-        """Begin a browser sign-in. ``kind`` is a ``SourceAccount.Kind`` value."""
+        """Begin a browser sign-in. ``kind`` is a ``SourceAccount.Kind`` value.
+
+        ``write``: a source of the account is not read only, so ask for write
+        permissions as well.
+        """
         raise ConnectNotSupported(cls.type_key)
 
     @classmethod
@@ -338,7 +581,14 @@ class SourceAdapter(abc.ABC):
         raise ConnectNotSupported(cls.type_key)
 
     @classmethod
-    def admin_consent_url(cls, *, redirect_uri: str, state: str, tenant: str) -> str:
+    def admin_consent_url(
+        cls,
+        *,
+        redirect_uri: str,
+        state: str,
+        tenant: str,
+        write: bool = False,
+    ) -> str:
         """URL where a tenant admin grants consent (business accounts)."""
         raise ConnectNotSupported(cls.type_key)
 

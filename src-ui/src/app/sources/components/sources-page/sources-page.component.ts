@@ -24,21 +24,31 @@ import {
   RemovalTarget,
   SourceAccount,
   SourceAdapterType,
+  SourceCapabilities,
   SourceDrive,
+  SplitProgress,
   accountLabel,
   accountSecondaryName,
   duplicateNameMessage,
   nameErrorMessage,
   nameKey,
 } from '../../data/sources'
+import {
+  DEFAULT_TRASH_FOLDER,
+  SourceMode,
+  modeLabel,
+} from '../../data/storage-location'
 import { WINDOWS_AGENT_ADAPTER } from '../../data/windows-agent'
 import { SourcesService } from '../../services/sources.service'
 import { AddSourceDialogComponent } from '../add-source-dialog/add-source-dialog.component'
 import { DriveRulesDialogComponent } from '../drive-rules-dialog/drive-rules-dialog.component'
 import { ProblemsDialogComponent } from '../problems-dialog/problems-dialog.component'
 import { RemoveSourceDialogComponent } from '../remove-source-dialog/remove-source-dialog.component'
+import { FileChangesComponent } from '../file-changes/file-changes.component'
+import { FileDeletionsComponent } from '../file-deletions/file-deletions.component'
 import { SourceOwnerComponent } from '../source-owner/source-owner.component'
 import { openPermissionsDialog } from '../source-permissions-dialog/open-permissions-dialog'
+import { StoragePathReviewComponent } from '../storage-path-review/storage-path-review.component'
 import { WindowsAgentsComponent } from '../windows-agents/windows-agents.component'
 
 /** How often the page refreshes while a drive's backlog is being worked off. */
@@ -71,6 +81,9 @@ export const browserNavigation = {
     PageHeaderComponent,
     CustomDatePipe,
     SourceOwnerComponent,
+    FileChangesComponent,
+    FileDeletionsComponent,
+    StoragePathReviewComponent,
     WindowsAgentsComponent,
   ],
 })
@@ -88,6 +101,8 @@ export class SourcesPageComponent implements OnInit {
   readonly accounts = signal<SourceAccount[]>([])
   readonly drives = signal<SourceDrive[]>([])
   readonly adapters = signal<SourceAdapterType[]>([])
+  /** Giving every file its own document, or the result (#188). */
+  readonly splitting = signal<SplitProgress | null>(null)
   readonly syncing = signal<Set<number>>(new Set())
   /** Drive whose name is being edited, its draft and error. */
   readonly renaming = signal<number | null>(null)
@@ -110,6 +125,10 @@ export class SourcesPageComponent implements OnInit {
       this.accounts().some((a) => a.removing)
   )
 
+  readonly splitRunning = computed(
+    () => !!this.splitting() && !this.splitting().finished_at
+  )
+
   /** Windows PCs are listed in their own card, not as accounts. */
   readonly listedAccounts = computed(() =>
     this.accounts().filter((a) => a.adapter_type !== WINDOWS_AGENT_ADAPTER)
@@ -123,14 +142,10 @@ export class SourcesPageComponent implements OnInit {
     this.adapters().filter((a) => a.capabilities.interactive_auth)
   )
 
-  /**
-   * Storage path that starts with a real short name, preferably of a source
-   * that accepts uploads.
-   */
-  readonly storagePathExample = computed(() => {
-    const drives = this.drives().filter((d) => d.short_name)
-    const drive = drives.find((d) => this.acceptsUploads(d)) ?? drives[0]
-    return drive ? `${drive.short_name}/{{ created_year }}/{{ title }}` : null
+  /** Path filter that starts with a real short name. */
+  readonly pathExample = computed(() => {
+    const drive = this.drives().find((d) => d.short_name)
+    return drive ? `/${drive.short_name}/*.pdf` : null
   })
 
   ngOnInit() {
@@ -147,6 +162,7 @@ export class SourcesPageComponent implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => {
         if (!this.loading() && this.removalRunning()) this.refreshRemoval()
+        if (!this.loading() && this.splitRunning()) this.refreshSplit()
       })
   }
 
@@ -172,6 +188,14 @@ export class SourcesPageComponent implements OnInit {
     })
   }
 
+  /** Reloads the progress of the split, quietly. */
+  private refreshSplit() {
+    this.sourcesService.status().subscribe({
+      next: (status) => this.splitting.set(status.splitting ?? null),
+      error: () => {},
+    })
+  }
+
   reload() {
     this.loading.set(true)
     forkJoin({
@@ -182,6 +206,7 @@ export class SourcesPageComponent implements OnInit {
     }).subscribe({
       next: ({ status, accounts, drives, adapters }) => {
         this.enabled.set(status.enabled)
+        this.splitting.set(status.splitting ?? null)
         this.accounts.set(accounts)
         this.drives.set(drives)
         this.adapters.set(adapters)
@@ -356,13 +381,89 @@ export class SourcesPageComponent implements OnInit {
     return account ? accountLabel(account) : (drive.account_name ?? '')
   }
 
-  private acceptsUploads(drive: SourceDrive): boolean {
+  readonly modeLabel = modeLabel
+
+  private capabilitiesOf(drive: SourceDrive): SourceCapabilities | undefined {
     const account = this.accounts().find((a) => a.id === drive.account)
-    return (
-      drive.active &&
-      !!account &&
-      !!this.adapterOf(account)?.capabilities.upload
+    return account && this.adapterOf(account)?.capabilities
+  }
+
+  /** Modes to choose from; only the current one where it can't be changed. */
+  modesOf(drive: SourceDrive): SourceMode[] | null {
+    if (!drive.mode) return null
+    const capabilities = this.capabilitiesOf(drive)
+    if (!capabilities?.modes || capabilities.external_mode) return [drive.mode]
+    return capabilities.modes.includes(drive.mode)
+      ? capabilities.modes
+      : [...capabilities.modes, drive.mode]
+  }
+
+  modeHint(drive: SourceDrive): string {
+    return this.capabilitiesOf(drive)?.external_mode
+      ? $localize`:@@sources.mode.setOnPc:Mode of the source, set on the PC`
+      : ''
+  }
+
+  changeMode(drive: SourceDrive, select: HTMLSelectElement) {
+    this.sourcesService
+      .updateDrive(drive.id, { mode: select.value as SourceMode })
+      .subscribe({
+        next: ({ mode, mode_needs_sign_in, trash_folder }) =>
+          this.updateDrive(drive, { mode, mode_needs_sign_in, trash_folder }),
+        error: (e) => {
+          select.value = drive.mode
+          this.toastService.showError(
+            $localize`:@@sources.page.updateFailed:Saving failed.`,
+            e
+          )
+        },
+      })
+  }
+
+  private updateDrive(drive: SourceDrive, changes: Partial<SourceDrive>) {
+    this.drives.set(
+      this.drives().map((d) => (d.id === drive.id ? { ...d, ...changes } : d))
     )
+  }
+
+  readonly defaultTrashFolder = DEFAULT_TRASH_FOLDER
+
+  /** Whether files that Paperless removes there can go to a trash folder. */
+  usesTrashFolder(drive: SourceDrive): boolean {
+    return (
+      ['move_rename', 'move_rename_delete'].includes(drive.mode) &&
+      !!this.capabilitiesOf(drive)?.trash_folder
+    )
+  }
+
+  changeTrashFolder(
+    drive: SourceDrive,
+    folder: string,
+    input: HTMLInputElement
+  ) {
+    const before = drive.trash_folder ?? ''
+    if (folder === before) return
+    this.sourcesService
+      .updateDrive(drive.id, { trash_folder: folder })
+      .subscribe({
+        next: ({ trash_folder }) => {
+          this.updateDrive(drive, { trash_folder })
+          if (input.type !== 'checkbox') input.value = trash_folder
+        },
+        error: (e) => {
+          if (input.type === 'checkbox') input.checked = !!before
+          else input.value = before
+          this.toastService.showError(
+            $localize`:@@sources.page.updateFailed:Saving failed.`,
+            e
+          )
+        },
+      })
+  }
+
+  reauthenticateDrive(drive: SourceDrive) {
+    const account = this.accounts().find((a) => a.id === drive.account)
+    if (account) this.reauthenticate(account)
   }
 
   copyShortName(drive: SourceDrive) {
@@ -483,6 +584,20 @@ export class SourcesPageComponent implements OnInit {
   /** Files waiting or being consumed. */
   backlogActive(backlog: BacklogProgress | undefined): boolean {
     return !!backlog && backlog.pending + backlog.processing > 0
+  }
+
+  /** Like `backlogActive`, without files that wait for another source. */
+  backlogWorking(backlog: BacklogProgress): boolean {
+    return backlog.pending - (backlog.held ?? 0) + backlog.processing > 0
+  }
+
+  /** Why files wait although nothing else is to be done (#188). */
+  heldText(backlog: BacklogProgress): string {
+    const count = backlog.held
+    const names = (backlog.held_for ?? []).join(', ')
+    return names
+      ? $localize`:@@sources.backlog.heldFor:Files possibly moved from ${names}:names:, waiting for that source up to 24 h: ${count}:count:`
+      : $localize`:@@sources.backlog.held:Files possibly moved from a source that cannot be reached, waiting for it up to 24 h: ${count}:count:`
   }
 
   /** Anything to show: work left or failed files. */

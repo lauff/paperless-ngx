@@ -7,6 +7,8 @@ stay consistent with what the sync expects.
 
 from __future__ import annotations
 
+import posixpath
+from typing import TYPE_CHECKING
 from typing import Any
 
 from django.contrib.auth.models import User
@@ -18,22 +20,33 @@ from rest_framework import serializers
 
 from documents.serialisers import SetPermissionsMixin
 from documents.serialisers import SetPermissionsSerializer
+from documents.serialisers import StoragePathSerializer
+from sources import deletion
 from sources import naming
 from sources import ownership
 from sources import problems
 from sources import services
+from sources import sorting
+from sources import storage_paths
+from sources import targets
 from sources.adapters import normalize_path
 from sources.exceptions import UnknownAdapter
+from sources.models import DeletedFile
 from sources.models import DocumentLocation
+from sources.models import FileOperation
 from sources.models import IgnoredItem
-from sources.models import OutboxItem
 from sources.models import PathRule
 from sources.models import PendingItem
 from sources.models import SourceAccount
 from sources.models import SourceDrive
+from sources.models import SplitProgress
+from sources.models import StoragePathTarget
 from sources.models import SyncState
 from sources.pathrules import InvalidRule
 from sources.registry import registry
+
+if TYPE_CHECKING:
+    from documents.models import StoragePath
 
 # --------------------------------------------------------------------------
 # Status (existing endpoint, extended additively)
@@ -64,6 +77,14 @@ class BacklogSerializer(serializers.Serializer):
     eta_seconds = serializers.IntegerField(allow_null=True)
     waiting = serializers.BooleanField()
     stalled_seconds = serializers.IntegerField(allow_null=True)
+    held = serializers.IntegerField(
+        help_text="Pending files that may have been moved here from a source "
+        "that can't be reached; they are indexed after a day at the latest.",
+    )
+    held_for = serializers.ListField(
+        child=serializers.CharField(),
+        help_text="Names of those sources (only for admins).",
+    )
 
 
 def drive_backlog(drive: SourceDrive) -> dict[str, Any]:
@@ -116,6 +137,22 @@ class DriveStatusSerializer(serializers.Serializer):
         return drive_backlog(drive)
 
 
+class SplitProgressSerializer(serializers.ModelSerializer):
+    """Splitting documents that stood for several files (#188)."""
+
+    skipped = serializers.SerializerMethodField(
+        help_text="Number of documents that could not be split.",
+    )
+
+    class Meta:
+        model = SplitProgress
+        fields = ("total", "done", "skipped", "started_at", "finished_at")
+        read_only_fields = fields
+
+    def get_skipped(self, progress: SplitProgress) -> int:
+        return len(progress.skipped)
+
+
 class SourcesStatusSerializer(serializers.Serializer):
     enabled = serializers.BooleanField(read_only=True)
     has_sources = serializers.BooleanField(
@@ -123,6 +160,12 @@ class SourcesStatusSerializer(serializers.Serializer):
         help_text="Whether the user may see or manage any account or source.",
     )
     drives = DriveStatusSerializer(many=True, read_only=True)
+    splitting = SplitProgressSerializer(
+        read_only=True,
+        allow_null=True,
+        help_text="Progress of giving every file its own document; null if there "
+        "is nothing to report. Only for admins.",
+    )
 
 
 class RemovalSummarySerializer(serializers.Serializer):
@@ -131,14 +174,15 @@ class RemovalSummarySerializer(serializers.Serializer):
     documents_only_here = serializers.IntegerField(
         help_text="Deleted with delete_documents=true, else left without original.",
     )
-    documents_elsewhere = serializers.IntegerField(
-        help_text="Kept: also in another source.",
-    )
     documents_stored = serializers.IntegerField(
         help_text="Kept: Paperless stores the original itself.",
     )
     can_delete_documents = serializers.BooleanField(
         help_text="Whether the user may delete all documents_only_here.",
+    )
+    storage_paths = serializers.ListField(
+        child=serializers.CharField(),
+        help_text="Storage paths that point to it. They move no files afterwards.",
     )
 
 
@@ -167,6 +211,19 @@ class CapabilitiesSerializer(serializers.Serializer):
     streaming = serializers.BooleanField()
     preview = serializers.BooleanField()
     interactive_auth = serializers.BooleanField()
+    modes = serializers.ListField(
+        child=serializers.ChoiceField(choices=SourceDrive.Mode.choices),
+        help_text="Modes a source of this type can have.",
+    )
+    external_mode = serializers.BooleanField(
+        help_text="The mode is set outside Paperless (Windows: on the PC).",
+    )
+    recycle_bin = serializers.BooleanField(
+        help_text="Deleted files go to a recycle bin of the source.",
+    )
+    trash_folder = serializers.BooleanField(
+        help_text="A trash folder can be set for deleted files.",
+    )
 
 
 class AdapterTypeSerializer(serializers.Serializer):
@@ -639,6 +696,9 @@ class SourceDriveSerializer(serializers.ModelSerializer):
     owner = serializers.SerializerMethodField()
     owner_name = serializers.SerializerMethodField()
     permissions_confirmed = serializers.SerializerMethodField()
+    mode_needs_sign_in = serializers.SerializerMethodField(
+        help_text="The mode takes effect after signing in to the account again.",
+    )
 
     #: Fields that identify the source; changing them would orphan locations.
     IDENTITY_FIELDS = ("account", "external_id", "root_path")
@@ -660,6 +720,9 @@ class SourceDriveSerializer(serializers.ModelSerializer):
             "short_name",
             "web_url",
             "active",
+            "mode",
+            "mode_needs_sign_in",
+            "trash_folder",
             "priority",
             "case_sensitive",
             "photo_heuristic",
@@ -678,6 +741,80 @@ class SourceDriveSerializer(serializers.ModelSerializer):
             "permissions_confirmed",
         )
         read_only_fields = ("created", "inherit_permissions")
+        extra_kwargs = {
+            "trash_folder": {
+                "help_text": "Where deleted files go in a source without a "
+                "recycle bin. Empty: they are deleted for good. Set to "
+                f"{deletion.DEFAULT_TRASH_FOLDER} when the mode allows deleting "
+                "for the first time and the field is not given.",
+            },
+        }
+
+    def get_mode_needs_sign_in(self, drive: SourceDrive) -> bool:
+        try:
+            return drive.get_adapter().needs_sign_in()
+        except UnknownAdapter:
+            return False
+
+    def _validate_mode(self, account: SourceAccount, mode: str) -> None:
+        """Only modes that the adapter can carry out."""
+        current = self.instance.mode if self.instance else SourceDrive.Mode.READ_ONLY
+        if mode == current:
+            return
+        capabilities = registry.get(account.adapter_type).capabilities
+        if capabilities.external_mode:
+            raise serializers.ValidationError(
+                {"mode": _("The mode of this source is set on the PC.")},
+            )
+        if mode not in capabilities.modes:
+            raise serializers.ValidationError(
+                {"mode": _("This source does not support the selected mode.")},
+            )
+
+    def validate_trash_folder(self, value: str) -> str:
+        if not value.strip():
+            return ""
+        folder = _normalize_root(value.strip())
+        if folder == "/":
+            raise serializers.ValidationError(
+                _("Select a folder below the root of the source."),
+            )
+        if any(targets.clean_segment(part) != part for part in folder[1:].split("/")):
+            raise serializers.ValidationError(
+                _("This folder name is not possible in every file system."),
+            )
+        return folder
+
+    def _validate_trash_folder(
+        self,
+        account: SourceAccount,
+        attrs: dict[str, Any],
+    ) -> None:
+        drive = self.instance
+        folder = attrs.get("trash_folder")
+        if folder is None:
+            deletes = SourceDrive.Mode.MOVE_RENAME_DELETE
+            if attrs.get("mode") != deletes or (
+                drive and (drive.trash_folder or drive.mode == deletes)
+            ):
+                return
+            if not _adapter_cls(account.adapter_type).capabilities.trash_folder:
+                return
+            folder = attrs["trash_folder"] = deletion.DEFAULT_TRASH_FOLDER
+        if not folder or (drive and folder == drive.trash_folder):
+            return
+        if not _adapter_cls(account.adapter_type).capabilities.trash_folder:
+            raise serializers.ValidationError(
+                {"trash_folder": _("This source does not need a trash folder.")},
+            )
+        if drive and deletion.has_indexed_files(drive, folder):
+            raise serializers.ValidationError(
+                {
+                    "trash_folder": _(
+                        "This folder contains indexed files. Select another one.",
+                    ),
+                },
+            )
 
     def get_owner(self, drive: SourceDrive) -> int | None:
         return ownership.settings_holder(drive).owner_id
@@ -766,6 +903,9 @@ class SourceDriveSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"rules": _("Edit rules through the rules endpoint.")},
                 )
+            if "mode" in attrs:
+                self._validate_mode(self.instance.account, attrs["mode"])
+            self._validate_trash_folder(self.instance.account, attrs)
             return attrs
         account = attrs["account"]
         if account.removing:
@@ -778,6 +918,9 @@ class SourceDriveSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"account": _("No adapter is installed for this account.")},
             ) from None
+        if "mode" in attrs:
+            self._validate_mode(account, attrs["mode"])
+        self._validate_trash_folder(account, attrs)
         root = attrs.get("root_path", "/")
         if SourceDrive.objects.filter(
             account=account,
@@ -825,6 +968,7 @@ class OwnDriveSerializer(SourceDriveSerializer):
             "name",
             "short_name",
             "active",
+            "mode",
             "health",
             "inherit_permissions",
             "owner",
@@ -986,24 +1130,196 @@ class DocumentLocationSerializer(serializers.ModelSerializer):
         return location.pk == self.context.get("preferred_id")
 
 
-class UploadStateSerializer(serializers.Serializer):
-    """Outbox state of an uploaded document (see ``sources.outbox``)."""
+class FileOperationStateSerializer(serializers.Serializer):
+    """What happens to the file of a document (see ``sources.fileops``)."""
 
-    status = serializers.ChoiceField(choices=OutboxItem.Status.choices)
-    approval = serializers.CharField(
-        help_text="Approval mode: inbox, immediate or manual.",
-    )
-    approved = serializers.BooleanField()
+    status = serializers.ChoiceField(choices=FileOperation.Status.choices)
+    kind = serializers.ChoiceField(choices=FileOperation.Kind.choices)
+    cause = serializers.ChoiceField(choices=FileOperation.Cause.choices)
     target = serializers.CharField(
         allow_null=True,
-        help_text="/<drive short name>/<path>: preview while waiting, the "
-        "uploaded file afterwards.",
+        help_text="/<drive short name>/<path>, or the path in the storage of "
+        "Paperless with the kind store: preview while waiting, the real path "
+        "afterwards.",
     )
     drive = serializers.IntegerField(allow_null=True)
     drive_name = serializers.CharField(allow_null=True)
-    error = serializers.CharField(allow_blank=True)
+    error = serializers.CharField(
+        allow_blank=True,
+        help_text="With the status refused: why only the document was changed.",
+    )
     attempts = serializers.IntegerField()
-    uploaded_at = serializers.DateTimeField(allow_null=True)
+    finished_at = serializers.DateTimeField(allow_null=True)
+    can_retry = serializers.BooleanField()
+
+
+class FileChangeSerializer(serializers.Serializer):
+    """A planned change of a file that an admin can confirm or reject."""
+
+    document = serializers.IntegerField(source="document_id")
+    title = serializers.CharField(source="document.title")
+    kind = serializers.ChoiceField(choices=FileOperation.Kind.choices)
+    cause = serializers.ChoiceField(choices=FileOperation.Cause.choices)
+    status = serializers.ChoiceField(
+        choices=FileOperation.Status.choices,
+        help_text="confirm: waits for the decision. collected: found while the "
+        "source is being indexed; decided when that is done.",
+    )
+    drive = serializers.IntegerField(source="drive_id", allow_null=True)
+    drive_name = serializers.CharField(source="drive.name", allow_null=True)
+    old_drive_name = serializers.CharField(
+        source="old_drive.name",
+        allow_null=True,
+        default=None,
+        help_text="The source the file is in now; null for an upload.",
+    )
+    old_path = serializers.CharField(
+        allow_blank=True,
+        help_text="Empty for an upload.",
+    )
+    new_path = serializers.SerializerMethodField()
+    identical_file = serializers.SerializerMethodField(
+        help_text="The target folder already has the same file here: only that "
+        "one is kept, and the documents are merged.",
+    )
+
+    def get_new_path(self, operation: FileOperation) -> str:
+        return posixpath.join(operation.folder or "/", operation.file_name)
+
+    def get_identical_file(self, operation: FileOperation) -> str | None:
+        return self.context.get("twins", {}).get(operation.document_id)
+
+
+class DeletedFileStateSerializer(serializers.Serializer):
+    """Where the file of a document went that was deleted, or is coming back."""
+
+    status = serializers.ChoiceField(choices=DeletedFile.Status.choices)
+    place = serializers.ChoiceField(choices=DeletedFile.Place.choices)
+    path = serializers.CharField(help_text="Where it was in the source.")
+    error = serializers.CharField(allow_blank=True)
+    can_retry = serializers.BooleanField()
+
+
+class FileDeletionSerializer(serializers.ModelSerializer):
+    """The file of a deleted document that waits for an admin."""
+
+    document = serializers.IntegerField(source="document_id")
+    drive_name = serializers.CharField(source="drive.name")
+    removes_to = serializers.SerializerMethodField(
+        help_text="Where the file goes when it is deleted.",
+    )
+
+    class Meta:
+        model = DeletedFile
+        fields = (
+            "document",
+            "title",
+            "drive",
+            "drive_name",
+            "path",
+            "status",
+            "place",
+            "wanted",
+            "removes_to",
+            "error",
+            "created",
+        )
+        read_only_fields = fields
+
+    @extend_schema_field(
+        serializers.ChoiceField(choices=deletion.OUTCOMES),
+    )
+    def get_removes_to(self, row: DeletedFile) -> str:
+        return deletion.outcome(row.drive)
+
+
+class FileDeletionSummarySerializer(serializers.Serializer):
+    waiting = serializers.IntegerField(help_text="Files waiting for a decision.")
+    failed = serializers.IntegerField(
+        help_text="Files that could not be deleted or restored.",
+    )
+    limit = serializers.IntegerField(
+        help_text="PAPERLESS_SOURCES_CONFIRM_FILE_CHANGES_ABOVE",
+    )
+
+
+class FileChangeSummarySerializer(serializers.Serializer):
+    waiting = serializers.IntegerField(help_text="Files waiting for a decision.")
+    collected = serializers.IntegerField(
+        help_text="Files found while sources are being indexed.",
+    )
+    merges = serializers.IntegerField(
+        help_text="Of both, files that have an identical one at the target.",
+    )
+    limit = serializers.IntegerField(
+        help_text="PAPERLESS_SOURCES_CONFIRM_FILE_CHANGES_ABOVE",
+    )
+
+
+class PlannedMoveSerializer(serializers.Serializer):
+    """A file that "Move to storage path" would move (#195)."""
+
+    document = serializers.IntegerField(source="document.pk")
+    title = serializers.CharField(source="document.title")
+    kind = serializers.ChoiceField(choices=FileOperation.Kind.choices)
+    drive_name = serializers.SerializerMethodField(
+        help_text="The source it goes to; null for the storage of Paperless.",
+    )
+    old_drive_name = serializers.CharField(allow_null=True)
+    old_path = serializers.CharField(allow_blank=True)
+    new_path = serializers.CharField(source="target.path")
+    waiting = serializers.BooleanField(
+        help_text="Has an inbox tag, moves when that is removed.",
+    )
+    identical_file = serializers.CharField(allow_null=True)
+
+    def get_drive_name(self, move: sorting.Move) -> str | None:
+        return None if move.target.to_paperless else move.target.drive.name
+
+
+class UnmovableFileSerializer(serializers.Serializer):
+    document = serializers.IntegerField(source="document.pk")
+    title = serializers.CharField(source="document.title")
+    path = serializers.CharField(allow_blank=True)
+    reason = serializers.CharField()
+
+
+class StorageMovePlanSerializer(serializers.Serializer):
+    moves = PlannedMoveSerializer(many=True)
+    refused = UnmovableFileSerializer(many=True)
+    in_place = serializers.IntegerField(
+        help_text="Files that are where their storage path wants them already.",
+    )
+    needs_confirmation = serializers.BooleanField(
+        help_text="More files than the limit for large changes: an admin has to "
+        "confirm them.",
+    )
+
+
+class StorageMoveResultSerializer(serializers.Serializer):
+    count = serializers.IntegerField(help_text="Files that are going to be moved.")
+    needs_confirmation = serializers.BooleanField()
+
+
+class FileChangeDecisionSerializer(serializers.Serializer):
+    """Either single documents or everything that is waiting."""
+
+    documents = serializers.ListField(
+        child=serializers.IntegerField(),
+        required=False,
+        allow_empty=False,
+    )
+    all = serializers.BooleanField(required=False, default=False)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if bool(attrs.get("documents")) == attrs["all"]:
+            msg = _("Select either documents or all.")
+            raise serializers.ValidationError(msg)
+        return attrs
+
+
+class FileChangeDecisionResultSerializer(serializers.Serializer):
+    count = serializers.IntegerField(help_text="Files that were decided on.")
 
 
 class DocumentSourcesSerializer(serializers.Serializer):
@@ -1017,13 +1333,107 @@ class DocumentSourcesSerializer(serializers.Serializer):
         child=serializers.CharField(),
         help_text="bulk_edit methods rejected for this document.",
     )
-    duplicate = serializers.BooleanField()
     locations = DocumentLocationSerializer(many=True)
-    upload = UploadStateSerializer(
+    file_operation = FileOperationStateSerializer(
         allow_null=True,
-        help_text="Upload back to a source; null if the document never was "
-        "in the upload outbox.",
+        help_text="Upload, move or rename of the file; null if nothing is "
+        "planned and nothing happened yet.",
     )
+    deleted_file = DeletedFileStateSerializer(
+        allow_null=True,
+        help_text="After the document was restored from the trash: its file, if "
+        "it is not back.",
+    )
+    on_delete = serializers.ChoiceField(
+        choices=deletion.OUTCOMES,
+        help_text="What deleting the document does with its file.",
+    )
+
+
+class StoragePathTargetSerializer(serializers.Serializer):
+    """Where the files of a storage path go (#187)."""
+
+    id = serializers.IntegerField(source="pk", read_only=True)
+    name = serializers.CharField(read_only=True)
+    path = serializers.CharField(required=False)
+    location = serializers.ChoiceField(
+        choices=StoragePathTarget.Location.choices,
+        required=False,
+    )
+    drive = serializers.PrimaryKeyRelatedField(
+        queryset=SourceDrive.objects.all(),
+        required=False,
+        allow_null=True,
+        help_text="Only with the location source; null if it was removed.",
+    )
+    drive_name = serializers.CharField(read_only=True)
+    source_removed = serializers.BooleanField(read_only=True)
+    review = serializers.ChoiceField(
+        choices=StoragePathTarget.Review.choices,
+        read_only=True,
+        help_text="Paths that started with a short name before the update. "
+        "Any PATCH settles it.",
+    )
+    original_path = serializers.CharField(read_only=True)
+    suggested_drive = serializers.IntegerField(read_only=True, allow_null=True)
+    suggested_path = serializers.CharField(read_only=True)
+
+    def to_representation(self, storage_path: StoragePath) -> dict[str, Any]:
+        target = storage_paths.target_of(storage_path) or StoragePathTarget(
+            storage_path=storage_path,
+        )
+        user = self.context["request"].user
+        drive = target.drive
+        suggestion = (
+            storage_paths.suggestion(target)
+            if ownership.is_sources_admin(user)
+            else None
+        )
+        return {
+            "id": storage_path.pk,
+            "name": storage_path.name,
+            "path": storage_path.path,
+            "location": target.location,
+            "drive": drive.pk if drive else None,
+            "drive_name": drive.name if drive else target.removed_drive_name,
+            "source_removed": target.source_removed,
+            "review": target.review,
+            "original_path": target.original_path,
+            "suggested_drive": suggestion[0].pk if suggestion else None,
+            "suggested_path": suggestion[1] if suggestion else "",
+        }
+
+    def validate_path(self, value: str) -> str:
+        # upstream's rules for templates
+        return StoragePathSerializer(context=self.context).validate_path(value)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        source = StoragePathTarget.Location.SOURCE
+        if attrs.get("drive") is not None and attrs.get("location") != source:
+            raise serializers.ValidationError(
+                {"drive": _("Only with a source as storage location.")},
+            )
+        if attrs.get("location") == source:
+            drive = attrs.get("drive")
+            user = self.context["request"].user
+            if drive is None or not ownership.may_select(user, drive):
+                raise serializers.ValidationError(
+                    {"drive": _("Select a source.")},
+                )
+        return attrs
+
+
+class StorageLocationOptionSerializer(serializers.Serializer):
+    """A source that the user may select as storage location."""
+
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    mode = serializers.ChoiceField(choices=SourceDrive.Mode.choices)
+
+
+class StoragePathTargetsSerializer(serializers.Serializer):
+    storage_paths = StoragePathTargetSerializer(many=True)
+    drives = StorageLocationOptionSerializer(many=True)
 
 
 class IndexedDocumentsRequestSerializer(serializers.Serializer):
@@ -1041,3 +1451,19 @@ class IndexedDocumentsSerializer(serializers.Serializer):
         "source; file operations are rejected for them.",
     )
     blocked_operations = serializers.ListField(child=serializers.CharField())
+    deleted_with_file = serializers.ListField(
+        child=serializers.IntegerField(),
+        help_text="The documents whose file in the source is deleted together "
+        "with them.",
+    )
+    deleted_for_good = serializers.ListField(
+        child=serializers.IntegerField(),
+        help_text="Of these, the ones whose file does not go to a recycle bin "
+        "or trash folder.",
+    )
+    sources_delete_files = serializers.BooleanField(
+        help_text="Whether any source deletes files together with their documents.",
+    )
+    can_move_files = serializers.BooleanField(
+        help_text='Whether "Move to storage path" can have any effect.',
+    )

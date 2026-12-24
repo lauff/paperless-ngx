@@ -15,8 +15,8 @@
         <target state="translated">Ersetzt den passenden Wert, \1 fügt die erste Gruppe des Regex ein. Leer lassen, um den Wert zu behalten.</target>
       </trans-unit>
       <trans-unit id="sources.actions.blocked" datatype="html">
-        <source>Not available: the original lives in a source and is never changed by Paperless.</source>
-        <target state="translated">Nicht verfügbar: Das Original liegt in einer Quelle und wird von Paperless nie verändert.</target>
+        <source>Not available: the original lives in a source, and Paperless never changes the content of these files.</source>
+        <target state="translated">Nicht verfügbar: Das Original liegt in einer Quelle, und Paperless verändert den Inhalt dieser Dateien nie.</target>
       </trans-unit>
       <trans-unit id="sources.add.account" datatype="html">
         <source>Account</source>
@@ -266,14 +266,6 @@
         <source>(source &quot;<x id="INTERPOLATION" equiv-text="{{ share.drive_name }}"/>&quot;)</source>
         <target state="translated">(Quelle „<x id="INTERPOLATION" equiv-text="{{ share.drive_name }}"/>“)</target>
       </trans-unit>
-      <trans-unit id="sources.agent.share.uploads" datatype="html">
-        <source>Uploads allowed</source>
-        <target state="translated">Uploads erlaubt</target>
-      </trans-unit>
-      <trans-unit id="sources.agent.share.uploadsHint" datatype="html">
-        <source>Set on the PC; Paperless rules decide which uploads go here.</source>
-        <target state="translated">Wird auf dem PC festgelegt; Paperless-Regeln bestimmen, welche Uploads hier landen.</target>
-      </trans-unit>
       <trans-unit id="sources.agent.shareMissing" datatype="html">
         <source>The PC no longer shares this folder.</source>
         <target state="translated">Der PC gibt diesen Ordner nicht mehr frei.</target>
@@ -330,9 +322,17 @@
         <source>estimating time left</source>
         <target state="translated">Restzeit wird geschätzt</target>
       </trans-unit>
+      <trans-unit id="sources.backlog.held" datatype="html">
+        <source>Files possibly moved from a source that cannot be reached, waiting for it up to 24 h: <x id="count" equiv-text="count"/></source>
+        <target state="translated">Dateien, die vielleicht aus einer nicht erreichbaren Quelle verschoben wurden und bis zu 24 Std. auf sie warten: <x id="count" equiv-text="count"/></target>
+      </trans-unit>
+      <trans-unit id="sources.backlog.heldFor" datatype="html">
+        <source>Files possibly moved from <x id="names" equiv-text="names"/>, waiting for that source up to 24 h: <x id="count" equiv-text="count"/></source>
+        <target state="translated">Dateien, die vielleicht aus <x id="names" equiv-text="names"/> verschoben wurden und bis zu 24 Std. auf diese Quelle warten: <x id="count" equiv-text="count"/></target>
+      </trans-unit>
       <trans-unit id="sources.backlog.progress" datatype="html">
-        <source>Indexing: <x id="INTERPOLATION" equiv-text="{{ drive.backlog.pending }}"/> waiting, <x id="INTERPOLATION_1" equiv-text="{{ drive.backlog.processing }}"/> in progress</source>
-        <target state="translated">Indizierung: <x id="INTERPOLATION" equiv-text="{{ drive.backlog.pending }}"/> wartend, <x id="INTERPOLATION_1" equiv-text="{{ drive.backlog.processing }}"/> in Arbeit</target>
+        <source>Indexing: <x id="INTERPOLATION" equiv-text="{{ drive.backlog.pending - (drive.backlog.held ?? 0) }}"/> waiting, <x id="INTERPOLATION_1" equiv-text="{{ drive.backlog.processing }}"/> in progress</source>
+        <target state="translated">Indizierung: <x id="INTERPOLATION" equiv-text="{{ drive.backlog.pending - (drive.backlog.held ?? 0) }}"/> wartend, <x id="INTERPOLATION_1" equiv-text="{{ drive.backlog.processing }}"/> in Arbeit</target>
       </trans-unit>
       <trans-unit id="sources.backlog.stalledDays" datatype="html">
         <source>no file finished for <x id="count" equiv-text="days"/> days</source>
@@ -347,20 +347,196 @@
         <target state="translated">wartet auf andere Quellen</target>
       </trans-unit>
       <trans-unit id="sources.bulk.blocked" datatype="html">
-        <source>Not available: the selection contains documents indexed from a source. Paperless never changes their originals.</source>
-        <target state="translated">Nicht verfügbar: Die Auswahl enthält Dokumente aus einer Quelle. Paperless verändert deren Originale nie.</target>
+        <source>Not available: the selection contains documents indexed from a source. Paperless never changes the content of these files.</source>
+        <target state="translated">Nicht verfügbar: Die Auswahl enthält Dokumente aus einer Quelle. Paperless verändert den Inhalt dieser Dateien nie.</target>
+      </trans-unit>
+      <trans-unit id="sources.bulk.deleteFiles" datatype="html">
+        <source>Files that are deleted in their sources as well: <x id="count" equiv-text="files"/>.</source>
+        <target state="translated">Dateien, die auch in ihren Quellen gelöscht werden: <x id="count" equiv-text="files"/>.</target>
+      </trans-unit>
+      <trans-unit id="sources.bulk.deleteForGood" datatype="html">
+        <source>Of these, deleted for good without a recycle bin: <x id="count" equiv-text="forGood"/>.</source>
+        <target state="translated">Davon endgültig, ohne Papierkorb: <x id="count" equiv-text="forGood"/>.</target>
+      </trans-unit>
+      <trans-unit id="sources.bulk.deleteUnknown" datatype="html">
+        <source>Files in sources with the mode Move-Rename-Delete are deleted as well.</source>
+        <target state="translated">Dateien in Quellen mit dem Modus „Verschieben, umbenennen und löschen“ werden ebenfalls gelöscht.</target>
       </trans-unit>
       <trans-unit id="sources.cancel" datatype="html">
         <source>Cancel</source>
         <target state="translated">Abbrechen</target>
       </trans-unit>
+      <trans-unit id="sources.changes.collected" datatype="html">
+        <source>These files are to be moved once all files of their source are indexed. You can already decide now.</source>
+        <target state="translated">Diese Dateien sollen verschoben werden, sobald alle Dateien ihrer Quelle indiziert sind. Du kannst schon jetzt entscheiden.</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.confirm" datatype="html">
+        <source>Carry out</source>
+        <target state="translated">Ausführen</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.confirmBold" datatype="html">
+        <source>Rename or move <x id="count" equiv-text="this.total()"/> files?</source>
+        <target state="translated"><x id="count" equiv-text="this.total()"/> Dateien umbenennen oder verschieben?</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.confirmMessage" datatype="html">
+        <source>No file is overwritten. If a name is taken, a number is added to it.</source>
+        <target state="translated">Keine Datei wird überschrieben. Ist ein Name vergeben, wird eine Nummer angehängt.</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.confirmTitle" datatype="html">
+        <source>Change files in the sources</source>
+        <target state="translated">Dateien in den Quellen ändern</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.confirmed" datatype="html">
+        <source>Files that are being renamed or moved: <x id="count" equiv-text="count"/></source>
+        <target state="translated">Dateien, die umbenannt oder verschoben werden: <x id="count" equiv-text="count"/></target>
+      </trans-unit>
+      <trans-unit id="sources.changes.failed" datatype="html">
+        <source>The changes of files could not be loaded or saved.</source>
+        <target state="translated">Die Änderungen an Dateien konnten nicht geladen oder gespeichert werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.identical" datatype="html">
+        <source>Same file as <x id="INTERPOLATION" equiv-text="{{ change.identical_file }}"/>: only that one is kept.</source>
+        <target state="translated">Gleiche Datei wie <x id="INTERPOLATION" equiv-text="{{ change.identical_file }}"/>: Nur diese bleibt.</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.merges" datatype="html">
+        <source>Identical files in the target folder: <x id="INTERPOLATION" equiv-text="{{ summary().merges }}"/>. Only one file is kept, and the documents are merged.</source>
+        <target state="translated">Gleiche Dateien im Zielordner: <x id="INTERPOLATION" equiv-text="{{ summary().merges }}"/>. Es bleibt jeweils nur eine Datei, und die Dokumente werden zusammengeführt.</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.reject" datatype="html">
+        <source>Leave as they are</source>
+        <target state="translated">So lassen</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.rejectBold" datatype="html">
+        <source>Leave <x id="count" equiv-text="this.total()"/> files where they are?</source>
+        <target state="translated"><x id="count" equiv-text="this.total()"/> Dateien dort lassen, wo sie sind?</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.rejectMessage" datatype="html">
+        <source>What was changed in Paperless is kept. A file is only renamed or moved after the next change of its document.</source>
+        <target state="translated">Was in Paperless geändert wurde, bleibt erhalten. Eine Datei wird erst nach der nächsten Änderung ihres Dokuments umbenannt oder verschoben.</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.rejectOne" datatype="html">
+        <source>Leave as it is</source>
+        <target state="translated">So lassen</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.rejectTitle" datatype="html">
+        <source>Leave files as they are</source>
+        <target state="translated">Dateien so lassen</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.rejected" datatype="html">
+        <source>Files that stay as they are: <x id="count" equiv-text="count"/></source>
+        <target state="translated">Dateien, die so bleiben: <x id="count" equiv-text="count"/></target>
+      </trans-unit>
+      <trans-unit id="sources.changes.show" datatype="html">
+        <source>Show files</source>
+        <target state="translated">Dateien anzeigen</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.title" datatype="html">
+        <source>Changes of files in the sources</source>
+        <target state="translated">Änderungen an Dateien in den Quellen</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.upload" datatype="html">
+        <source>Stored in Paperless so far</source>
+        <target state="translated">Bisher in Paperless gespeichert</target>
+      </trans-unit>
+      <trans-unit id="sources.changes.waiting" datatype="html">
+        <source>More than <x id="INTERPOLATION" equiv-text="{{ summary().limit }}"/> files would be renamed or moved. Nothing happens until you confirm it.</source>
+        <target state="translated">Mehr als <x id="INTERPOLATION" equiv-text="{{ summary().limit }}"/> Dateien würden umbenannt oder verschoben. Es passiert nichts, bis du es bestätigst.</target>
+      </trans-unit>
       <trans-unit id="sources.close" datatype="html">
         <source>Close</source>
         <target state="translated">Schließen</target>
       </trans-unit>
+      <trans-unit id="sources.delete.gone" datatype="html">
+        <source>The original file is deleted in its source as well, for good. Restoring the document does not bring it back.</source>
+        <target state="translated">Die Originaldatei wird auch in ihrer Quelle gelöscht, und zwar endgültig. Das Wiederherstellen des Dokuments bringt sie nicht zurück.</target>
+      </trans-unit>
       <trans-unit id="sources.delete.note" datatype="html">
         <source>The original file stays untouched in its source; this only affects the document in Paperless.</source>
         <target state="translated">Die Originaldatei bleibt in ihrer Quelle unverändert; betroffen ist nur das Dokument in Paperless.</target>
+      </trans-unit>
+      <trans-unit id="sources.delete.recycleBin" datatype="html">
+        <source>The original file is deleted in its source as well and goes to the recycle bin there.</source>
+        <target state="translated">Die Originaldatei wird auch in ihrer Quelle gelöscht und landet dort im Papierkorb.</target>
+      </trans-unit>
+      <trans-unit id="sources.delete.trashFolder" datatype="html">
+        <source>The original file is deleted in its source as well and goes to the Paperless trash folder there.</source>
+        <target state="translated">Die Originaldatei wird auch in ihrer Quelle gelöscht und landet dort im Papierkorb-Ordner von Paperless.</target>
+      </trans-unit>
+      <trans-unit id="sources.deleted.byHand" datatype="html">
+        <source>The file is in the recycle bin of its source and has to be restored there. Paperless then connects it to this document again.</source>
+        <target state="translated">Die Datei liegt im Papierkorb ihrer Quelle und muss dort wiederhergestellt werden. Paperless verbindet sie danach wieder mit diesem Dokument.</target>
+      </trans-unit>
+      <trans-unit id="sources.deleted.gone" datatype="html">
+        <source>The file was deleted for good. Text and metadata of the document are kept.</source>
+        <target state="translated">Die Datei wurde endgültig gelöscht. Text und Metadaten des Dokuments bleiben erhalten.</target>
+      </trans-unit>
+      <trans-unit id="sources.deleted.restoring" datatype="html">
+        <source>The file is being restored</source>
+        <target state="translated">Die Datei wird wiederhergestellt</target>
+      </trans-unit>
+      <trans-unit id="sources.deleted.title" datatype="html">
+        <source>The file was deleted with the document</source>
+        <target state="translated">Die Datei wurde mit dem Dokument gelöscht</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.confirm" datatype="html">
+        <source>Delete files</source>
+        <target state="translated">Dateien löschen</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.confirmBold" datatype="html">
+        <source>Delete <x id="count" equiv-text="this.summary().waiting"/> files?</source>
+        <target state="translated"><x id="count" equiv-text="this.summary().waiting"/> Dateien löschen?</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.confirmMessage" datatype="html">
+        <source>They go to the recycle bin or the trash folder of their source, if it has one. Files that were changed since are kept.</source>
+        <target state="translated">Sie landen im Papierkorb oder Papierkorb-Ordner ihrer Quelle, falls es einen gibt. Inzwischen geänderte Dateien bleiben erhalten.</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.confirmTitle" datatype="html">
+        <source>Delete files in the sources</source>
+        <target state="translated">Dateien in den Quellen löschen</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.confirmed" datatype="html">
+        <source>Files that are being deleted: <x id="count" equiv-text="count"/></source>
+        <target state="translated">Dateien, die gelöscht werden: <x id="count" equiv-text="count"/></target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.deleteOne" datatype="html">
+        <source>Delete</source>
+        <target state="translated">Löschen</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.failed" datatype="html">
+        <source>Files that could not be deleted or restored: <x id="INTERPOLATION" equiv-text="{{ summary().failed }}"/>.</source>
+        <target state="translated">Dateien, die nicht gelöscht oder wiederhergestellt werden konnten: <x id="INTERPOLATION" equiv-text="{{ summary().failed }}"/>.</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.failedLoad" datatype="html">
+        <source>The deleted files could not be loaded or changed.</source>
+        <target state="translated">Die gelöschten Dateien konnten nicht geladen oder geändert werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.gone" datatype="html">
+        <source>Is deleted for good.</source>
+        <target state="translated">Wird endgültig gelöscht.</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.keep" datatype="html">
+        <source>Keep files</source>
+        <target state="translated">Dateien behalten</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.keepOne" datatype="html">
+        <source>Keep</source>
+        <target state="translated">Behalten</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.kept" datatype="html">
+        <source>Files that stay in their source: <x id="count" equiv-text="count"/></source>
+        <target state="translated">Dateien, die in ihrer Quelle bleiben: <x id="count" equiv-text="count"/></target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.retried" datatype="html">
+        <source>Files that are tried again: <x id="count" equiv-text="count"/></source>
+        <target state="translated">Dateien, die erneut versucht werden: <x id="count" equiv-text="count"/></target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.title" datatype="html">
+        <source>Files of deleted documents</source>
+        <target state="translated">Dateien gelöschter Dokumente</target>
+      </trans-unit>
+      <trans-unit id="sources.deletions.waiting" datatype="html">
+        <source>Files waiting to be deleted: <x id="INTERPOLATION" equiv-text="{{ summary().waiting }}"/>. More than <x id="INTERPOLATION_1" equiv-text="{{ summary().limit }}"/> at once have to be confirmed.</source>
+        <target state="translated">Dateien, die gelöscht werden sollen: <x id="INTERPOLATION" equiv-text="{{ summary().waiting }}"/>. Mehr als <x id="INTERPOLATION_1" equiv-text="{{ summary().limit }}"/> auf einmal müssen bestätigt werden.</target>
       </trans-unit>
       <trans-unit id="sources.filter.notIndexed" datatype="html">
         <source>Not indexed</source>
@@ -418,13 +594,45 @@
         <source><x id="path" equiv-text="item.path"/> will be indexed again with the next sync.</source>
         <target state="translated"><x id="path" equiv-text="item.path"/> wird bei der nächsten Synchronisation wieder indiziert.</target>
       </trans-unit>
+      <trans-unit id="sources.location.current" datatype="html">
+        <source>Current location</source>
+        <target state="translated">Bisheriger Ort</target>
+      </trans-unit>
+      <trans-unit id="sources.location.currentHint" datatype="html">
+        <source>Files stay in their source, or in Paperless.</source>
+        <target state="translated">Dateien bleiben in ihrer Quelle bzw. in Paperless.</target>
+      </trans-unit>
+      <trans-unit id="sources.location.locked" datatype="html">
+        <source>Only users who may change this source can change the path and the storage location.</source>
+        <target state="translated">Pfad und Ablageort können nur Benutzer ändern, die diese Quelle bearbeiten dürfen.</target>
+      </trans-unit>
+      <trans-unit id="sources.location.paperlessHint" datatype="html">
+        <source>Files are stored by Paperless itself.</source>
+        <target state="translated">Dateien werden in der eigenen Ablage von Paperless gespeichert.</target>
+      </trans-unit>
+      <trans-unit id="sources.location.readOnlyHint" datatype="html">
+        <source>Paperless may only read this source. Change its mode on the Sources page so that files can be stored there.</source>
+        <target state="translated">Paperless darf diese Quelle nur lesen. Ändere ihren Modus auf der Seite „Quellen“, damit dort Dateien abgelegt werden können.</target>
+      </trans-unit>
+      <trans-unit id="sources.location.removed" datatype="html">
+        <source><x id="name" equiv-text="target.drive_name"/> (removed)</source>
+        <target state="translated"><x id="name" equiv-text="target.drive_name"/> (entfernt)</target>
+      </trans-unit>
+      <trans-unit id="sources.location.removedHint" datatype="html">
+        <source>This source was removed. Files stay where they are until another storage location is selected.</source>
+        <target state="translated">Diese Quelle wurde entfernt. Dateien bleiben, wo sie sind, bis ein anderer Ablageort gewählt wird.</target>
+      </trans-unit>
+      <trans-unit id="sources.location.sourceHint" datatype="html">
+        <source>Files are stored in this source, in the folder given by the path.</source>
+        <target state="translated">Dateien werden in dieser Quelle abgelegt, im Ordner, den der Pfad angibt.</target>
+      </trans-unit>
+      <trans-unit id="sources.location.title" datatype="html">
+        <source>Storage location</source>
+        <target state="translated">Ablageort</target>
+      </trans-unit>
       <trans-unit id="sources.locations.deleted" datatype="html">
         <source>deleted in source</source>
         <target state="translated">in der Quelle gelöscht</target>
-      </trans-unit>
-      <trans-unit id="sources.locations.duplicateNote" datatype="html">
-        <source>The same content exists in several places. They share this document; changes apply to all of them.</source>
-        <target state="translated">Derselbe Inhalt liegt an mehreren Orten. Sie teilen sich dieses Dokument; Änderungen gelten für alle.</target>
       </trans-unit>
       <trans-unit id="sources.locations.ignore" datatype="html">
         <source>Ignore</source>
@@ -462,21 +670,173 @@
         <source>upload pending</source>
         <target state="translated">Upload ausstehend</target>
       </trans-unit>
-      <trans-unit id="sources.locations.preferred" datatype="html">
-        <source>used</source>
-        <target state="translated">verwendet</target>
-      </trans-unit>
       <trans-unit id="sources.locations.title" datatype="html">
         <source>Original in a source</source>
         <target state="translated">Original in einer Quelle</target>
       </trans-unit>
-      <trans-unit id="sources.locations.titleMany" datatype="html">
-        <source>Original in <x id="INTERPOLATION" equiv-text="{{ sources().locations.length }}"/> places</source>
-        <target state="translated">Original an <x id="INTERPOLATION" equiv-text="{{ sources().locations.length }}"/> Orten</target>
-      </trans-unit>
       <trans-unit id="sources.locations.unreachable" datatype="html">
         <source>unreachable</source>
         <target state="translated">nicht erreichbar</target>
+      </trans-unit>
+      <trans-unit id="sources.mode.label" datatype="html">
+        <source>Mode:</source>
+        <target state="translated">Modus:</target>
+      </trans-unit>
+      <trans-unit id="sources.mode.moveRename" datatype="html">
+        <source>Move-Rename</source>
+        <target state="translated">Verschieben und umbenennen</target>
+      </trans-unit>
+      <trans-unit id="sources.mode.moveRenameDelete" datatype="html">
+        <source>Move-Rename-Delete</source>
+        <target state="translated">Verschieben, umbenennen und löschen</target>
+      </trans-unit>
+      <trans-unit id="sources.mode.readOnly" datatype="html">
+        <source>Read Only</source>
+        <target state="translated">Nur lesen</target>
+      </trans-unit>
+      <trans-unit id="sources.mode.setOnPc" datatype="html">
+        <source>Mode of the source, set on the PC</source>
+        <target state="translated">Modus der Quelle, wird auf dem PC festgelegt</target>
+      </trans-unit>
+      <trans-unit id="sources.mode.signIn" datatype="html">
+        <source>Paperless needs write permission for this.</source>
+        <target state="translated">Paperless braucht dafür Schreibrechte.</target>
+      </trans-unit>
+      <trans-unit id="sources.mode.uploadOnly" datatype="html">
+        <source>Upload Only</source>
+        <target state="translated">Nur Upload</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.confirm" datatype="html">
+        <source>Files to be moved: <x id="count" equiv-text="count"/>. An administrator has to confirm this on the Sources page.</source>
+        <target state="translated">Dateien, die verschoben werden sollen: <x id="count" equiv-text="count"/>. Ein Administrator muss das auf der Quellen-Seite bestätigen.</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.count" datatype="html">
+        <source>Files that are renamed or moved: <x id="INTERPOLATION" equiv-text="{{ plan.moves.length }}"/>. No file is overwritten; if a name is taken, a number is added to it.</source>
+        <target state="translated">Dateien, die umbenannt oder verschoben werden: <x id="INTERPOLATION" equiv-text="{{ plan.moves.length }}"/>. Keine Datei wird überschrieben; ist ein Name vergeben, wird eine Nummer angehängt.</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.failed" datatype="html">
+        <source>The files could not be moved.</source>
+        <target state="translated">Die Dateien konnten nicht verschoben werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.inPlace" datatype="html">
+        <source>Already in their place: <x id="INTERPOLATION" equiv-text="{{ plan.in_place }}"/></source>
+        <target state="translated">Bereits am richtigen Ort: <x id="INTERPOLATION" equiv-text="{{ plan.in_place }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.moves.loading" datatype="html">
+        <source>Checking where the files belong…</source>
+        <target state="translated">Es wird geprüft, wohin die Dateien gehören …</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.menu" datatype="html">
+        <source>Move to storage path</source>
+        <target state="translated">An Speicherpfad verschieben</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.merges" datatype="html">
+        <source>Identical files in the target folder: <x id="INTERPOLATION" equiv-text="{{ merges() }}"/>. Only one file is kept, and the documents are merged.</source>
+        <target state="translated">Gleiche Dateien im Zielordner: <x id="INTERPOLATION" equiv-text="{{ merges() }}"/>. Es bleibt jeweils nur eine Datei, und die Dokumente werden zusammengeführt.</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.more" datatype="html">
+        <source>Show more</source>
+        <target state="translated">Mehr anzeigen</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.needsConfirmation" datatype="html">
+        <source>Because many files are affected, an administrator has to confirm this on the Sources page.</source>
+        <target state="translated">Weil viele Dateien betroffen sind, muss ein Administrator das auf der Quellen-Seite bestätigen.</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.none" datatype="html">
+        <source>There is nothing to move.</source>
+        <target state="translated">Es gibt nichts zu verschieben.</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.previewFailed" datatype="html">
+        <source>The preview could not be loaded.</source>
+        <target state="translated">Die Vorschau konnte nicht geladen werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.refused" datatype="html">
+        <source>Files that stay where they are: <x id="INTERPOLATION" equiv-text="{{ plan.refused.length }}"/></source>
+        <target state="translated">Dateien, die bleiben, wo sie sind: <x id="INTERPOLATION" equiv-text="{{ plan.refused.length }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.moves.start" datatype="html">
+        <source>Move files</source>
+        <target state="translated">Dateien verschieben</target>
+      </trans-unit>
+      <trans-unit id="sources.moves.started" datatype="html">
+        <source>Files that are being moved: <x id="count" equiv-text="count"/></source>
+        <target state="translated">Dateien, die verschoben werden: <x id="count" equiv-text="count"/></target>
+      </trans-unit>
+      <trans-unit id="sources.moves.title" datatype="html">
+        <source>Move files to their storage path</source>
+        <target state="translated">Dateien an ihren Speicherpfad verschieben</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.failed" datatype="html">
+        <source>not possible</source>
+        <target state="translated">nicht möglich</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.hintConfirm" datatype="html">
+        <source>Many files are affected. An administrator has to confirm the change on the Sources page.</source>
+        <target state="translated">Es sind viele Dateien betroffen. Ein Administrator muss die Änderung auf der Seite „Quellen“ bestätigen.</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.hintInbox" datatype="html">
+        <source>The file is renamed or moved as soon as no inbox tag is left.</source>
+        <target state="translated">Die Datei wird umbenannt oder verschoben, sobald kein Posteingangs-Tag mehr gesetzt ist.</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.hintInboxUpload" datatype="html">
+        <source>The file is stored in the source as soon as no inbox tag is left. The storage path decides the target.</source>
+        <target state="translated">Die Datei wird in der Quelle abgelegt, sobald kein Posteingangs-Tag mehr gesetzt ist. Das Ziel bestimmt der Speicherpfad.</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.hintIndexing" datatype="html">
+        <source>The file is moved when all files of the source are indexed.</source>
+        <target state="translated">Die Datei wird verschoben, sobald alle Dateien der Quelle indiziert sind.</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.hintRefused" datatype="html">
+        <source>The change applies in Paperless only. The file in the source keeps its name and place.</source>
+        <target state="translated">Die Änderung gilt nur in Paperless. Die Datei in der Quelle behält Namen und Ort.</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.hintRefusedUpload" datatype="html">
+        <source>The file stays in Paperless.</source>
+        <target state="translated">Die Datei bleibt in Paperless.</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.move" datatype="html">
+        <source>Rename or move the file</source>
+        <target state="translated">Datei umbenennen oder verschieben</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.planned" datatype="html">
+        <source>planned</source>
+        <target state="translated">eingeplant</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.refused" datatype="html">
+        <source>only in Paperless</source>
+        <target state="translated">nur in Paperless</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.retry" datatype="html">
+        <source>Try again</source>
+        <target state="translated">Erneut versuchen</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.retryFailed" datatype="html">
+        <source>The operation could not be started again.</source>
+        <target state="translated">Der Vorgang konnte nicht erneut gestartet werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.running" datatype="html">
+        <source>running</source>
+        <target state="translated">läuft</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.store" datatype="html">
+        <source>Move the file into Paperless</source>
+        <target state="translated">Datei nach Paperless verschieben</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.target" datatype="html">
+        <source>Target:</source>
+        <target state="translated">Ziel:</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.transfer" datatype="html">
+        <source>Move the file to another source</source>
+        <target state="translated">Datei in eine andere Quelle verschieben</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.upload" datatype="html">
+        <source>Upload to a source</source>
+        <target state="translated">Upload in eine Quelle</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.waiting" datatype="html">
+        <source>waiting</source>
+        <target state="translated">wartet</target>
       </trans-unit>
       <trans-unit id="sources.own.info" datatype="html">
         <source>Your accounts and sources. You decide who may view and edit their documents. Everything else is managed by an admin.</source>
@@ -575,8 +935,8 @@
         <target state="translated">Bezeichnung</target>
       </trans-unit>
       <trans-unit id="sources.page.info" datatype="html">
-        <source>Folders and drives whose documents are indexed in place. Paperless never moves, renames or deletes files there.</source>
-        <target state="translated">Ordner und Laufwerke, deren Dokumente an Ort und Stelle indiziert werden. Paperless verschiebt, benennt oder löscht dort keine Dateien.</target>
+        <source>Folders and drives whose documents are indexed in place. The mode of a source decides what Paperless may do with the files there.</source>
+        <target state="translated">Ordner und Laufwerke, deren Dokumente an Ort und Stelle indiziert werden. Der Modus einer Quelle legt fest, was Paperless mit den Dateien dort tun darf.</target>
       </trans-unit>
       <trans-unit id="sources.page.lastRun" datatype="html">
         <source>last sync <x id="INTERPOLATION" equiv-text="{{ drive.sync_state.last_run | customDate:&apos;medium&apos; }}"/></source>
@@ -623,8 +983,8 @@
         <target state="translated">Umbenennen</target>
       </trans-unit>
       <trans-unit id="sources.page.renameHint" datatype="html">
-        <source>The short name <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ drive.short_name }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> used in workflow and storage paths stays the same.</source>
-        <target state="translated">Der Kurzname <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ drive.short_name }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> in Workflow- und Speicherpfaden bleibt gleich.</target>
+        <source>The short name <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ drive.short_name }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> used in workflows and filters stays the same.</source>
+        <target state="translated">Der Kurzname <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ drive.short_name }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/> in Workflows und Filtern bleibt gleich.</target>
       </trans-unit>
       <trans-unit id="sources.page.retryFailedError" datatype="html">
         <source>The failed files could not be queued again.</source>
@@ -643,8 +1003,8 @@
         <target state="translated">Kopiert</target>
       </trans-unit>
       <trans-unit id="sources.page.shortNameHint" datatype="html">
-        <source>The short name tells Paperless which source is meant. Put it first in a storage path to store uploads there, for example <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ example }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/></source>
-        <target state="translated">Am Kurznamen erkennt Paperless, welche Quelle gemeint ist. Stelle ihn an den Anfang eines Speicherpfads, um Uploads dort abzulegen, zum Beispiel <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ example }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/></target>
+        <source>The short name tells Paperless which source is meant in the paths of workflows and filters, for example <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ example }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/></source>
+        <target state="translated">Am Kurznamen erkennt Paperless in den Pfaden von Workflows und Filtern, welche Quelle gemeint ist, zum Beispiel <x id="START_TAG_CODE" ctype="x-code" equiv-text="&lt;code&gt;"/><x id="INTERPOLATION" equiv-text="{{ example }}"/><x id="CLOSE_TAG_CODE" ctype="x-code" equiv-text="&lt;/code&gt;"/></target>
       </trans-unit>
       <trans-unit id="sources.page.sources" datatype="html">
         <source>Sources</source>
@@ -963,8 +1323,8 @@
         <target state="translated">Probleme in <x id="INTERPOLATION" equiv-text="{{ drive()?.name }}"/></target>
       </trans-unit>
       <trans-unit id="sources.remove.deleteDocuments" datatype="html">
-        <source>Also delete the documents that exist only there</source>
-        <target state="translated">Auch die Dokumente löschen, die es nur dort gibt</target>
+        <source>Also delete these documents</source>
+        <target state="translated">Auch diese Dokumente löschen</target>
       </trans-unit>
       <trans-unit id="sources.remove.deleteHint" datatype="html">
         <source>They are moved to the trash. Documents restored from there keep their text, tags and archive PDF, but no longer have an original.</source>
@@ -979,8 +1339,8 @@
         <target state="translated">Die Dateien in der Quelle werden nicht angetastet.</target>
       </trans-unit>
       <trans-unit id="sources.remove.kept" datatype="html">
-        <source>Documents that stay in any case, because another source or Paperless itself has the original: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ kept() }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/></source>
-        <target state="translated">Dokumente, die in jedem Fall bleiben, weil eine andere Quelle oder Paperless selbst das Original hat: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ kept() }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/></target>
+        <source>Documents that stay in any case, because Paperless itself has the original: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ counts.documents_stored }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/></source>
+        <target state="translated">Dokumente, die in jedem Fall bleiben, weil Paperless selbst das Original hat: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ counts.documents_stored }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/></target>
       </trans-unit>
       <trans-unit id="sources.remove.loading" datatype="html">
         <source>Counting the affected documents…</source>
@@ -991,8 +1351,8 @@
         <target state="translated">Für einige dieser Dokumente fehlt die Berechtigung zum Löschen.</target>
       </trans-unit>
       <trans-unit id="sources.remove.onlyHere" datatype="html">
-        <source>Documents that exist only there: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ counts.documents_only_here }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/></source>
-        <target state="translated">Dokumente, die es nur dort gibt: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ counts.documents_only_here }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/></target>
+        <source>Affected documents: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ counts.documents_only_here }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/></source>
+        <target state="translated">Betroffene Dokumente: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ counts.documents_only_here }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/></target>
       </trans-unit>
       <trans-unit id="sources.remove.removeWithDocuments" datatype="html">
         <source>Remove and delete documents</source>
@@ -1002,9 +1362,37 @@
         <source>&quot;<x id="name" equiv-text="name"/>&quot; and its documents are being removed in the background.</source>
         <target state="translated">„<x id="name" equiv-text="name"/>“ und die zugehörigen Dokumente werden im Hintergrund entfernt.</target>
       </trans-unit>
+      <trans-unit id="sources.remove.storagePaths" datatype="html">
+        <source>These storage paths point to it: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ counts.storage_paths.join(&apos;, &apos;) }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/>. New files stay in Paperless until you select another storage location for them.</source>
+        <target state="translated">Diese Speicherpfade zeigen darauf: <x id="START_BOLD_TEXT" ctype="x-b" equiv-text="&lt;b&gt;"/><x id="INTERPOLATION" equiv-text="{{ counts.storage_paths.join(&apos;, &apos;) }}"/><x id="CLOSE_BOLD_TEXT" ctype="x-b" equiv-text="&lt;/b&gt;"/>. Neue Dateien bleiben in Paperless, bis du dort einen anderen Ablageort wählst.</target>
+      </trans-unit>
       <trans-unit id="sources.remove.summaryFailed" datatype="html">
-        <source>The affected documents could not be determined. If you continue, all documents stay in Paperless; those that exist only there lose their original.</source>
-        <target state="translated">Die betroffenen Dokumente konnten nicht ermittelt werden. Beim Entfernen bleiben alle Dokumente in Paperless; diejenigen, die es nur dort gibt, verlieren ihr Original.</target>
+        <source>The affected documents could not be determined. If you continue, all documents stay in Paperless, but lose their original.</source>
+        <target state="translated">Die betroffenen Dokumente konnten nicht ermittelt werden. Beim Entfernen bleiben alle Dokumente in Paperless, verlieren aber ihr Original.</target>
+      </trans-unit>
+      <trans-unit id="sources.review.convert" datatype="html">
+        <source>Convert</source>
+        <target state="translated">Umstellen</target>
+      </trans-unit>
+      <trans-unit id="sources.review.converted" datatype="html">
+        <source>Converted:</source>
+        <target state="translated">Umgestellt:</target>
+      </trans-unit>
+      <trans-unit id="sources.review.done" datatype="html">
+        <source>Done</source>
+        <target state="translated">Erledigt</target>
+      </trans-unit>
+      <trans-unit id="sources.review.intro" datatype="html">
+        <source>Storage paths used to select a source with its short name at the beginning. Now each storage path has its own storage location.</source>
+        <target state="translated">Bisher wählte der Kurzname am Anfang eines Speicherpfads die Quelle aus. Jetzt hat jeder Speicherpfad einen eigenen Ablageort.</target>
+      </trans-unit>
+      <trans-unit id="sources.review.keep" datatype="html">
+        <source>Leave as it is</source>
+        <target state="translated">So lassen</target>
+      </trans-unit>
+      <trans-unit id="sources.review.title" datatype="html">
+        <source>Check storage paths</source>
+        <target state="translated">Speicherpfade prüfen</target>
       </trans-unit>
       <trans-unit id="sources.rules.add" datatype="html">
         <source>Add rule</source>
@@ -1098,6 +1486,18 @@
         <source>Save</source>
         <target state="translated">Speichern</target>
       </trans-unit>
+      <trans-unit id="sources.split.done" datatype="html">
+        <source>Every file now has a document of its own. Documents created for copies that shared one before: <x id="INTERPOLATION" equiv-text="{{ split.done }}"/>.</source>
+        <target state="translated">Jede Datei hat jetzt ein eigenes Dokument. Neue Dokumente für Kopien, die sich vorher eines teilten: <x id="INTERPOLATION" equiv-text="{{ split.done }}"/>.</target>
+      </trans-unit>
+      <trans-unit id="sources.split.running" datatype="html">
+        <source>Every file gets a document of its own: <x id="INTERPOLATION" equiv-text="{{ split.done }}"/> of <x id="INTERPOLATION_1" equiv-text="{{ split.total }}"/> copies done. Syncing continues afterwards.</source>
+        <target state="translated">Jede Datei bekommt ein eigenes Dokument: <x id="INTERPOLATION" equiv-text="{{ split.done }}"/> von <x id="INTERPOLATION_1" equiv-text="{{ split.total }}"/> Kopien fertig. Die Synchronisation läuft danach weiter.</target>
+      </trans-unit>
+      <trans-unit id="sources.split.skipped" datatype="html">
+        <source>Could not be split: <x id="INTERPOLATION" equiv-text="{{ split.skipped }}"/>. The log shows the reason.</source>
+        <target state="translated">Nicht aufgeteilt: <x id="INTERPOLATION" equiv-text="{{ split.skipped }}"/>. Den Grund nennt das Protokoll.</target>
+      </trans-unit>
       <trans-unit id="sources.status.error" datatype="html">
         <source>Error</source>
         <target state="translated">Fehler</target>
@@ -1162,53 +1562,17 @@
         <source>No include rule matches.</source>
         <target state="translated">Keine Einschluss-Regel passt.</target>
       </trans-unit>
-      <trans-unit id="sources.upload.approve" datatype="html">
-        <source>Upload now</source>
-        <target state="translated">Jetzt hochladen</target>
+      <trans-unit id="sources.trash.label" datatype="html">
+        <source>Trash folder for deleted files</source>
+        <target state="translated">Papierkorb-Ordner für gelöschte Dateien</target>
       </trans-unit>
-      <trans-unit id="sources.upload.approveFailed" datatype="html">
-        <source>The upload could not be started.</source>
-        <target state="translated">Der Upload konnte nicht gestartet werden.</target>
+      <trans-unit id="sources.trash.off" datatype="html">
+        <source>If a document is deleted, its file is deleted for good.</source>
+        <target state="translated">Wird ein Dokument gelöscht, wird seine Datei endgültig gelöscht.</target>
       </trans-unit>
-      <trans-unit id="sources.upload.approved" datatype="html">
-        <source>The upload to the source has been started.</source>
-        <target state="translated">Der Upload in die Quelle wurde gestartet.</target>
-      </trans-unit>
-      <trans-unit id="sources.upload.failed" datatype="html">
-        <source>not possible</source>
-        <target state="translated">nicht möglich</target>
-      </trans-unit>
-      <trans-unit id="sources.upload.hintInbox" datatype="html">
-        <source>The file is written once into the source as soon as no inbox tag is left. The storage path decides the target; afterwards Paperless never changes the file.</source>
-        <target state="translated">Die Datei wird einmalig in die Quelle geschrieben, sobald kein Posteingangs-Tag mehr gesetzt ist. Das Ziel bestimmt der Speicherpfad; danach ändert Paperless die Datei nie mehr.</target>
-      </trans-unit>
-      <trans-unit id="sources.upload.hintManual" datatype="html">
-        <source>The file is written once into the source after approval. The storage path decides the target; afterwards Paperless never changes the file.</source>
-        <target state="translated">Die Datei wird nach der Freigabe einmalig in die Quelle geschrieben. Das Ziel bestimmt der Speicherpfad; danach ändert Paperless die Datei nie mehr.</target>
-      </trans-unit>
-      <trans-unit id="sources.upload.queued" datatype="html">
-        <source>queued</source>
-        <target state="translated">eingeplant</target>
-      </trans-unit>
-      <trans-unit id="sources.upload.retry" datatype="html">
-        <source>Try again</source>
-        <target state="translated">Erneut versuchen</target>
-      </trans-unit>
-      <trans-unit id="sources.upload.target" datatype="html">
-        <source>Target:</source>
-        <target state="translated">Ziel:</target>
-      </trans-unit>
-      <trans-unit id="sources.upload.title" datatype="html">
-        <source>Upload to a source</source>
-        <target state="translated">Upload in eine Quelle</target>
-      </trans-unit>
-      <trans-unit id="sources.upload.uploading" datatype="html">
-        <source>uploading</source>
-        <target state="translated">wird hochgeladen</target>
-      </trans-unit>
-      <trans-unit id="sources.upload.waiting" datatype="html">
-        <source>waiting for approval</source>
-        <target state="translated">wartet auf Freigabe</target>
+      <trans-unit id="sources.trash.path" datatype="html">
+        <source>Path of the trash folder</source>
+        <target state="translated">Pfad des Papierkorb-Ordners</target>
       </trans-unit>
     </body>
   </file>

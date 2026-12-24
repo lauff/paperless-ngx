@@ -31,6 +31,8 @@ import { DocumentService } from 'src/app/services/rest/document.service'
 import { StoragePathService } from 'src/app/services/rest/storage-path.service'
 import { UserService } from 'src/app/services/rest/user.service'
 import { SettingsService } from 'src/app/services/settings.service'
+import { StorageLocationComponent } from 'src/app/sources/components/storage-location/storage-location.component' // FORK(sources)
+import { LocatedStoragePathService } from 'src/app/sources/services/located-storage-path.service' // FORK(sources)
 import { CheckComponent } from '../../input/check/check.component'
 import { PermissionsFormComponent } from '../../input/permissions/permissions-form/permissions-form.component'
 import { SelectComponent } from '../../input/select/select.component'
@@ -54,6 +56,7 @@ import { TextAreaComponent } from '../../input/textarea/textarea.component'
     ReactiveFormsModule,
     NgbAccordionModule,
     NgSelectComponent,
+    StorageLocationComponent, // FORK(sources)
   ],
 })
 export class StoragePathEditDialogComponent
@@ -72,7 +75,7 @@ export class StoragePathEditDialogComponent
   constructor() {
     super()
     this.loading.set(false)
-    this.service = inject(StoragePathService)
+    this.service = inject(LocatedStoragePathService) // FORK(sources): saves the storage location too
     this.userService = inject(UserService)
     this.settingsService = inject(SettingsService)
     this.initPathObservables()
@@ -90,6 +93,7 @@ export class StoragePathEditDialogComponent
     return new FormGroup({
       name: new FormControl(''),
       path: new FormControl(''),
+      storage_location: new FormControl(null), // FORK(sources)
       matching_algorithm: new FormControl(DEFAULT_MATCHING_ALGORITHM),
       match: new FormControl(''),
       is_insensitive: new FormControl(true),

@@ -68,6 +68,7 @@ from documents.workflows.mutations import apply_removal_to_document
 from documents.workflows.mutations import apply_removal_to_overrides
 from documents.workflows.utils import get_workflows_for_trigger
 from paperless.config import AIConfig
+from sources.consumer import is_index_only  # FORK(sources)
 from sources.protection import ensure_not_in_source  # FORK(sources)
 
 if TYPE_CHECKING:
@@ -911,6 +912,9 @@ def _extract_input_data(
             "filename": input_doc.original_file.name,
             "mime_type": input_doc.mime_type,
         }
+        # FORK(sources): name of the original, not of the temporary copy
+        if is_index_only(input_doc) and input_doc.original_path:  # FORK(sources)
+            data["filename"] = input_doc.original_path.name  # FORK(sources)
         if input_doc.original_path:  # pragma: no cover
             data["source_path"] = str(input_doc.original_path)
         if input_doc.mailrule_id:  # pragma: no cover

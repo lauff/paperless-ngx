@@ -3,11 +3,18 @@ import { Injectable, inject } from '@angular/core'
 import { Observable } from 'rxjs'
 import { environment } from 'src/environments/environment'
 import { DriveFilterOption } from '../data/source-filter'
+import { DocumentSelectionQuery } from 'src/app/services/rest/document.service'
 import {
   AvailableDrive,
   DocumentSources,
-  DocumentUpload,
   DriveTarget,
+  DeletedFile,
+  FileChange,
+  FileChangeSelection,
+  FileChangeSummary,
+  FileDeletion,
+  FileDeletionSummary,
+  FileOperation,
   FolderEntry,
   IgnoredItem,
   IndexedDocuments,
@@ -28,7 +35,14 @@ import {
   SourcePermissions,
   SourcePermissionsUpdate,
   SourcesStatus,
+  StorageMovePlan,
+  StorageMoveResult,
 } from '../data/sources'
+import {
+  StoragePathTarget,
+  StoragePathTargetUpdate,
+  StoragePathTargets,
+} from '../data/storage-location'
 
 /** Client of the fork's /api/sources/ endpoints. */
 @Injectable({ providedIn: 'root' })
@@ -297,6 +311,22 @@ export class SourcesService {
     return this.http.post<RuleTestResult>(this.url('rules/test/'), body)
   }
 
+  // --- storage locations of storage paths ---
+
+  storagePathTargets(): Observable<StoragePathTargets> {
+    return this.http.get<StoragePathTargets>(this.url('storage-paths/'))
+  }
+
+  updateStoragePathTarget(
+    id: number,
+    changes: StoragePathTargetUpdate
+  ): Observable<StoragePathTarget> {
+    return this.http.patch<StoragePathTarget>(
+      this.url(`storage-paths/${id}/`),
+      changes
+    )
+  }
+
   // --- ignored files ---
 
   listIgnored(
@@ -331,11 +361,100 @@ export class SourcesService {
     return this.http.get<DocumentSources>(this.url(`documents/${documentId}/`))
   }
 
-  approveUpload(documentId: number): Observable<DocumentUpload> {
-    return this.http.post<DocumentUpload>(
-      this.url(`documents/${documentId}/upload/`),
+  /** Uploads, renames or moves the file of a document again now. */
+  retryFileOperation(documentId: number): Observable<FileOperation | null> {
+    return this.http.post<FileOperation | null>(
+      this.url(`documents/${documentId}/file-operation/retry/`),
       {}
     )
+  }
+
+  /** Tries again to bring back the file of a restored document. */
+  retryDeletedFile(documentId: number): Observable<DeletedFile | null> {
+    return this.http.post<DeletedFile | null>(
+      this.url(`documents/${documentId}/deleted-file/retry/`),
+      {}
+    )
+  }
+
+  // --- large changes of files (admins) ---
+
+  fileChangeSummary(): Observable<FileChangeSummary> {
+    return this.http.get<FileChangeSummary>(this.url('file-changes/summary/'))
+  }
+
+  listFileChanges(
+    page: number,
+    pageSize: number
+  ): Observable<Paginated<FileChange>> {
+    const params = new HttpParams().set('page', page).set('page_size', pageSize)
+    return this.http.get<Paginated<FileChange>>(this.url('file-changes/'), {
+      params,
+    })
+  }
+
+  confirmFileChanges(
+    selection: FileChangeSelection
+  ): Observable<{ count: number }> {
+    return this.http.post<{ count: number }>(
+      this.url('file-changes/confirm/'),
+      selection
+    )
+  }
+
+  rejectFileChanges(
+    selection: FileChangeSelection
+  ): Observable<{ count: number }> {
+    return this.http.post<{ count: number }>(
+      this.url('file-changes/reject/'),
+      selection
+    )
+  }
+
+  fileDeletionSummary(): Observable<FileDeletionSummary> {
+    return this.http.get<FileDeletionSummary>(
+      this.url('file-deletions/summary/')
+    )
+  }
+
+  listFileDeletions(
+    status: 'confirm' | 'failed',
+    page: number,
+    pageSize: number
+  ): Observable<Paginated<FileDeletion>> {
+    const params = new HttpParams()
+      .set('status', status)
+      .set('page', page)
+      .set('page_size', pageSize)
+    return this.http.get<Paginated<FileDeletion>>(this.url('file-deletions/'), {
+      params,
+    })
+  }
+
+  decideFileDeletions(
+    decision: 'confirm' | 'reject' | 'retry' | 'dismiss',
+    selection: FileChangeSelection
+  ): Observable<{ count: number }> {
+    return this.http.post<{ count: number }>(
+      this.url(`file-deletions/${decision}/`),
+      selection
+    )
+  }
+
+  /** What moving the documents to their storage path would do. */
+  previewStorageMoves(
+    selection: DocumentSelectionQuery
+  ): Observable<StorageMovePlan> {
+    return this.http.post<StorageMovePlan>(
+      this.url('storage-moves/preview/'),
+      selection
+    )
+  }
+
+  moveToStoragePath(documents: number[]): Observable<StorageMoveResult> {
+    return this.http.post<StorageMoveResult>(this.url('storage-moves/'), {
+      documents,
+    })
   }
 
   indexedDocuments(documents: number[]): Observable<IndexedDocuments> {

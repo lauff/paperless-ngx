@@ -1,48 +1,55 @@
-@if (uploadPending()) {
-  <div class="card mb-3 sources-document-upload">
+@if (operation(); as operation) {
+  <div class="card mb-3 sources-file-operation">
     <div class="card-body py-2">
       <div class="small fw-semibold mb-1 d-flex align-items-center gap-2">
-        <pngx-bs-icon name="box-arrow-up" class="me-1"></pngx-bs-icon>
-        <ng-container i18n="@@sources.upload.title">Upload to a source</ng-container>
-        @switch (sources().upload.status) {
-          @case ('waiting') {
-            <span class="badge text-bg-secondary upload-status" i18n="@@sources.upload.waiting">waiting for approval</span>
-          }
-          @case ('queued') {
-            <span class="badge text-bg-info upload-status" i18n="@@sources.upload.queued">queued</span>
-          }
-          @case ('uploading') {
-            <span class="badge text-bg-info upload-status" i18n="@@sources.upload.uploading">uploading</span>
-          }
-          @case ('failed') {
-            <span class="badge text-bg-danger upload-status" i18n="@@sources.upload.failed">not possible</span>
-          }
+        @if (operation.kind === 'upload') {
+          <pngx-bs-icon name="box-arrow-up" class="me-1"></pngx-bs-icon>
+          <ng-container i18n="@@sources.operation.upload">Upload to a source</ng-container>
+        } @else if (operation.kind === 'transfer') {
+          <pngx-bs-icon name="folder" class="me-1"></pngx-bs-icon>
+          <ng-container i18n="@@sources.operation.transfer">Move the file to another source</ng-container>
+        } @else if (operation.kind === 'store') {
+          <pngx-bs-icon name="folder" class="me-1"></pngx-bs-icon>
+          <ng-container i18n="@@sources.operation.store">Move the file into Paperless</ng-container>
+        } @else {
+          <pngx-bs-icon name="folder" class="me-1"></pngx-bs-icon>
+          <ng-container i18n="@@sources.operation.move">Rename or move the file</ng-container>
         }
+        <span class="badge operation-status {{ statusClass(operation) }}">{{ statusLabel(operation) }}</span>
       </div>
-      @if (sources().upload.target) {
-        <div class="small upload-target">
-          <span class="text-muted" i18n="@@sources.upload.target">Target:</span>
-          <span class="font-monospace text-break ms-1">{{ sources().upload.target }}</span>
+      @if (operation.target) {
+        <div class="small operation-target">
+          <span class="text-muted" i18n="@@sources.operation.target">Target:</span>
+          <span class="font-monospace text-break ms-1">{{ operation.target }}</span>
         </div>
       }
-      @if (sources().upload.error) {
-        <p class="small text-danger mb-1 upload-error">{{ sources().upload.error }}</p>
+      @if (hint(operation); as hint) {
+        <p class="small text-muted mb-1 operation-hint">{{ hint }}</p>
       }
-      @if (sources().upload.status === 'waiting' && !sources().upload.approved) {
-        @if (sources().upload.approval === 'inbox') {
-          <p class="small text-muted mb-1 upload-hint" i18n="@@sources.upload.hintInbox">The file is written once into the source as soon as no inbox tag is left. The storage path decides the target; afterwards Paperless never changes the file.</p>
+      @if (operation.error) {
+        <p class="small mb-1 operation-error" [class.text-danger]="operation.status === 'failed'" [class.text-muted]="operation.status !== 'failed'">{{ operation.error }}</p>
+      }
+      @if (operation.can_retry) {
+        <button type="button" class="btn btn-sm btn-outline-primary retry-operation" [disabled]="retrying()" (click)="retry()" i18n="@@sources.operation.retry">Try again</button>
+      }
+    </div>
+  </div>
+}
+@if (sources()?.deleted_file; as file) {
+  <div class="card mb-3 sources-deleted-file">
+    <div class="card-body py-2">
+      <div class="small fw-semibold mb-1">
+        <pngx-bs-icon name="trash" class="me-1"></pngx-bs-icon>
+        @if (file.status === 'failed') {
+          <ng-container i18n="@@sources.deleted.title">The file was deleted with the document</ng-container>
         } @else {
-          <p class="small text-muted mb-1 upload-hint" i18n="@@sources.upload.hintManual">The file is written once into the source after approval. The storage path decides the target; afterwards Paperless never changes the file.</p>
+          <ng-container i18n="@@sources.deleted.restoring">The file is being restored</ng-container>
         }
-      }
-      @if (canApprove()) {
-        <button type="button" class="btn btn-sm btn-outline-primary approve-upload" [disabled]="approving()" (click)="approveUpload()">
-          @if (sources().upload.status === 'failed') {
-            <ng-container i18n="@@sources.upload.retry">Try again</ng-container>
-          } @else {
-            <ng-container i18n="@@sources.upload.approve">Upload now</ng-container>
-          }
-        </button>
+      </div>
+      <div class="small font-monospace text-break deleted-path">{{ file.path }}</div>
+      <p class="small text-muted mb-1 deleted-hint">{{ deletedHint(file) }}</p>
+      @if (file.can_retry) {
+        <button type="button" class="btn btn-sm btn-outline-primary retry-deleted" [disabled]="retrying()" (click)="retryDeleted()" i18n="@@sources.operation.retry">Try again</button>
       }
     </div>
   </div>
@@ -52,23 +59,13 @@
     <div class="card-body py-2">
       <div class="small fw-semibold mb-1">
         <pngx-bs-icon name="hdd-stack" class="me-1"></pngx-bs-icon>
-        @if (sources().duplicate) {
-          <ng-container i18n="@@sources.locations.titleMany">Original in {{ sources().locations.length }} places</ng-container>
-        } @else {
-          <ng-container i18n="@@sources.locations.title">Original in a source</ng-container>
-        }
+        <ng-container i18n="@@sources.locations.title">Original in a source</ng-container>
       </div>
-      @if (sources().duplicate) {
-        <p class="small text-muted mb-1 duplicate-note" i18n="@@sources.locations.duplicateNote">The same content exists in several places. They share this document; changes apply to all of them.</p>
-      }
       <ul class="list-unstyled small mb-0">
         @for (location of sources().locations; track location.id) {
           <li class="d-flex align-items-center flex-wrap gap-1 py-1 location">
             <span class="text-muted">{{ location.drive_name }}:</span>
             <span class="font-monospace text-break me-1">{{ location.path }}</span>
-            @if (location.preferred) {
-              <span class="badge text-bg-primary preferred" i18n="@@sources.locations.preferred">used</span>
-            }
             @switch (location.status) {
               @case ('present') {}
               @case ('deleted') {

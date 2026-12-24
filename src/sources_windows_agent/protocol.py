@@ -39,6 +39,18 @@ DOWNLOAD = "download"
 UPLOAD = "upload"
 UPLOAD_READY = "upload_ready"
 UPLOAD_RESULT = "upload_result"
+LIST_FOLDER = "list_folder"
+LIST_FOLDER_RESULT = "list_folder_result"
+MOVE = "move"
+MOVE_RESULT = "move_result"
+DELETE = "delete"
+DELETE_RESULT = "delete_result"
+FIND_DELETED = "find_deleted"
+FIND_DELETED_RESULT = "find_deleted_result"
+RESTORE = "restore"
+RESTORE_RESULT = "restore_result"
+PURGE = "purge"
+PURGE_RESULT = "purge_result"
 STREAM_START = "stream_start"
 STREAM_END = "stream_end"
 STREAM_CREDIT = "stream_credit"
@@ -51,10 +63,27 @@ REVOKED = "revoked"
 ERROR = "error"
 
 #: Requests the server may send on behalf of an adapter (bridge → agent).
-#: There is deliberately no type that moves, renames, overwrites or deletes.
-SERVER_REQUESTS = frozenset({LIST, CHANGES, STAT, DOWNLOAD, UPLOAD, CONFIGURE})
+#: There is deliberately no type that overwrites a file or changes its content.
+SERVER_REQUESTS = frozenset(
+    {
+        LIST,
+        CHANGES,
+        STAT,
+        LIST_FOLDER,
+        DOWNLOAD,
+        UPLOAD,
+        MOVE,
+        DELETE,
+        FIND_DELETED,
+        RESTORE,
+        PURGE,
+        CONFIGURE,
+    },
+)
 #: Requests that need the share to be enabled on the server.
-SHARE_REQUESTS = frozenset({LIST, CHANGES, STAT, DOWNLOAD, UPLOAD})
+SHARE_REQUESTS = SERVER_REQUESTS - {CONFIGURE}
+#: Requests that change an existing file; the mode of the share must allow them.
+MOVE_REQUESTS = frozenset({MOVE, DELETE, RESTORE, PURGE})
 #: Stream control messages the bridge may send while a stream is open.
 SERVER_STREAM_MESSAGES = frozenset({STREAM_CREDIT, STREAM_CANCEL, STREAM_END})
 #: Answers that keep a request open (more messages follow).
@@ -71,6 +100,26 @@ NO_SPACE = "no_space"
 UPLOAD_NOT_ALLOWED = "upload_not_allowed"
 HASH_MISMATCH = "hash_mismatch"
 INVALID_REQUEST = "invalid_request"
+NAME_TAKEN = "name_taken"
+LOCKED = "locked"
+MODE_NOT_ALLOWED = "mode_not_allowed"
+OTHER_VOLUME = "other_volume"
+REFUSED = "refused"
+
+# Reasons of ``delete``
+REASON_MOVED = "moved"
+REASON_UNDO_UPLOAD = "undo_upload"
+REASON_IDENTICAL = "identical"
+REASON_DOCUMENT = "document"
+
+# Places of deleted files (``location``)
+RECYCLE_BIN = "recycle_bin"
+TRASH_FOLDER = "trash_folder"
+DELETED = "deleted"
+
+#: Feature of agents that know ``identical``, ``document``, ``find_deleted``,
+#: ``restore`` and ``purge``.
+FEATURE_DELETE = "delete"
 
 # Close codes
 CLOSE_PROTOCOL_ERROR = 4400

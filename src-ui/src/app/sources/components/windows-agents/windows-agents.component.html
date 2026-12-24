@@ -91,11 +91,7 @@
                   @case ('disabled') { <span class="badge text-bg-secondary ms-1 share-state" i18n="@@sources.agent.share.disabled">Not indexed</span> }
                   @default { <span class="badge text-bg-primary ms-1 share-state" i18n="@@sources.agent.share.pending">New</span> }
                 }
-                @if (share.uploads_allowed) {
-                  <span class="badge text-bg-light border ms-1 share-uploads" title="Set on the PC; Paperless rules decide which uploads go here." i18n-title="@@sources.agent.share.uploadsHint">
-                    <pngx-bs-icon name="file-earmark-arrow-up" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.agent.share.uploads">Uploads allowed</ng-container>
-                  </span>
-                }
+                <span class="badge text-bg-light border ms-1 share-mode" title="Mode of the source, set on the PC" i18n-title="@@sources.mode.setOnPc">{{ modeLabel(share.mode) }}</span>
                 @if (!share.present) {
                   <span class="badge text-bg-warning ms-1 share-missing" i18n="@@sources.agent.share.missing">No longer shared by the PC</span>
                 }

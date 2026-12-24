@@ -40,6 +40,7 @@ from documents.file_handling import generate_unique_filename
 from documents.media_lock import media_lock
 from documents.models import Document
 from documents.utils import compute_checksum
+from sources.fileops import document_changed  # FORK(sources)
 from sources.protection import ensure_not_in_source  # FORK(sources)
 
 if TYPE_CHECKING:
@@ -124,6 +125,7 @@ def move_files_for_document(pk: int) -> Document | None:
     Returns the fresh instance with its final filename columns, or None when
     the document does not exist, has no filename yet, or the lock timed out.
     """
+    document_changed(pk)  # FORK(sources): the file may be in a source (#191)
     # Cheap check without the lock: most saves during consumption happen
     # before the file is placed. filename is never cleared once set, so this
     # stays true under the lock. values_list() keeps the check off

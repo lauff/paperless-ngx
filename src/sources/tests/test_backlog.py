@@ -33,6 +33,7 @@ from sources.services import add_rule
 from sources.sync import SyncRunner
 from sources.testing.dummy import DummyAdapter
 from sources.testing.dummy import DummyBackend
+from sources.testing.factories import DocumentLocationFactory
 from sources.testing.factories import SourceDriveFactory
 
 if TYPE_CHECKING:
@@ -243,11 +244,11 @@ class TestCompletionAndFailure:
         backend.create("/a.pdf", b"a")
         sync(drive)
         item = PendingItem.objects.get()
-        from sources.duplicates import store_location
+        from sources.locations import store_location
 
         document = DocumentFactory()
         token_spec = backlog.spec_from_json(item.spec, token=item.token)
-        store_location(document, token_spec, sha256="x")
+        store_location(document, token_spec)
         item.refresh_from_db()
         assert item.status == Status.DONE
         assert item.finished_at is not None
@@ -479,7 +480,7 @@ class TestResume:
 
 
 class TestKinds:
-    def _pending(self, drive, kind, document_id) -> PendingItem:
+    def _pending(self, drive, kind, document_id, **fields) -> PendingItem:
         external_id = (
             BacklogDummyAdapter.backends[drive.external_id]
             ._by_path(
@@ -489,7 +490,7 @@ class TestKinds:
         )
         return backlog.enqueue(
             drive,
-            spec(drive, "/a.pdf", etag="1", external_id=external_id),
+            spec(drive, "/a.pdf", etag="1", external_id=external_id, **fields),
             kind=kind,
             document_id=document_id,
         )
@@ -497,32 +498,31 @@ class TestKinds:
     def test_modified_becomes_new_version(self, consumer: Consumer) -> None:
         drive, backend = make_drive()
         backend.create("/a.pdf", b"a")
-        document = DocumentFactory()
+        location = DocumentLocationFactory(document=DocumentFactory(), drive=drive)
+        # The document may have changed since (#188): the location knows it.
+        pending = self._pending(drive, "modified", 999_999, location_id=location.pk)
         handler = IndexingHandler(drive)
-        handler.consume_pending(self._pending(drive, "modified", document.pk))
+        handler.consume_pending(pending)
         (input_doc, _) = consumer.calls[0]
-        assert input_doc.root_document_id == document.pk
+        assert input_doc.root_document_id == location.document_id
 
-    def test_split_copies_metadata(self, consumer: Consumer) -> None:
+    def test_modified_in_the_trash_is_dropped(self, consumer: Consumer) -> None:
         drive, backend = make_drive()
         backend.create("/a.pdf", b"a")
-        document = DocumentFactory(title="Old title")
-        handler = IndexingHandler(drive)
-        handler.consume_pending(self._pending(drive, "split", document.pk))
-        (input_doc, overrides) = consumer.calls[0]
-        assert input_doc.root_document_id is None
-        assert overrides.title == "Old title"
+        location = DocumentLocationFactory(document=DocumentFactory(), drive=drive)
+        pending = self._pending(drive, "modified", None, location_id=location.pk)
+        location.document.delete()
+        IndexingHandler(drive).consume_pending(pending)
+        assert consumer.calls == []
+        assert not PendingItem.objects.exists()
 
-    @pytest.mark.parametrize("kind", ["modified", "split"])
-    def test_vanished_document_falls_back_to_new(
-        self,
-        consumer: Consumer,
-        kind: str,
-    ) -> None:
+    def test_vanished_document_falls_back_to_new(self, consumer: Consumer) -> None:
         drive, backend = make_drive()
         backend.create("/a.pdf", b"a")
         handler = IndexingHandler(drive)
-        handler.consume_pending(self._pending(drive, kind, 999_999))
+        handler.consume_pending(
+            self._pending(drive, "modified", 999_999, location_id=999_999),
+        )
         (input_doc, overrides) = consumer.calls[0]
         assert input_doc.root_document_id is None
         assert overrides.title is None
@@ -656,6 +656,8 @@ class TestProgress:
             "eta_seconds": None,
             "waiting": False,
             "stalled_seconds": None,
+            "held": 0,
+            "held_for": [],
         }
         status = admin_client.get("/api/sources/status/").json()
         (entry,) = [d for d in status["drives"] if d["id"] == drive.pk]

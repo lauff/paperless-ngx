@@ -12,16 +12,14 @@ from celery.signals import task_postrun
 from celery.signals import worker_init
 from django.core.signals import request_finished
 from django.db import connection
-from django.db import transaction
-from django.db.models.signals import m2m_changed
 from django.db.models.signals import post_delete
 from django.db.models.signals import post_save
 from django.db.models.signals import pre_delete
 from django.dispatch import receiver
+from django_softdelete.signals import post_restore
+from django_softdelete.signals import post_soft_delete
 
-from documents.models import Document
 from documents.signals import document_consumption_finished
-from documents.signals import document_updated
 from sources import conf
 
 logger = logging.getLogger("paperless.sources.signals")
@@ -64,6 +62,43 @@ def ignore_files_of_deleted_document(sender: Any, instance: Any, **kwargs: Any) 
             logger.info(f"Ignoring {path} from now on: its document was deleted")
 
 
+@receiver(
+    post_soft_delete,
+    sender="documents.Document",
+    dispatch_uid="sources_file_of_deleted_document",
+)
+def file_of_deleted_document(sender: Any, instance: Any, **kwargs: Any) -> None:
+    """The document went to the trash: so does its file, if the mode of the source
+    allows it and a user deleted the document (#194)."""
+    from sources import deletion
+
+    deletion.document_deleted(instance)
+
+
+@receiver(
+    post_restore,
+    sender="documents.Document",
+    dispatch_uid="sources_file_of_restored_document",
+)
+def file_of_restored_document(sender: Any, instance: Any, **kwargs: Any) -> None:
+    from sources import deletion
+
+    deletion.document_restored(instance)
+
+
+@receiver(
+    pre_delete,
+    sender="documents.Document",
+    dispatch_uid="sources_file_of_purged_document",
+)
+def file_of_purged_document(sender: Any, instance: Any, **kwargs: Any) -> None:
+    """The trash is emptied (see above for ``origin``)."""
+    if "origin" in kwargs:
+        from sources import deletion
+
+        deletion.document_purged(instance.pk)
+
+
 @receiver(task_postrun, dispatch_uid="sources_release_leases_task")
 @receiver(request_finished, dispatch_uid="sources_release_leases_request")
 def release_leased_originals(sender: Any, **kwargs: Any) -> None:
@@ -74,55 +109,34 @@ def release_leased_originals(sender: Any, **kwargs: Any) -> None:
     release_leases()
 
 
-# --- upload outbox (#45-#48) -----------------------------------------------
-
-
-@receiver(document_consumption_finished, dispatch_uid="sources_outbox_register")
-def register_upload(sender: Any, document: Any, **kwargs: Any) -> None:
-    """A new upload waits in the outbox until it is approved (#45)."""
-    if not conf.upload_enabled():
-        return
-    from sources.outbox import register_upload as register
-
-    register(document)
-
-
-@receiver(document_updated, dispatch_uid="sources_outbox_document_updated")
-def reevaluate_upload(sender: Any, document: Any, **kwargs: Any) -> None:
-    """Tags or storage path changed: approval and target may have changed."""
-    _reevaluate(getattr(document, "pk", None))
-
-
 @receiver(
-    m2m_changed,
-    sender=Document.tags.through,
-    dispatch_uid="sources_outbox_tags_changed",
+    pre_delete,
+    sender="sources.SourceDrive",
+    dispatch_uid="sources_storage_paths_drive_deleted",
 )
-def reevaluate_upload_on_tags(sender: Any, instance: Any, **kwargs: Any) -> None:
-    """Removing the inbox tag approves the upload (default approval mode)."""
-    if kwargs.get("action") not in {"post_remove", "post_clear", "post_add"}:
-        return
-    if kwargs.get("reverse"):
-        for pk in kwargs.get("pk_set") or ():
-            _reevaluate(pk)
-    else:
-        _reevaluate(instance.pk)
+def keep_name_of_removed_drive(sender: Any, instance: Any, **kwargs: Any) -> None:
+    """Storage paths with this source as storage location still show its name."""
+    from sources.models import StoragePathTarget
 
-
-def _reevaluate(document_id: int | None) -> None:
-    if document_id is None or not conf.upload_enabled():
-        return
-    from sources.models import OutboxItem
-    from sources.outbox import OPEN_STATUSES
-    from sources.outbox import evaluate_by_id
-
-    item_id = (
-        OutboxItem.objects.filter(document_id=document_id, status__in=OPEN_STATUSES)
-        .values_list("pk", flat=True)
-        .first()
+    StoragePathTarget.objects.filter(drive_id=instance.pk).update(
+        removed_drive_name=instance.name,
     )
-    if item_id is not None:
-        transaction.on_commit(lambda: evaluate_by_id(item_id))
+
+
+# --- file operations (#45-#48, #191) ---------------------------------------
+#
+# Changes of a document are reported by upstream's file mover
+# (``documents.file_moves``), which sees everything that affects a file name.
+
+
+@receiver(document_consumption_finished, dispatch_uid="sources_register_upload")
+def register_upload(sender: Any, document: Any, **kwargs: Any) -> None:
+    """A new upload may belong into a source (#45)."""
+    if not conf.enabled():
+        return
+    from sources import fileops
+
+    fileops.register_upload(document)
 
 
 @receiver(post_save, sender="sources.SourceDrive", dispatch_uid="sources_roots_saved")
@@ -174,6 +188,15 @@ def backlog_consumption_finished(
         backlog.finished(token, error=error)
     except Exception:  # pragma: no cover - never break the worker
         logger.exception("Could not record the end of a backlog consumption")
+    if state == "SUCCESS":
+        from sources import fileops
+        from sources import moves
+
+        try:
+            moves.consumption_finished(token)
+            fileops.indexing_finished(token)
+        except Exception:  # pragma: no cover - never break the worker
+            logger.exception("Could not finish the indexing of a file")
     if conf.enabled() and backlog.has_work():
         from sources.tasks import feed_backlog
 
@@ -208,16 +231,24 @@ def backlog_process_lost(
 
 @receiver(worker_init, dispatch_uid="sources_backlog_worker_init")
 def release_interrupted_consumptions(sender: Any = None, **kwargs: Any) -> None:
-    """A Celery worker starts: continue the backlog right away (#176).
+    """A Celery worker starts: continue the backlog right away (#176) and close
+    the task list entries of interrupted tasks (#185).
 
     ``worker_init`` is sent before the worker takes its first task.
     """
     if not conf.enabled():
         return
     from sources import backlog
+    from sources import fileops
+    from sources import interrupted_tasks
+    from sources import splitting
     from sources.tasks import feed_backlog
+    from sources.tasks import process_file_operations
+    from sources.tasks import split_documents
 
     try:
+        if splitting.in_the_way():
+            split_documents.delay()
         released = backlog.release_interrupted(
             str(getattr(sender, "hostname", "") or ""),
         )
@@ -227,6 +258,17 @@ def release_interrupted_consumptions(sender: Any = None, **kwargs: Any) -> None:
             feed_backlog.delay()
     except Exception:  # never keep the worker from starting
         logger.exception("Could not resume the backlog")
+    try:
+        closed = interrupted_tasks.close_started()
+        if closed:
+            logger.info("Marked %s interrupted task(s) as revoked", closed)
+    except Exception:
+        logger.exception("Could not close interrupted tasks")
+    try:
+        if fileops.has_work():
+            process_file_operations.delay()
+    except Exception:
+        logger.exception("Could not continue the file operations")
     finally:
         _close_main_process_connection()
 

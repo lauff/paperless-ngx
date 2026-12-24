@@ -1,10 +1,10 @@
-"""Content hashes used to group duplicates across sources.
+"""Content hashes used to recognize files moved between sources.
 
 * SHA-256, computed by paperless whenever it reads a file.
 * QuickXorHash, the hash OneDrive/SharePoint report for every file
   (``file.hashes.quickXorHash`` in Microsoft Graph). Computing it for local
-  files lets a local copy and a OneDrive copy of the same content be grouped
-  without downloading the OneDrive file.
+  files allows recognizing a file that was moved between a local folder and
+  OneDrive without downloading it.
 
 QuickXorHash: every input byte at offset ``k`` is XORed into a 160-bit
 register at bit position ``(k * 11) mod 160`` (wrapping around), then the

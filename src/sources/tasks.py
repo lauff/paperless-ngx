@@ -55,46 +55,63 @@ def sync_all_drives() -> int:
     for drive_id in ids:
         sync_drive.delay(drive_id)
     _resume_removals()
+    _resume_splitting()
     # Picks up the backlog after a restart (and stale claims).
     feed_backlog.delay()
     return len(ids)
 
 
-# --- upload outbox (#45-#48) --------------------------------------------------
+# --- file operations: uploads, moves, renames (#45-#48, #191) -----------------
 
 
 @shared_task(bind=True, ignore_result=False, max_retries=5)
-def upload_document(self, item_id: int) -> str:
-    """Upload one approved document to its source (see ``sources.outbox``).
-
-    Throttling and interrupted uploads that are still being checked are
-    retried by the task; other source errors leave the item ``queued`` for
-    the next ``process_outbox`` run.
-    """
-    if not conf.upload_enabled():
+def run_file_operations(self, drive_id: int) -> str:
+    """Carry out the queued file operations of a source (see ``sources.fileops``)."""
+    if not conf.enabled():
         return "disabled"
-    from sources import outbox
+    from sources import fileops
 
     try:
-        return outbox.upload(item_id)
+        result = fileops.run_drive(drive_id)
     except Throttled as exc:
         countdown = max(1.0, exc.retry_after or 60.0)
         raise self.retry(exc=exc, countdown=countdown) from exc
-    except outbox.UploadPending as exc:
-        raise self.retry(exc=exc, countdown=60.0) from exc
-    except SourceError as exc:
-        logger.warning("Upload of outbox item %s failed, will retry: %s", item_id, exc)
+    except SourceError as exc:  # continues after the next sync of the source
         return f"error {type(exc).__name__}"
+    if result == fileops.CONTINUE:
+        self.delay(drive_id)
+    return result
 
 
 @shared_task
-def process_outbox() -> dict[str, int]:
-    """Periodic: approvals without signal, retries, crashed uploads."""
-    if not conf.upload_enabled():
+def dispatch_file_operations() -> dict[str, int]:
+    """Start the operations that were collected since the last change."""
+    if not conf.enabled():
         return {}
-    from sources import outbox
+    from sources import fileops
 
-    return outbox.process_outbox()
+    return fileops.dispatch()
+
+
+@shared_task
+def process_file_operations() -> dict[str, int]:
+    """Periodic: changes without signal, retries, interrupted operations."""
+    if not conf.enabled():
+        return {}
+    from sources import fileops
+
+    return fileops.process()
+
+
+@shared_task
+def trash_document(document_id: int) -> None:
+    """Search index and clients for a document that was moved to the trash."""
+    from documents.plugins.helpers import DocumentsStatusManager
+    from documents.search import get_backend
+
+    with get_backend().batch_update() as batch:
+        batch.remove(document_id)
+    DocumentsStatusManager().send_documents_deleted([document_id])
 
 
 @shared_task
@@ -121,7 +138,9 @@ def _remove(task, model: type[SourceDrive | SourceAccount], pk: int) -> str:
     result = removal.run(model, pk)
     if result == removal.CONTINUE:
         task.delay(pk)
-    elif result == removal.BUSY and task.request.retries < task.max_retries:
+    elif result == removal.BUSY:
+        _resume_splitting()
+    if result == removal.BUSY and task.request.retries < task.max_retries:
         raise task.retry(countdown=REMOVAL_RETRY_SECONDS)
     return result
 
@@ -149,6 +168,55 @@ def _resume_removals() -> None:
         remove_drive.delay(drive_id)
 
 
+# --- one file, one document (#188) --------------------------------------------
+
+
+@shared_task(bind=True, ignore_result=False)
+def split_documents(self) -> str:
+    """Give every copy of a file its own document (once, after the update)."""
+    from sources import splitting
+
+    result = splitting.run()
+    if result == splitting.CONTINUE:
+        self.delay()
+    elif result == splitting.DONE:
+        # Everything that had to wait for it.
+        sync_all_drives.delay()
+    return result
+
+
+@shared_task
+def index_split_document(document_id: int) -> None:
+    """Add a document created by ``sources.splitting`` to search and AI index."""
+    from documents.models import Document
+    from documents.signals.handlers import add_or_update_document_in_llm_index
+
+    document = Document.objects.filter(pk=document_id).first()
+    if document is None:
+        return
+    update_index([document_id])
+    add_or_update_document_in_llm_index(sender=None, document=document)
+
+
+def _resume_splitting() -> None:
+    from sources import splitting
+
+    if splitting.in_the_way():
+        split_documents.delay()
+
+
+@shared_task
+def discard_document(document_id: int) -> None:
+    """Permanently remove a document nobody needs (see ``sources.moves``)."""
+    from documents.bulk_edit import delete
+    from documents.tasks import empty_trash
+    from sources.on_purpose import keeps_files
+
+    with keeps_files():
+        delete([document_id])  # search index, client notification
+    empty_trash(doc_ids=[document_id])
+
+
 # --- owner and permissions (#179) ---------------------------------------------
 
 
@@ -172,8 +240,8 @@ def apply_permissions(drive_ids: list[int], user_id: int) -> int:
 
 
 @shared_task
-def index_permissions(document_ids: list[int]) -> None:
-    """Update who may view the documents in the search index."""
+def update_index(document_ids: list[int]) -> None:
+    """Update documents in the search index, e.g. who may view them."""
     from documents.search import get_backend
 
     with get_backend().batch_update() as batch:

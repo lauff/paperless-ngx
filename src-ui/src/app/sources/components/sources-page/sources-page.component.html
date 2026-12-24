@@ -1,7 +1,7 @@
 <pngx-page-header
   title="Sources"
   i18n-title="@@sources.page.title"
-  info="Folders and drives whose documents are indexed in place. Paperless never moves, renames or deletes files there."
+  info="Folders and drives whose documents are indexed in place. The mode of a source decides what Paperless may do with the files there."
   i18n-info="@@sources.page.info"
   [loading]="loading()">
   <button type="button" class="btn btn-sm btn-primary add-source" (click)="addSource()">
@@ -11,6 +11,22 @@
 
 @if (!enabled()) {
   <div class="alert alert-warning sources-disabled" i18n="@@sources.page.disabled">Syncing is switched off (<code>PAPERLESS_SOURCES_ENABLED</code>). Sources can be set up, but are not synced.</div>
+}
+
+@if (splitting(); as split) {
+  @if (split.finished_at) {
+    <div class="alert alert-info split-done">
+      <ng-container i18n="@@sources.split.done">Every file now has a document of its own. Documents created for copies that shared one before: {{ split.done }}.</ng-container>
+      @if (split.skipped) {
+        <span class="split-skipped ms-1" i18n="@@sources.split.skipped">Could not be split: {{ split.skipped }}. The log shows the reason.</span>
+      }
+    </div>
+  } @else {
+    <div class="alert alert-info split-running">
+      <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+      <ng-container i18n="@@sources.split.running">Every file gets a document of its own: {{ split.done }} of {{ split.total }} copies done. Syncing continues afterwards.</ng-container>
+    </div>
+  }
 }
 
 <!-- accounts -->
@@ -81,12 +97,17 @@
   <pngx-sources-windows-agents (changed)="reload()"></pngx-sources-windows-agents>
 }
 
+<pngx-sources-file-changes></pngx-sources-file-changes>
+<pngx-sources-file-deletions></pngx-sources-file-deletions>
+
+<pngx-sources-storage-path-review></pngx-sources-storage-path-review>
+
 <!-- sources -->
 <div class="card">
   <div class="card-header">
     <h5 class="mb-0" i18n="@@sources.page.sources">Sources</h5>
-    @if (storagePathExample(); as example) {
-      <div class="small text-muted mt-1 short-name-hint" i18n="@@sources.page.shortNameHint">The short name tells Paperless which source is meant. Put it first in a storage path to store uploads there, for example <code>{{ example }}</code></div>
+    @if (pathExample(); as example) {
+      <div class="small text-muted mt-1 short-name-hint" i18n="@@sources.page.shortNameHint">The short name tells Paperless which source is meant in the paths of workflows and filters, for example <code>{{ example }}</code></div>
     }
   </div>
   <ul class="list-group list-group-flush drives">
@@ -103,7 +124,7 @@
               @if (renameError()) {
                 <div class="small text-danger mt-1 rename-drive-error">{{ renameError() }}</div>
               }
-              <div class="small text-muted mt-1" i18n="@@sources.page.renameHint">The short name <code>{{ drive.short_name }}</code> used in workflow and storage paths stays the same.</div>
+              <div class="small text-muted mt-1" i18n="@@sources.page.renameHint">The short name <code>{{ drive.short_name }}</code> used in workflows and filters stays the same.</div>
             }
             <div class="fw-semibold" [class.d-none]="renaming() === drive.id">
               {{ drive.name }}
@@ -140,6 +161,39 @@
                 <span class="text-success ms-1 short-name-copied" role="status">@if (copiedShortName() === drive.id) {<ng-container i18n="@@sources.page.shortNameCopied">Copied</ng-container>}</span>
               </div>
             }
+            @if (modesOf(drive); as modes) {
+              <div class="small text-muted mt-1 d-flex align-items-center flex-wrap gap-2 drive-mode">
+                <label [for]="'driveMode' + drive.id" i18n="@@sources.mode.label">Mode:</label>
+                @if (modes.length > 1) {
+                  <select class="form-select form-select-sm w-auto select-mode" [id]="'driveMode' + drive.id" (change)="changeMode(drive, $any($event.target))" [disabled]="drive.health === 'removing'">
+                    @for (mode of modes; track mode) {
+                      <option [value]="mode" [selected]="mode === drive.mode">{{ modeLabel(mode) }}</option>
+                    }
+                  </select>
+                } @else {
+                  <span class="badge text-bg-light border mode-badge" [id]="'driveMode' + drive.id" [title]="modeHint(drive)">{{ modeLabel(drive.mode) }}</span>
+                }
+                @if (drive.mode_needs_sign_in) {
+                  <span class="text-warning mode-sign-in">
+                    <ng-container i18n="@@sources.mode.signIn">Paperless needs write permission for this.</ng-container>
+                    <button type="button" class="btn btn-sm btn-link p-0 ms-1 align-baseline mode-reauth" (click)="reauthenticateDrive(drive)" i18n="@@sources.page.reauth">Sign in again</button>
+                  </span>
+                }
+              </div>
+              @if (usesTrashFolder(drive)) {
+                <div class="small text-muted mt-1 d-flex align-items-center flex-wrap gap-2 drive-trash">
+                  <div class="form-check mb-0">
+                    <input type="checkbox" class="form-check-input use-trash-folder" [id]="'driveTrash' + drive.id" #useTrash [checked]="!!drive.trash_folder" (change)="changeTrashFolder(drive, useTrash.checked ? defaultTrashFolder : '', useTrash)" />
+                    <label class="form-check-label" [for]="'driveTrash' + drive.id" i18n="@@sources.trash.label">Trash folder for deleted files</label>
+                  </div>
+                  @if (drive.trash_folder) {
+                    <input type="text" class="form-control form-control-sm w-auto font-monospace trash-folder" #trashFolder [value]="drive.trash_folder" (change)="changeTrashFolder(drive, trashFolder.value, trashFolder)" aria-label="Path of the trash folder" i18n-aria-label="@@sources.trash.path" />
+                  } @else if (drive.mode === 'move_rename_delete') {
+                    <span class="text-warning trash-off" i18n="@@sources.trash.off">If a document is deleted, its file is deleted for good.</span>
+                  }
+                </div>
+              }
+            }
             <div class="small mt-1 drive-stats">
               <ng-container i18n="@@sources.page.stats">{{ drive.sync_state?.items_total ?? 0 }} files indexed · {{ drive.rule_count ?? 0 }} rules · {{ drive.ignored_count ?? 0 }} ignored</ng-container>
               @if (drive.sync_state?.last_run) {
@@ -151,10 +205,15 @@
             </div>
             @if (drive.health !== 'removing' && hasBacklog(drive.backlog)) {
               <div class="small mt-1 d-flex align-items-center flex-wrap gap-2 drive-backlog">
-                @if (backlogActive(drive.backlog)) {
+                @if (backlogWorking(drive.backlog)) {
                   <span class="spinner-border spinner-border-sm text-primary" role="status"></span>
-                  <span class="backlog-progress" i18n="@@sources.backlog.progress">Indexing: {{ drive.backlog.pending }} waiting, {{ drive.backlog.processing }} in progress</span>
+                  <span class="backlog-progress" i18n="@@sources.backlog.progress">Indexing: {{ drive.backlog.pending - (drive.backlog.held ?? 0) }} waiting, {{ drive.backlog.processing }} in progress</span>
                   <span class="backlog-eta" [class.text-muted]="!drive.backlog.stalled_seconds" [class.text-warning]="drive.backlog.stalled_seconds">· {{ backlogText(drive.backlog) }}</span>
+                }
+                @if (drive.backlog.held) {
+                  <span class="text-muted backlog-held">
+                    <pngx-bs-icon name="clock-history" class="me-1"></pngx-bs-icon>{{ heldText(drive.backlog) }}
+                  </span>
                 }
                 @if (drive.backlog.failed) {
                   <button type="button" class="btn btn-sm btn-link link-secondary p-0 show-problems" (click)="showProblems(drive)">

@@ -21,8 +21,9 @@ Upstream hooks (all marked ``FORK(sources)``):
 * ``documents.tasks.consume_file`` calls :func:`index_only_plugins`;
 * ``ConsumerPlugin.run`` skips writing the original and calls
   :func:`attach_location`;
-* ``ConsumerPreflightPlugin.run`` calls ``sources.duplicates.stop_if_duplicate``
-  so identical content becomes another location of the existing document;
+* ``ConsumerPreflightPlugin.run`` skips upstream's check for duplicates: every
+  file in a source is a document of its own (#188), whatever
+  ``PAPERLESS_CONSUMER_DELETE_DUPLICATES`` says;
 * ``ConsumerPlugin.run`` calls :func:`refine_mime_type` after the content
   based detection.
 """
@@ -89,8 +90,10 @@ class LocationSpec:
     size: int | None = None
     source_hash: str = ""
     modified: datetime.datetime | None = None
-    # Existing location to move to the new document (a modified copy that
-    # splits off its duplicate group, see sources.duplicates).
+    # Of the content, if the source or an earlier download told it.
+    sha256: str = ""
+    # Existing location to update (a new version of an indexed file, or the
+    # location of a document that follows its moved file, see sources.moves).
     location_id: int | None = None
     # Token of the backlog row this consumption was dispatched for
     # (sources.backlog); storing the location completes that row.
@@ -98,6 +101,21 @@ class LocationSpec:
 
     def as_dict(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
+
+    @classmethod
+    def of(cls, location: DocumentLocation) -> LocationSpec:
+        """The file an existing location stands for."""
+        return cls(
+            drive_id=location.drive_id,
+            path=location.path,
+            external_id=location.external_id,
+            etag=location.etag,
+            ctag=location.ctag,
+            size=location.size,
+            source_hash=location.source_hash,
+            modified=location.modified,
+            sha256=location.sha256,
+        )
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> LocationSpec:
@@ -193,7 +211,7 @@ class OutdatedPlugin(
     NAME = "OutdatedPlugin"
 
     def run(self) -> str | None:
-        from sources.duplicates import discard_borrowed_copy
+        from sources.access import discard_borrowed_copy
 
         discard_borrowed_copy(Path(self.input_doc.original_file))
         raise StopConsumeTaskError(
@@ -238,20 +256,32 @@ def attach_location(
     document: Document,
     input_doc: ConsumableDocument,
 ) -> DocumentLocation | None:
-    """Create (or move) the ``DocumentLocation`` of a freshly consumed document.
+    """Store the ``DocumentLocation`` of a freshly consumed document.
 
-    Runs inside the consumer's transaction. For a new version (the only file
-    of a document changed) the location stays on the root document and gets
-    the new checksum.
+    Runs inside the consumer's transaction. For a new version (the file
+    changed) the location stays on the root document and gets the new checksum.
+    A file that was indexed by another consumption meanwhile fails this one,
+    so it never ends up with a second document.
     """
-    from sources.duplicates import store_location
+    from sources.fileops import file_indexed
+    from sources.locations import store_location
+    from sources.models import DocumentLocation
 
     if not is_index_only(input_doc):
         return None
     spec = LocationSpec.from_dict(input_doc.source_location)
+    if (
+        document.root_document_id is None
+        and spec.external_id
+        and DocumentLocation.global_objects.filter(
+            drive_id=spec.drive_id,
+            external_id=spec.external_id,
+        ).exists()
+    ):
+        msg = f"{spec.path} is already indexed"
+        raise IndexOnlyError(msg)
+    file_indexed(document, spec.path)
     return store_location(
         document,
-        spec,
-        sha256=document.checksum or "",
-        share=False,
+        LocationSpec(**{**spec.as_dict(), "sha256": document.checksum or ""}),
     )

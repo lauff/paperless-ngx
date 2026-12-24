@@ -1,4 +1,5 @@
 // Data models of the fork's /api/sources/ endpoints (see _fork/API.md).
+import { SourceMode } from './storage-location'
 
 export type RuleKind = 'include' | 'exclude'
 
@@ -22,6 +23,14 @@ export interface SourceCapabilities {
   streaming: boolean
   preview: boolean
   interactive_auth: boolean
+  /** What the source supports */
+  modes?: SourceMode[]
+  /** Set outside Paperless (Windows: on the PC) */
+  external_mode?: boolean
+  /** Deleted files go to a recycle bin of the source */
+  recycle_bin?: boolean
+  /** A trash folder can be set for deleted files */
+  trash_folder?: boolean
 }
 
 export interface SourceAdapterType {
@@ -71,6 +80,22 @@ export interface BacklogProgress {
   waiting?: boolean
   /** Seconds since the last finished file, only once an hour or more */
   stalled_seconds?: number | null
+  /**
+   * Waiting files (part of `pending`) that may have been moved from a source
+   * that can't be reached right now, and the names of those sources
+   */
+  held?: number
+  held_for?: string[]
+}
+
+/** Giving every file its own document, once after the update (#188). */
+export interface SplitProgress {
+  total: number
+  done: number
+  /** Documents that could not be split */
+  skipped: number
+  started_at: string
+  finished_at: string | null
 }
 
 /** Failed files of a source with the same cause. */
@@ -121,7 +146,12 @@ export interface SourceDrive {
   short_name?: string
   web_url?: string
   active?: boolean
-  priority?: number
+  /** What Paperless may do with the files (#187) */
+  mode?: SourceMode
+  /** The mode needs permissions the account does not have yet */
+  mode_needs_sign_in?: boolean
+  /** For deleted files, where there is no recycle bin; empty = off */
+  trash_folder?: string
   case_sensitive?: boolean
   photo_heuristic?: boolean
   health?: DriveHealth
@@ -159,6 +189,8 @@ export interface SourcesStatus {
   /** The user owns an account or source, or is an admin */
   has_sources?: boolean
   drives: DriveStatus[]
+  /** Admins only; null if there is nothing to report */
+  splitting?: SplitProgress | null
 }
 
 /** Whose permissions are edited: an account (or Windows PC) or one source. */
@@ -205,9 +237,10 @@ export interface RemovalTarget {
 /** Documents affected by a removal (#163). */
 export interface RemovalSummary {
   documents_only_here: number
-  documents_elsewhere: number
   documents_stored: number
   can_delete_documents: boolean
+  /** Names of storage paths whose storage location is removed */
+  storage_paths?: string[]
 }
 
 export interface AvailableDrive {
@@ -289,20 +322,141 @@ export interface DocumentLocation {
   preferred: boolean
 }
 
-/** Outbox state of an uploaded document (see _fork/UPLOADS.md) */
-export interface DocumentUpload {
-  status: 'waiting' | 'queued' | 'uploading' | 'done' | 'failed'
-  /** Approval mode: inbox, immediate or manual */
-  approval: string
-  approved: boolean
-  /** /<drive short name>/<path>: preview while waiting, the uploaded file afterwards */
+export type FileOperationStatus =
+  | 'idle'
+  | 'waiting'
+  | 'collected'
+  | 'confirm'
+  | 'queued'
+  | 'running'
+  | 'done'
+  | 'failed'
+  | 'refused'
+
+/** ``transfer``: into another source, ``store``: from a source into Paperless */
+export type FileOperationKind = 'upload' | 'move' | 'transfer' | 'store'
+
+/** What happens to the file of a document (see _fork/FILE_OPERATIONS.md) */
+export interface FileOperation {
+  status: FileOperationStatus
+  kind: FileOperationKind
+  cause: 'change' | 'indexing'
+  /**
+   * /<drive short name>/<path>, or the path in the storage of Paperless with the
+   * kind ``store``: preview while waiting, the real one afterwards
+   */
   target: string | null
   drive: number | null
   drive_name: string | null
   error: string
   attempts: number
-  uploaded_at: string | null
+  finished_at: string | null
+  can_retry: boolean
 }
+
+/** A planned change of a file that an admin can confirm or reject */
+export interface FileChange {
+  document: number
+  title: string
+  kind: FileOperationKind
+  cause: 'change' | 'indexing'
+  status: FileOperationStatus
+  drive: number | null
+  drive_name: string | null
+  /** The source the file is in; null for an upload */
+  old_drive_name: string | null
+  /** Empty for an upload */
+  old_path: string
+  new_path: string
+  /** Path of the same file in the target folder: only that one is kept */
+  identical_file: string | null
+}
+
+export interface FileChangeSummary {
+  waiting: number
+  /** Found so far while sources are being indexed */
+  collected: number
+  merges: number
+  limit: number
+}
+
+/** What deleting a document does with its file in a source (#194) */
+export type DeleteOutcome = 'keep' | 'recycle_bin' | 'trash_folder' | 'gone'
+
+export type DeletedFileStatus =
+  'collected' | 'confirm' | 'queued' | 'running' | 'done' | 'failed'
+
+export type DeletedFilePlace =
+  'source' | 'recycle_bin' | 'trash_folder' | 'gone'
+
+/** The file of a restored document that is not back yet */
+export interface DeletedFile {
+  status: DeletedFileStatus
+  place: DeletedFilePlace
+  path: string
+  error: string
+  can_retry: boolean
+}
+
+/** The file of a deleted document that waits for an admin */
+export interface FileDeletion {
+  document: number
+  title: string
+  drive: number
+  drive_name: string
+  path: string
+  status: DeletedFileStatus
+  place: DeletedFilePlace
+  wanted: 'deleted' | 'restored' | 'purged'
+  removes_to: DeleteOutcome
+  error: string
+  created: string
+}
+
+export interface FileDeletionSummary {
+  waiting: number
+  failed: number
+  limit: number
+}
+
+/** A file that "Move to storage path" would move (#195) */
+export interface PlannedMove {
+  document: number
+  title: string
+  kind: FileOperationKind
+  /** null: into the storage of Paperless */
+  drive_name: string | null
+  /** null: from the storage of Paperless */
+  old_drive_name: string | null
+  old_path: string
+  new_path: string
+  /** Has an inbox tag, moves when that is removed */
+  waiting: boolean
+  /** Path of the same file in the target folder: only that one is kept */
+  identical_file: string | null
+}
+
+export interface UnmovableFile {
+  document: number
+  title: string
+  path: string
+  reason: string
+}
+
+export interface StorageMovePlan {
+  moves: PlannedMove[]
+  refused: UnmovableFile[]
+  /** Files that are at the place of their storage path already */
+  in_place: number
+  needs_confirmation: boolean
+}
+
+export interface StorageMoveResult {
+  count: number
+  needs_confirmation: boolean
+}
+
+export type FileChangeSelection = { documents: number[] } | { all: true }
 
 export interface DocumentSources {
   document: number
@@ -311,16 +465,26 @@ export interface DocumentSources {
   indexed: boolean
   /** bulk_edit methods the backend rejects for this document */
   blocked_operations: string[]
-  duplicate: boolean
   locations: DocumentLocation[]
-  /** null if the document never was in the upload outbox */
-  upload: DocumentUpload | null
+  /** null if nothing is planned and nothing happened yet */
+  file_operation: FileOperation | null
+  /** Only if the file is not where it belongs after restoring the document */
+  deleted_file?: DeletedFile | null
+  on_delete?: DeleteOutcome
 }
 
 export interface IndexedDocuments {
   /** The requested documents whose original lives only in a source */
   indexed: number[]
   blocked_operations: string[]
+  /** Those whose file is deleted together with them */
+  deleted_with_file?: number[]
+  /** Of these, those that go to no recycle bin or trash folder */
+  deleted_for_good?: number[]
+  /** Whether there is any source that deletes files with their documents */
+  sources_delete_files?: boolean
+  /** Whether "Move to storage path" can have any effect */
+  can_move_files?: boolean
 }
 
 export interface Paginated<T> {

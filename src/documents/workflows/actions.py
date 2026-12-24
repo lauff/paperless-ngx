@@ -23,6 +23,7 @@ from documents.templating.workflows import parse_w_workflow_placeholders
 from documents.workflows.webhooks import send_webhook
 from sources.access import local_original  # FORK(sources)
 from sources.access import resolve_original  # FORK(sources)
+from sources.on_purpose import deletes_files  # FORK(sources)
 
 logger = logging.getLogger("paperless.workflows.actions")
 
@@ -369,6 +370,7 @@ def execute_password_removal_action(
     )
 
 
+@deletes_files  # FORK(sources): also deletes the file if the source allows it
 def execute_move_to_trash_action(
     action: WorkflowAction,
     document: Document | ConsumableDocument,

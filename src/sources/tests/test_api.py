@@ -97,8 +97,17 @@ class OAuthDummyAdapter(DummyAdapter):
     discovery_error: Exception | None = None
 
     @classmethod
-    def start_auth(cls, *, redirect_uri: str, state: str, kind: str | None = None):
-        cls.calls.append(("start", {"redirect_uri": redirect_uri, "kind": kind}))
+    def start_auth(
+        cls,
+        *,
+        redirect_uri: str,
+        state: str,
+        kind: str | None = None,
+        write: bool = False,
+    ):
+        cls.calls.append(
+            ("start", {"redirect_uri": redirect_uri, "kind": kind, "write": write}),
+        )
         return AuthStart(
             authorize_url=f"https://login.test/authorize?state={state}",
             session_data={"verifier": "v-123", "kind": kind},
@@ -118,7 +127,15 @@ class OAuthDummyAdapter(DummyAdapter):
         )
 
     @classmethod
-    def admin_consent_url(cls, *, redirect_uri: str, state: str, tenant: str) -> str:
+    def admin_consent_url(
+        cls,
+        *,
+        redirect_uri: str,
+        state: str,
+        tenant: str,
+        write: bool = False,
+    ) -> str:
+        cls.calls.append(("consent", {"write": write}))
         return f"https://login.test/{tenant}/adminconsent?state={state}"
 
     @classmethod
@@ -606,7 +623,8 @@ class TestConnect:
             {"state": state, "admin_consent": "True", "tenant": "contoso"},
         )
         assert response["Location"] == "/sources?admin_consent=ok"
-        assert not OAuthDummyAdapter.calls  # finish_auth not called
+        # finish_auth not called
+        assert OAuthDummyAdapter.calls == [("consent", {"write": False})]
 
     def test_admin_consent_error(self, admin_client: APIClient) -> None:
         response = admin_client.post(
@@ -1762,19 +1780,13 @@ class TestIgnored:
 
 
 class TestDocumentLocations:
-    def test_locations_with_preferred_and_links(
+    def test_location_with_links(
         self,
         admin_client: APIClient,
         account: SourceAccount,
     ) -> None:
         main = make_drive(account, priority=10)
-        backup = make_drive(account, external_id="b", short_name="backup", priority=50)
         document = DocumentFactory(filename=None)
-        second = DocumentLocationFactory(
-            document=document,
-            drive=backup,
-            path="/Copy/x.pdf",
-        )
         first = DocumentLocationFactory(
             document=document,
             drive=main,
@@ -1786,10 +1798,9 @@ class TestDocumentLocations:
         assert data["indexed"] is True
         assert data["blocked_operations"] == sorted(BLOCKED_OPERATIONS)
         assert "edit_pdf" in data["blocked_operations"]
-        assert data["duplicate"] is True
-        assert [loc["id"] for loc in data["locations"]] == [first.pk, second.pk]
+        assert "duplicate" not in data
+        assert [loc["id"] for loc in data["locations"]] == [first.pk]
         assert data["locations"][0]["preferred"] is True
-        assert data["locations"][1]["preferred"] is False
         assert data["locations"][0]["web_url"] == "https://example.test/open/Tax/x.pdf"
         assert data["locations"][0]["drive_short_name"] == "main"
         assert data["locations"][0]["file_name"] == "x.pdf"
@@ -1803,9 +1814,10 @@ class TestDocumentLocations:
             "external": False,
             "indexed": False,
             "blocked_operations": [],
-            "duplicate": False,
             "locations": [],
-            "upload": None,
+            "file_operation": None,
+            "deleted_file": None,
+            "on_delete": "keep",
         }
 
     def test_stored_original_with_location_is_not_indexed(

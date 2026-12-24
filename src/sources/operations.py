@@ -2,7 +2,7 @@
 
 Rotating, deleting pages, editing PDFs, removing passwords, merging and
 splitting would turn the original into a new file. Indexed documents keep
-their original in the source, which paperless never writes to, so these
+their original in the source, whose content paperless never changes, so these
 operations are rejected for them with HTTP 400 before anything is queued.
 
 The upstream operations never write to the original anyway: they write a
@@ -62,7 +62,7 @@ def indexed_document_ids(document_ids: Iterable[int]) -> list[int]:
     candidates = Document.global_objects.filter(
         Q(pk__in=ids) | Q(root_document_id__in=ids),
         Q(filename__isnull=True) | Q(filename=""),
-        pk__in=with_locations,
+        Q(pk__in=with_locations) | Q(root_document_id__in=with_locations),
     ).values_list("pk", "root_document_id")
     requested = set(ids)
     return sorted(
@@ -93,9 +93,9 @@ def reject_file_operations(
             {
                 "documents": [
                     _(
-                        "Documents %(ids)s are indexed from a source. Their "
-                        "files are never changed by Paperless, so this "
-                        "operation is not available for them.",
+                        "Documents %(ids)s are indexed from a source. "
+                        "Paperless never changes the content of these files, "
+                        "so this operation is not available for them.",
                     )
                     % {"ids": ", ".join(str(pk) for pk in blocked)},
                 ],

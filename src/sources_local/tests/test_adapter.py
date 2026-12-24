@@ -17,6 +17,7 @@ from sources import conf
 from sources.adapters import ChangeType
 from sources.adapters import SourceItem
 from sources.exceptions import ItemNotFound
+from sources.exceptions import OperationRefused
 from sources.exceptions import SourceUnavailable
 from sources.hashing import hash_file
 from sources.pathrules import InvalidRule
@@ -554,6 +555,33 @@ class TestReadOnlyMount:
         warnings = adapter.warnings()
         assert len(warnings) == 1
         assert str(root) in warnings[0]
+
+    def test_no_warning_if_the_mode_writes(self, root: Path) -> None:
+        for mode in ("upload_only", "move_rename", "move_rename_delete"):
+            assert LocalFolderAdapter(FakeDrive(str(root), mode=mode)).warnings() == []
+
+    def test_mode_that_writes_needs_a_writable_folder(
+        self,
+        root: Path,
+        tmp_path: Path,
+    ) -> None:
+        write(root, "/a.pdf", b"a")
+        upload = tmp_path / "new.pdf"
+        upload.write_bytes(b"new")
+        with readonly_bind_mount(root, tmp_path / "ro") as ro:
+            adapter = LocalFolderAdapter(FakeDrive(str(ro), mode="move_rename"))
+            (warning,) = adapter.warnings()
+            assert "may not write" in warning
+            item = adapter.stat_path("/a.pdf")
+            with pytest.raises(OperationRefused, match="mounted writable"):
+                adapter.move(item, "/", "b.pdf")
+            with pytest.raises(OperationRefused, match="mounted writable"):
+                adapter.move(item, "/New", "a.pdf")
+            with pytest.raises(OperationRefused, match="mounted writable"):
+                adapter.delete(item)
+            with pytest.raises(OperationRefused, match="mounted writable"):
+                adapter.upload("/", "new.pdf", upload)
+        assert [p.name for p in root.iterdir()] == ["a.pdf"]
 
 
 class TestNativePaths:

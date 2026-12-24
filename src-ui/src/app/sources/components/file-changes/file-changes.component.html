@@ -1,0 +1,63 @@
+@if (total()) {
+  <div class="card mb-4 file-changes" [class.border-warning]="summary().waiting">
+    <div class="card-header d-flex align-items-center flex-wrap gap-2">
+      <div class="me-auto">
+        <h5 class="mb-0">
+          <ng-container i18n="@@sources.changes.title">Changes of files in the sources</ng-container>
+          <span class="badge text-bg-secondary ms-2 changes-count">{{ total() }}</span>
+        </h5>
+        @if (summary().waiting) {
+          <div class="small text-muted mt-1 changes-waiting" i18n="@@sources.changes.waiting">More than {{ summary().limit }} files would be renamed or moved. Nothing happens until you confirm it.</div>
+        } @else {
+          <div class="small text-muted mt-1 changes-collected" i18n="@@sources.changes.collected">These files are to be moved once all files of their source are indexed. You can already decide now.</div>
+        }
+        @if (summary().merges) {
+          <div class="small mt-1 changes-merges" i18n="@@sources.changes.merges">Identical files in the target folder: {{ summary().merges }}. Only one file is kept, and the documents are merged.</div>
+        }
+      </div>
+      <button type="button" class="btn btn-sm btn-outline-secondary toggle-changes" (click)="toggle()" [attr.aria-expanded]="open()">
+        <pngx-bs-icon [name]="open() ? 'chevron-down' : 'chevron-right'" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.changes.show">Show files</ng-container>
+      </button>
+      <button type="button" class="btn btn-sm btn-outline-secondary reject-all" [disabled]="busy()" (click)="rejectAll()" i18n="@@sources.changes.reject">Leave as they are</button>
+      <button type="button" class="btn btn-sm btn-primary confirm-all" [disabled]="busy()" (click)="confirmAll()" i18n="@@sources.changes.confirm">Carry out</button>
+    </div>
+    @if (open()) {
+      <ul class="list-group list-group-flush">
+        @for (change of changes(); track change.document) {
+          <li class="list-group-item d-flex align-items-center gap-2 file-change">
+            <div class="me-auto small text-break" style="min-width: 0">
+              <a [routerLink]="['/documents', change.document]" class="fw-semibold">{{ change.title }}</a>
+              <span class="text-muted ms-2 change-source">{{ change.old_drive_name ?? change.drive_name }}</span>
+              @if (change.old_path) {
+                <div class="font-monospace text-muted old-path">{{ change.old_path }}</div>
+              } @else {
+                <div class="text-muted old-path" i18n="@@sources.changes.upload">Stored in Paperless so far</div>
+              }
+              <div class="new-path">
+                → @if (change.kind === 'transfer') {<span class="new-place">{{ change.drive_name }}</span>:}
+                @if (change.kind === 'store') {<span class="new-place">Paperless</span>:}
+                <span class="font-monospace">{{ change.new_path }}</span>
+              </div>
+              @if (change.identical_file) {
+                <div class="identical-file" i18n="@@sources.changes.identical">Same file as {{ change.identical_file }}: only that one is kept.</div>
+              }
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0 reject-change" [disabled]="busy()" (click)="reject({ documents: [change.document] })" title="Leave as it is" i18n-title="@@sources.changes.rejectOne" aria-label="Leave as it is" i18n-aria-label="@@sources.changes.rejectOne">
+              <pngx-bs-icon name="x-lg"></pngx-bs-icon>
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0 confirm-change" [disabled]="busy()" (click)="confirm({ documents: [change.document] })" title="Carry out" i18n-title="@@sources.changes.confirm" aria-label="Carry out" i18n-aria-label="@@sources.changes.confirm">
+              <pngx-bs-icon name="check-lg"></pngx-bs-icon>
+            </button>
+          </li>
+        }
+      </ul>
+      @if (pages() > 1) {
+        <div class="card-footer d-flex justify-content-end align-items-center gap-2">
+          <button type="button" class="btn btn-sm btn-outline-secondary changes-prev" [disabled]="page() <= 1" (click)="load(page() - 1)" aria-label="Previous page" i18n-aria-label="@@sources.problems.previousPage">&laquo;</button>
+          <span class="small changes-page">{{ page() }} / {{ pages() }}</span>
+          <button type="button" class="btn btn-sm btn-outline-secondary changes-next" [disabled]="page() >= pages()" (click)="load(page() + 1)" aria-label="Next page" i18n-aria-label="@@sources.problems.nextPage">&raquo;</button>
+        </div>
+      }
+    }
+  </div>
+}

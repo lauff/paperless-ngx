@@ -1,6 +1,9 @@
-import { LogicalOperator } from 'src/app/components/common/filterable-dropdown/filterable-dropdown.component'
+import { Intersection } from 'src/app/components/common/filterable-dropdown/filterable-dropdown.component'
 import { ToggleableItemState } from 'src/app/components/common/filterable-dropdown/toggleable-dropdown-button/toggleable-dropdown-button.component'
-import { FILTER_HAS_TAGS_ALL } from 'src/app/data/filter-rule-type'
+import {
+  FILTER_HAS_TAGS_ALL,
+  NEGATIVE_NULL_FILTER_VALUE,
+} from 'src/app/data/filter-rule-type'
 import {
   FILTER_IS_INDEXED,
   FILTER_SOURCE_DRIVE_ALL,
@@ -44,27 +47,51 @@ describe('SourceFilterSelectionModel', () => {
     expect(loaded().toRules()).toEqual([])
   })
 
-  it('round-trips "all" selections', () => {
-    const rules = [
-      { rule_type: FILTER_SOURCE_DRIVE_ALL, value: '1' },
-      { rule_type: FILTER_SOURCE_DRIVE_ALL, value: '2' },
-    ]
-    const model = loaded()
-    model.applyRules(rules)
-    expect(model.logicalOperator).toBe(LogicalOperator.And)
-    expect(model.toRules()).toEqual(rules)
-  })
-
-  it('round-trips "any" selections and exclusions', () => {
+  it('round-trips selected sources', () => {
     const rules = [
       { rule_type: FILTER_SOURCE_DRIVE_ANY, value: '1' },
       { rule_type: FILTER_SOURCE_DRIVE_ANY, value: '3' },
-      { rule_type: FILTER_SOURCE_DRIVE_NONE, value: '2' },
     ]
     const model = loaded()
     model.applyRules(rules)
-    expect(model.logicalOperator).toBe(LogicalOperator.Or)
+    expect(model.intersection).toBe(Intersection.Include)
     expect(model.toRules()).toEqual(rules)
+  })
+
+  it('round-trips excluded sources', () => {
+    const rules = [
+      { rule_type: FILTER_SOURCE_DRIVE_NONE, value: '2' },
+      { rule_type: FILTER_SOURCE_DRIVE_NONE, value: '3' },
+    ]
+    const model = loaded()
+    model.applyRules(rules)
+    expect(model.intersection).toBe(Intersection.Exclude)
+    expect(model.toRules()).toEqual(rules)
+    model.applyRules([])
+    expect(model.intersection).toBe(Intersection.Include)
+  })
+
+  it('turns "in all of these sources" into "in any of these" (#188)', () => {
+    const model = loaded()
+    model.applyRules([
+      { rule_type: FILTER_SOURCE_DRIVE_ALL, value: '1' },
+      { rule_type: FILTER_SOURCE_DRIVE_ALL, value: '2' },
+    ])
+    expect(model.toRules()).toEqual([
+      { rule_type: FILTER_SOURCE_DRIVE_ANY, value: '1' },
+      { rule_type: FILTER_SOURCE_DRIVE_ANY, value: '2' },
+    ])
+  })
+
+  it('drops exclusions that add nothing to a selection', () => {
+    const model = loaded()
+    const any = { rule_type: FILTER_SOURCE_DRIVE_ANY, value: '1' }
+    model.applyRules([
+      any,
+      { rule_type: FILTER_SOURCE_DRIVE_NONE, value: '2' },
+      { rule_type: FILTER_IS_INDEXED, value: 'true' },
+    ])
+    expect(model.toRules()).toEqual([any])
   })
 
   it('maps "Not indexed" to is_indexed=false', () => {
@@ -80,7 +107,12 @@ describe('SourceFilterSelectionModel', () => {
   it('maps an excluded "Not indexed" to is_indexed=true', () => {
     const model = loaded()
     model.applyRules([{ rule_type: FILTER_IS_INDEXED, value: 'true' }])
-    expect(model.get(null)).toBe(ToggleableItemState.Excluded)
+    expect(model.intersection).toBe(Intersection.Exclude)
+    expect(model.get(NEGATIVE_NULL_FILTER_VALUE)).toBe(
+      ToggleableItemState.Excluded
+    )
+    expect(model.items[0].name).toBe('Not indexed')
+    expect(model.hasDrives).toBe(true)
     expect(model.toRules()).toEqual([
       { rule_type: FILTER_IS_INDEXED, value: 'true' },
     ])

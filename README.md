@@ -5,19 +5,19 @@
 >
 > Upstream paperless-ngx imports documents and takes ownership of the files. This fork instead **indexes documents where they already are** and keeps your existing folder structure:
 >
-> - **Originals stay untouched.** Paperless never moves, renames or deletes the original files in your sources; you keep managing them as before. OCR archive, thumbnails and search index are stored separately.
+> - **You stay in control of your files.** Sources are read-only by default, and you keep managing the files as before. If you allow it for a source, Paperless stores new documents there and renames or moves files when you change their title or storage path; if you allow that too, deleting a document moves its file to the recycle bin. It never overwrites a file and never changes its content. OCR archive, thumbnails and search index are stored separately.
 > - **REST API compatible** with upstream, so mobile apps and AI tools such as paperless-ai and paperless-gpt keep working.
 > - Follows upstream **releases**; fork changes are kept small and isolated in their own Django apps.
 >
 > Available in the beta:
 >
-> | Source                               | How it is read                                                                                                                                                                                                                                             | Uploads back to the source |
-> | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-> | **Local folders and network shares** | Mounted read-only on the server                                                                                                                                                                                                                            | no                         |
-> | **OneDrive and SharePoint**          | Online through the Microsoft Graph API (personal and business accounts), without a local copy of the library                                                                                                                                               | optional                   |
-> | **Folders on Windows PCs**           | Through the [Windows agent](https://github.com/lauff/paperless-windows-agent), a tray app that connects to Paperless (beta, [installer](https://github.com/lauff/paperless-windows-agent/releases) not code-signed; [setup guide](_fork/WINDOWS_AGENT.md)) | optional, per folder       |
+> | Source                               | How it is read                                                                                                                                                                                                                                             | Uploads, renaming, moving |
+> | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+> | **Local folders and network shares** | Mounted on the server                                                                                                                                                                                                                                      | optional                  |
+> | **OneDrive and SharePoint**          | Online through the Microsoft Graph API (personal and business accounts), without a local copy of the library                                                                                                                                               | optional                  |
+> | **Folders on Windows PCs**           | Through the [Windows agent](https://github.com/lauff/paperless-windows-agent), a tray app that connects to Paperless (beta, [installer](https://github.com/lauff/paperless-windows-agent/releases) not code-signed; [setup guide](_fork/WINDOWS_AGENT.md)) | uploads optional          |
 >
-> [Uploads](_fork/UPLOADS.md) (mobile app, scan, web) are off by default. When enabled, a new document is written to the source once as a new file and never overwrites an existing one.
+> Uploads (mobile app, scan, web) stay in Paperless by default; a storage path can send them to a source: [FILE_OPERATIONS.md](_fork/FILE_OPERATIONS.md).
 >
 > Install with Docker: [DEPLOYMENT.md](_fork/DEPLOYMENT.md) (image `ghcr.io/lauff/paperless-ngx`); the installation steps further down are for upstream. Goals and architecture: [FORK.md](_fork/FORK.md), [ARCHITECTURE.md](_fork/ARCHITECTURE.md). Bugs and plans: [issues](https://github.com/lauff/paperless-ngx/issues). The fork is not affiliated with the paperless-ngx project; please do not report fork issues upstream.
 

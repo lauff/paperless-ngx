@@ -8,9 +8,10 @@ import { User } from 'src/app/data/user'
 import { PermissionsService } from 'src/app/services/permissions.service'
 import { ToastService } from 'src/app/services/toast.service'
 import {
+  DeletedFile,
   DocumentLocation,
   DocumentSources,
-  DocumentUpload,
+  FileOperation,
 } from '../../data/sources'
 import { SourcesService } from '../../services/sources.service'
 import { DocumentLocationsComponent } from './document-locations.component'
@@ -42,42 +43,24 @@ const external: DocumentSources = {
   external: true,
   indexed: true,
   blocked_operations: ['edit_pdf'],
-  duplicate: true,
-  locations: [
-    location(),
-    location({
-      id: 2,
-      drive: 4,
-      drive_name: 'Server',
-      adapter_type: 'local',
-      external_id: 'inode-9',
-      path: '/Copies/invoice.pdf',
-      status: 'unreachable',
-      web_url: null,
-      preferred: false,
-    }),
-  ],
-  upload: null,
+  locations: [location()],
+  file_operation: null,
 }
 
-function upload(overrides: Partial<DocumentUpload> = {}): DocumentSources {
+function planned(overrides: Partial<FileOperation> = {}): DocumentSources {
   return {
-    document: 12,
-    external: false,
-    indexed: false,
-    blocked_operations: [],
-    duplicate: false,
-    locations: [],
-    upload: {
+    ...external,
+    file_operation: {
       status: 'waiting',
-      approval: 'inbox',
-      approved: false,
+      kind: 'move',
+      cause: 'change',
       target: '/business/Invoices/ACME/2026/bill.pdf',
       drive: 3,
       drive_name: 'Business',
       error: '',
       attempts: 0,
-      uploaded_at: null,
+      finished_at: null,
+      can_retry: false,
       ...overrides,
     },
   }
@@ -115,36 +98,40 @@ describe('DocumentLocationsComponent', () => {
 
   afterEach(() => TestBed.inject(NgbModal).dismissAll())
 
-  it('lists all locations of a duplicate with links and status', () => {
+  it('shows the file with a link', () => {
     setup(false)
     expect(service.documentSources).toHaveBeenCalledWith(12)
     const items = fixture.debugElement.queryAll(By.css('.location'))
-    expect(items).toHaveLength(2)
-    expect(fixture.nativeElement.textContent).toContain('Original in 2 places')
-    expect(fixture.debugElement.query(By.css('.duplicate-note'))).not.toBeNull()
-    expect(items[0].query(By.css('.preferred'))).not.toBeNull()
+    expect(items).toHaveLength(1)
+    expect(fixture.nativeElement.textContent).toContain('Original in a source')
     const link = items[0].query(By.css('.open-location')).nativeElement
     expect(link.getAttribute('href')).toBe('https://onedrive.test/invoice')
     expect(link.textContent).toContain('Open in OneDrive')
-    expect(items[1].query(By.css('.open-location'))).toBeNull()
-    expect(
-      items[1].query(By.css('.location-status')).nativeElement.textContent
-    ).toContain('unreachable')
+    expect(items[0].query(By.css('.location-status'))).toBeNull()
     // ignoring is for admins only
     expect(fixture.debugElement.query(By.css('.ignore-location'))).toBeNull()
   })
 
-  it('shows a single location without duplicate note', () => {
+  it('shows the status of a file that cannot be read', () => {
     setup(
-      false,
+      true,
       of({
         ...external,
-        duplicate: false,
-        locations: [location({ adapter_type: 'local' })],
+        locations: [
+          location({
+            adapter_type: 'local',
+            status: 'unreachable',
+            web_url: null,
+          }),
+        ],
       })
     )
-    expect(fixture.nativeElement.textContent).toContain('Original in a source')
-    expect(fixture.debugElement.query(By.css('.duplicate-note'))).toBeNull()
+    const item = fixture.debugElement.query(By.css('.location'))
+    expect(item.query(By.css('.open-location'))).toBeNull()
+    expect(
+      item.query(By.css('.location-status')).nativeElement.textContent
+    ).toContain('unreachable')
+    expect(item.query(By.css('.ignore-location'))).toBeNull()
     expect(component.openLabel(location({ adapter_type: 'local' }))).toBe(
       'Open in source'
     )
@@ -158,9 +145,8 @@ describe('DocumentLocationsComponent', () => {
         external: false,
         indexed: false,
         blocked_operations: [],
-        duplicate: false,
         locations: [],
-        upload: null,
+        file_operation: null,
       })
     )
     expect(fixture.nativeElement.textContent.trim()).toBe('')
@@ -186,7 +172,7 @@ describe('DocumentLocationsComponent', () => {
     const ignore = jest.spyOn(service, 'ignore').mockReturnValue(of(null))
     const info = jest.spyOn(TestBed.inject(ToastService), 'showInfo')
     const buttons = fixture.debugElement.queryAll(By.css('.ignore-location'))
-    expect(buttons).toHaveLength(1) // only present locations
+    expect(buttons).toHaveLength(1)
     buttons[0].nativeElement.click()
     expect(modal.componentInstance.message).toContain('stays untouched')
     modal.componentInstance.confirmClicked.emit()
@@ -211,113 +197,137 @@ describe('DocumentLocationsComponent', () => {
     expect(modal.componentInstance.buttonsEnabled()).toBe(true)
   })
 
-  it('shows the target of a waiting upload with the inbox hint', () => {
-    setup(false, of(upload()))
-    const card = fixture.debugElement.query(By.css('.sources-document-upload'))
-    expect(card).not.toBeNull()
-    expect(card.nativeElement.textContent).toContain('Upload to a source')
-    expect(
-      card.query(By.css('.upload-target')).nativeElement.textContent
-    ).toContain('/business/Invoices/ACME/2026/bill.pdf')
-    expect(
-      card.query(By.css('.upload-status')).nativeElement.textContent
-    ).toContain('waiting for approval')
-    expect(
-      card.query(By.css('.upload-hint')).nativeElement.textContent
-    ).toContain('no inbox tag is left')
-    expect(
-      card.query(By.css('.approve-upload')).nativeElement.textContent
-    ).toContain('Upload now')
-    // no locations yet
-    expect(fixture.debugElement.query(By.css('.location'))).toBeNull()
-  })
+  const text = (css: string): string | undefined =>
+    fixture.debugElement.query(By.css(css))?.nativeElement.textContent.trim()
 
-  it('shows the manual hint and the error of a failed target', () => {
-    setup(false, of(upload({ approval: 'manual' })))
-    expect(
-      fixture.debugElement.query(By.css('.upload-hint')).nativeElement
-        .textContent
-    ).toContain('after approval')
-    ;(service.documentSources as jest.Mock).mockReturnValue(
-      of(upload({ status: 'failed', target: null, error: 'No storage path' }))
-    )
-    fixture.componentRef.setInput('documentId', 13)
-    fixture.detectChanges()
-    expect(
-      fixture.debugElement.query(By.css('.upload-error')).nativeElement
-        .textContent
-    ).toContain('No storage path')
-    expect(fixture.debugElement.query(By.css('.upload-target'))).toBeNull()
-    expect(
-      fixture.debugElement.query(By.css('.approve-upload')).nativeElement
-        .textContent
-    ).toContain('Try again')
-  })
-
-  it.each(['queued', 'uploading'] as const)(
-    'shows a %s upload without actions',
-    (status) => {
-      setup(false, of(upload({ status, approved: true })))
-      expect(
-        fixture.debugElement.query(By.css('.upload-status')).nativeElement
-          .textContent
-      ).toContain(status)
-      expect(fixture.debugElement.query(By.css('.approve-upload'))).toBeNull()
-      expect(fixture.debugElement.query(By.css('.upload-hint'))).toBeNull()
+  it.each([
+    ['waiting', 'move', 'change', 'waiting', 'no inbox tag is left'],
+    ['waiting', 'upload', 'change', 'waiting', 'stored in the source'],
+    ['confirm', 'move', 'change', 'waiting', 'administrator'],
+    ['collected', 'move', 'indexing', 'planned', 'are indexed'],
+    ['collected', 'move', 'change', 'planned', undefined],
+    ['queued', 'move', 'change', 'planned', undefined],
+    ['running', 'move', 'change', 'running', undefined],
+    ['refused', 'move', 'change', 'only in Paperless', 'keeps its name'],
+    ['refused', 'upload', 'change', 'only in Paperless', 'stays in Paperless'],
+    ['failed', 'move', 'change', 'not possible', undefined],
+    ['running', 'transfer', 'change', 'running', undefined],
+    ['queued', 'store', 'change', 'planned', undefined],
+  ] as const)(
+    'explains the state %s (%s, %s)',
+    (status, kind, cause, label, hint) => {
+      setup(false, of(planned({ status, kind, cause })))
+      expect(text('.operation-status')).toBe(label)
+      expect(text('.operation-target')).toContain(
+        '/business/Invoices/ACME/2026/bill.pdf'
+      )
+      if (hint) expect(text('.operation-hint')).toContain(hint)
+      else expect(text('.operation-hint')).toBeUndefined()
+      expect(text('.sources-file-operation')).toContain(
+        {
+          upload: 'Upload to a source',
+          move: 'Rename or move the file',
+          transfer: 'Move the file to another source',
+          store: 'Move the file into Paperless',
+        }[kind]
+      )
+      expect(text('.retry-operation')).toBeUndefined()
+      expect(text('.location')).toContain('/Tax/2024/invoice.pdf')
     }
   )
 
-  it('does not offer approval without a target', () => {
-    setup(false, of(upload({ target: null })))
-    expect(component.canApprove()).toBe(false)
-  })
-
-  it('hides the upload card once the upload is done', () => {
+  it('shows the error of an invalid target', () => {
     setup(
       false,
-      of({
-        ...external,
-        upload: upload({ status: 'done', approved: true }).upload,
-      })
+      of(planned({ status: 'failed', target: null, error: 'No file name' }))
     )
-    expect(
-      fixture.debugElement.query(By.css('.sources-document-upload'))
-    ).toBeNull()
-    expect(fixture.debugElement.queryAll(By.css('.location'))).toHaveLength(2)
+    expect(text('.operation-error')).toBe('No file name')
+    expect(text('.operation-target')).toBeUndefined()
   })
 
-  it('approves an upload and reloads', () => {
-    setup(false, of(upload()))
-    const approve = jest
-      .spyOn(service, 'approveUpload')
-      .mockReturnValue(of(upload({ status: 'queued' }).upload))
-    const info = jest.spyOn(TestBed.inject(ToastService), 'showInfo')
-    fixture.debugElement.query(By.css('.approve-upload')).nativeElement.click()
-    expect(approve).toHaveBeenCalledWith(12)
-    expect(info).toHaveBeenCalled()
+  it('hides the card once the file is at its place', () => {
+    setup(false, of(planned({ status: 'done' })))
+    expect(text('.sources-file-operation')).toBeUndefined()
+    expect(text('.location')).toBeDefined()
+  })
+
+  it('tries again and reloads', () => {
+    setup(false, of(planned({ status: 'refused', can_retry: true })))
+    const retry = jest
+      .spyOn(service, 'retryFileOperation')
+      .mockReturnValue(of(null))
+    fixture.debugElement.query(By.css('.retry-operation')).nativeElement.click()
+    expect(retry).toHaveBeenCalledWith(12)
     expect(service.documentSources).toHaveBeenCalledTimes(2)
-    expect(component.approving()).toBe(false)
+    expect(component.retrying()).toBe(false)
   })
 
-  it('reports a failed approval', () => {
-    setup(false, of(upload()))
+  it('reports a failed retry', () => {
+    setup(false, of(planned({ status: 'failed', can_retry: true })))
     jest
-      .spyOn(service, 'approveUpload')
+      .spyOn(service, 'retryFileOperation')
       .mockReturnValue(throwError(() => ({ status: 403 })))
     const error = jest.spyOn(TestBed.inject(ToastService), 'showError')
-    component.approveUpload()
+    component.retry()
     expect(error).toHaveBeenCalled()
-    expect(component.approving()).toBe(false)
+    expect(component.retrying()).toBe(false)
   })
 
-  it('does not approve without a document id', () => {
-    setup(false, of(upload()))
-    const approve = jest.spyOn(service, 'approveUpload')
+  it('does not try again without a document id', () => {
+    setup(false, of(planned({ status: 'failed' })))
+    const retry = jest.spyOn(service, 'retryFileOperation')
     fixture.componentRef.setInput('documentId', undefined)
     fixture.detectChanges()
-    component.approveUpload()
-    expect(approve).not.toHaveBeenCalled()
-    expect(component.uploadPending()).toBe(false)
-    expect(component.canApprove()).toBe(false)
+    component.retry()
+    expect(retry).not.toHaveBeenCalled()
+    expect(component.operation()).toBeNull()
+  })
+
+  describe('file of a restored document', () => {
+    const deleted = (overrides: Partial<DeletedFile> = {}) =>
+      of({
+        ...external,
+        external: false,
+        locations: [],
+        deleted_file: {
+          status: 'failed',
+          place: 'recycle_bin',
+          path: '/Tax/a.pdf',
+          error: 'from the server',
+          can_retry: true,
+          ...overrides,
+        } as DeletedFile,
+      })
+
+    it('has to be restored by hand', () => {
+      setup(false, deleted())
+      expect(text('.deleted-path')).toBe('/Tax/a.pdf')
+      expect(text('.deleted-hint')).toContain('has to be restored there')
+      const retry = jest
+        .spyOn(service, 'retryDeletedFile')
+        .mockReturnValue(of(null))
+      fixture.debugElement.query(By.css('.retry-deleted')).nativeElement.click()
+      expect(retry).toHaveBeenCalledWith(12)
+      expect(service.documentSources).toHaveBeenCalledTimes(2)
+    })
+
+    it('is gone', () => {
+      setup(false, deleted({ place: 'gone', can_retry: false }))
+      expect(text('.deleted-hint')).toContain('deleted for good')
+      expect(text('.retry-deleted')).toBeUndefined()
+    })
+
+    it('is coming back or failed for another reason', () => {
+      setup(false, deleted({ status: 'queued', error: 'offline' }))
+      expect(text('.sources-deleted-file')).toContain('is being restored')
+      expect(text('.deleted-hint')).toBe('offline')
+      expect(
+        component.deletedHint({
+          status: 'failed',
+          place: 'trash_folder',
+          error: 'x',
+        } as DeletedFile)
+      ).toBe('x')
+    })
   })
 })

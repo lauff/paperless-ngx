@@ -22,7 +22,9 @@ class LocalHarness(AdapterHarness):
         self.mount = root
         self.base = root / root_path.lstrip("/")
         self.base.mkdir(parents=True, exist_ok=True)
-        self.adapter = LocalFolderAdapter(FakeDrive(str(root), root_path))
+        self.adapter = LocalFolderAdapter(
+            FakeDrive(str(root), root_path, mode="upload_only"),
+        )
 
     def _p(self, path: str) -> Path:
         return self.base / path.lstrip("/")

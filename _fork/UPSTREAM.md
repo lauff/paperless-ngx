@@ -21,11 +21,12 @@ git fetch origin
 git checkout -B main origin/main
 git merge --no-ff origin/dev -m "Release v3.6.3-fork.N"
 echo v3.6.3-fork.N > _fork/RELEASE
-git add _fork/RELEASE && git commit --amend --no-edit   # the version change is part of the release merge
+# optional: write _fork/release-notes/v3.6.3-fork.N.md
+git add _fork/ && git commit --amend --no-edit   # part of the release merge
 git push origin main
 ```
 
-The workflow checks the format (`vX.Y.Z-fork.N`) and runs all tests once on the pushed commit: backend, live, frontend, lint and touch points, without path filters. `dev` itself has no test runs, so this is the first complete run of the merged state; it takes about 10-15 minutes. Only if everything is green, the workflow creates the tag and a GitHub pre-release with generated notes. Then it calls `fork-docker-image.yml`, which pushes `ghcr.io/lauff/paperless-ngx:v3.6.3-fork.N`, `:latest` and `:sha-<short>`. If the tag already exists, the workflow stops without running or changing anything: an existing tag is never moved or overwritten. The version file only ever changes on `main`; `dev` keeps whatever value it had, so merging `dev` into `main` never touches it.
+The workflow checks the format (`vX.Y.Z-fork.N`) and runs all tests once on the pushed commit: backend, live, frontend, lint and touch points, without path filters. `dev` itself has no test runs, so this is the first complete run of the merged state; it takes about 10-15 minutes. Only if everything is green, the workflow creates the tag and a GitHub pre-release with generated notes. Hand-written notes for the owner (steps before the update, settings to keep, what is not yet tested) go into `_fork/release-notes/<tag>.md`, committed with the release merge; the workflow puts them above the generated notes. Claude sessions cannot edit a release afterwards. Then it calls `fork-docker-image.yml`, which pushes `ghcr.io/lauff/paperless-ngx:v3.6.3-fork.N`, `:latest` and `:sha-<short>`. If the tag already exists, the workflow stops without running or changing anything: an existing tag is never moved or overwritten. The version file only ever changes on `main`; `dev` keeps whatever value it had, so merging `dev` into `main` never touches it.
 
 **If the tests are red,** nothing is published and `main` holds an untagged commit. For a flaky test or a runner problem, use "Re-run failed jobs" on that run: the release continues where it stopped. For a real failure, fix it in `dev` with a PR and merge `dev` into `main` again. `_fork/RELEASE` keeps the version, because its tag does not exist yet, and the push starts the release again. Never push the fix directly to `main`.
 
@@ -130,20 +131,21 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `.github/workflows/ci-static-analysis.yml` | 5 | Push runs only on `dev`; skip documentation-only changes |
 | `.github/workflows/codeql-analysis.yml` | 5 | Push runs only on `dev`; skip documentation-only changes |
 | `README.md` | 1 | Fork preface at the top |
-| `src/documents/consumer.py` | 13 | Index-only: do not store the original (begin/end block), create the `DocumentLocation`, duplicates become locations, a generic detected type of an indexed file falls back to its extension; safety net: never delete an input file inside a source folder |
+| `src/documents/consumer.py` | 13 | Index-only: do not store the original (begin/end block), create the `DocumentLocation`, no check for duplicates because every file in a source is a document of its own (#188), a generic detected type of an indexed file falls back to its extension; safety net: never delete an input file inside a source folder |
 | `src/paperless/parsers/tesseract.py` | 4 | CMYK images are parsed from a temporary RGB copy (`sources.cmyk`), OCRmyPDF rejects them (#158) |
 | `src/documents/data_models.py` | 2 | `ConsumableDocument.source_location` for index-only consumption |
 | `src/documents/tasks.py` | 10 | Validate index-only requests, skip barcode splitting and collation; reprocess reads the original via `local_original` |
-| `src/documents/views.py` | 18 | Metadata, email and download/preview read originals of indexed documents from their source (`local_original`, `open_original`, `original_size`, `Content-Length`); page/file operations on indexed documents are rejected (`reject_file_operations`); OCR zone replacement and "Remove all whitespace" (#162) |
+| `src/documents/bulk_edit.py` | 2 | Deleting documents also deletes their files if the source allows it (`deletes_files`, #194) |
+| `src/documents/views.py` | 23 | Deleting a document also deletes its file if the source allows it (`deletes_files`, #194); metadata, email and download/preview read originals of indexed documents from their source (`local_original`, `open_original`, `original_size`, `Content-Length`); page/file operations on indexed documents are rejected (`reject_file_operations`); changes to storage paths that lead into a source need access to it (`check_path_change`, #187); OCR zone replacement and "Remove all whitespace" (#162) |
 | `src/documents/bulk_download.py` | 4 | Bulk download reads originals via `local_original` |
 | `src/documents/management/commands/document_thumbnails.py` | 5 | Thumbnail regeneration reads originals via `local_original`, releases them per document |
-| `src/documents/workflows/actions.py` | 5 | Email and webhook actions attach the original of indexed documents |
+| `src/documents/workflows/actions.py` | 7 | Email and webhook actions attach the original of indexed documents; the trash action also deletes the file if the source allows it (`deletes_files`, #194) |
 | `src/paperless_testing/migrations.py` | 2 | Test infrastructure: migration tests recreate the `ApplicationConfiguration` singleton after their flush, so later tests on the same worker find it (#145) |
 | `src/documents/zone_ocr.py` | 8 | Zone OCR falls back to the original of indexed documents; OCR zone replacement and "Remove all whitespace" (#162) |
 | `src/documents/sanity_checker.py` | 4 | Check the source locations of indexed documents instead of a stored original; location/trash consistency |
-| `src/documents/signals/handlers.py` | 5 | Do not move a (non-existent) original to `EMPTY_TRASH_DIR` for indexed documents; never move or delete a file inside a source folder (safety net) |
+| `src/documents/signals/handlers.py` | 9 | Do not move a (non-existent) original to `EMPTY_TRASH_DIR` for indexed documents; never move or delete a file inside a source folder (safety net); task list entries of indexed files show the name of the original (#185) |
 | `src/documents/file_handling.py` | 3 | Safety net: never create or remove directories inside a source folder |
-| `src/documents/file_moves.py` | 2 | Safety net: never move files from or into a source folder |
+| `src/documents/file_moves.py` | 4 | Every change of a document may change the target of its file in a source (#191); safety net: this code never moves files from or into a source folder |
 | `.github/workflows/issue-bot.yml` | 1 | Skip upstream issue bot |
 | `.github/workflows/pr-bot.yml` | 2 | Skip anti-slop auto-close and PR bot |
 | `.github/workflows/project-actions.yml` | 1 | Skip release-drafter labeling |
@@ -151,27 +153,33 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src-ui/src/app/app-routing.module.ts` | 2 | Route `/sources` (import + spread of `SOURCES_ROUTES`) |
 | `src-ui/src/app/components/app-frame/app-frame.component.html` | 2 | Sidebar entry "Sources" for admins and owners of a source (begin/end comments) |
 | `src-ui/src/app/components/app-frame/app-frame.component.ts` | 4 | Sidebar shows the fork version (import, `versionString`); who gets the "Sources" entry (import, service) |
-| `src-ui/src/app/components/document-detail/document-detail.component.ts` | 5 | Import the embedded locations component; source state service (import, inject); delete dialog notes that the original stays in the source |
+| `src-ui/src/app/components/document-detail/document-detail.component.ts` | 5 | Import the embedded locations component; source state service (import, inject); delete dialog notes what happens to the original in the source |
 | `src-ui/src/app/components/document-detail/document-detail.component.html` | 5 | Embed `pngx-sources-document-locations` in the details tab; disable PDF editor and remove password for indexed documents (two begin/end blocks) |
 | `src-ui/angular.json` | 0 | Load the fork's German strings (`src/locale/fork/messages.de_DE.xlf`) next to upstream's for `de-DE`; JSON has no comments |
-| `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.ts` | 2 | Selection check service (import, inject) |
-| `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.html` | 3 | Check the selection when the actions menu opens; disable rotate, merge and merge as versions for indexed documents (begin/end block) |
+| `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.ts` | 4 | Selection check service (import, inject); `getSelectionQuery` is not private, because the template opens "Move to storage path" with it (#195); delete dialog notes which files in the sources are deleted as well (#194) |
+| `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.spec.ts` | 2 | Test: the delete dialog asks about files in the sources (#194) |
+| `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.html` | 3 | Check the selection when the actions menu opens; disable rotate, merge and merge as versions for indexed documents, offer "Move to storage path" (begin/end block) |
 | `src/documents/filters.py` | 2 | Source filters on `/api/documents/` (`SourceDocumentFilterSet` as base class, #142) |
 | `src/documents/serialisers.py` | 10 | Saved views accept the fork's source filter rule types (`add_source_rule_types`, no model change); OCR zone replacement and "Remove all whitespace" (#162) |
 | `src-ui/src/app/data/filter-rule-type.ts` | 2 | Append the fork's source filter rule types (`SOURCES_FILTER_RULE_TYPES`) |
 | `src-ui/src/app/components/document-list/filter-editor/filter-editor.component.ts` | 6 | Source filter dropdown (imports, component, selection model, rules from/to the model) |
 | `src-ui/src/app/components/document-list/filter-editor/filter-editor.component.html` | 1 | Embed `pngx-sources-filter-dropdown` in the filter bar |
 | `src/documents/management/commands/document_exporter.py` | 15 | Export the sources tables (without credentials and sync cursors); indexed documents get a reference instead of an original, `--include-external-originals` fetches them (`sources.export`) |
-| `src/documents/management/commands/document_importer.py` | 15 | Accept indexed documents without original; `--store-external-originals`; list accounts that must sign in again |
+| `src/documents/management/commands/document_importer.py` | 16 | Accept indexed documents without original; `--store-external-originals`; list accounts that must sign in again; adapt data of older versions (`after_import`) |
 | `docs/usage.md` | 0 | Document the OCR zone replacement and "Remove all whitespace" (#162); no marker, it would show up in the docs source |
 | `src-ui/src/app/components/manage/ocr-templates/ocr-template-editor/ocr-template-editor.component.html` | 2 | OCR zone replacement and "Remove all whitespace" (#162) |
 | `src-ui/src/app/components/manage/ocr-templates/ocr-template-editor/ocr-template-editor.component.spec.ts` | 2 | Tests: OCR zone replacement and "Remove all whitespace" (#162) |
 | `src-ui/src/app/components/manage/ocr-templates/ocr-template-editor/ocr-template-editor.component.ts` | 4 | OCR zone replacement and "Remove all whitespace" (#162) |
+| `src-ui/src/app/components/common/edit-dialog/storage-path-edit-dialog/storage-path-edit-dialog.component.html` | 1 | Storage location field (`pngx-sources-storage-location`) |
+| `src-ui/src/app/components/common/edit-dialog/storage-path-edit-dialog/storage-path-edit-dialog.component.ts` | 5 | Storage location field (imports, component, form control); save through `LocatedStoragePathService` |
+| `src-ui/src/app/components/manage/document-attributes/management-list/storage-path-list/storage-path-list.component.ts` | 5 | Column with the storage location (import, two begin/end blocks) |
 | `src-ui/src/app/data/ocr-template.ts` | 3 | OCR zone replacement and "Remove all whitespace" (#162) |
 | `src/documents/migrations/0032_ocrtemplatezone_validation_replacement_and_more.py` | 1 | Migration for the OCR zone replacement and "Remove all whitespace" (#162); see [below](#changes-offered-to-upstream) if upstream releases another `0032` |
 | `src/documents/models.py` | 3 | OCR zone replacement and "Remove all whitespace" (#162) |
 | `src/documents/regex.py` | 2 | OCR zone replacement and "Remove all whitespace" (#162) |
 | `src/documents/tests/test_api_ocr_templates.py` | 4 | Tests: OCR zone replacement and "Remove all whitespace" (#162) |
+| `src/documents/tests/test_management_exporter.py` | 1 | Tests: independent of the tests that ran before |
+| `src/paperless/tests/settings/test_db_cache.py` | 2 | Tests: unload the read cache afterwards |
 | `src/documents/tests/test_regex.py` | 3 | Tests: OCR zone replacement and "Remove all whitespace" (#162) |
 | `src/documents/tests/test_zone_ocr.py` | 6 | Tests: OCR zone replacement and "Remove all whitespace" (#162) |
 

@@ -49,8 +49,7 @@ class Server {
       if (path === 'drives/10/removal/')
         return json({
           documents_only_here: 128,
-          documents_elsewhere: 3,
-          documents_stored: 0,
+          documents_stored: 3,
           can_delete_documents: true,
         })
       if (path === 'drives/10/' && route.request().method() === 'DELETE') {
@@ -77,7 +76,7 @@ test('removes a source together with its documents', async ({ page }) => {
   await expect(dialog.locator('.only-here')).toContainText('128')
   await expect(dialog.locator('.kept')).toContainText('3')
   const option = dialog.getByRole('checkbox', {
-    name: 'Also delete the documents that exist only there',
+    name: 'Also delete these documents',
   })
   await expect(option).not.toBeChecked()
 

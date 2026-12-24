@@ -200,6 +200,7 @@ class TestHandshake:
             "share_id": "s-docs",
             "state": "enabled",
             "drive_id": enabled.pk,
+            "mode": "upload_only",
         }
         assert agent.hints == {"s-docs": {"exclude": ["**/*.mp4"]}}
 

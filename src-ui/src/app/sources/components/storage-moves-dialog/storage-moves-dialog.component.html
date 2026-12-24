@@ -1,0 +1,74 @@
+<div class="modal-header">
+  <h4 class="modal-title" i18n="@@sources.moves.title">Move files to their storage path</h4>
+  <button type="button" class="btn-close" aria-label="Close" i18n-aria-label="@@sources.close" (click)="activeModal.dismiss()"></button>
+</div>
+<div class="modal-body">
+  @if (plan(); as plan) {
+    @if (plan.moves.length) {
+      <p class="mb-2 moves-count" i18n="@@sources.moves.count">Files that are renamed or moved: {{ plan.moves.length }}. No file is overwritten; if a name is taken, a number is added to it.</p>
+      @if (merges()) {
+        <p class="mb-2 moves-merges" i18n="@@sources.moves.merges">Identical files in the target folder: {{ merges() }}. Only one file is kept, and the documents are merged.</p>
+      }
+      @if (plan.needs_confirmation) {
+        <div class="alert alert-warning py-2 moves-confirm" i18n="@@sources.moves.needsConfirmation">Because many files are affected, an administrator has to confirm this on the Sources page.</div>
+      }
+      <ul class="list-group mb-3">
+        @for (move of moves(); track move.document) {
+          <li class="list-group-item small text-break planned-move">
+            <span class="fw-semibold">{{ move.title }}</span>
+            <div class="text-muted old-path">
+              @if (move.old_drive_name) {
+                {{ move.old_drive_name }}: <span class="font-monospace">{{ move.old_path }}</span>
+              } @else {
+                <ng-container i18n="@@sources.changes.upload">Stored in Paperless so far</ng-container>
+              }
+            </div>
+            <div class="new-path">→ {{ move.drive_name ?? 'Paperless' }}: <span class="font-monospace">{{ move.new_path }}</span></div>
+            @if (move.identical_file) {
+              <div class="identical-file" i18n="@@sources.changes.identical">Same file as {{ move.identical_file }}: only that one is kept.</div>
+            }
+            @if (move.waiting) {
+              <div class="text-muted waits" i18n="@@sources.operation.hintInbox">The file is renamed or moved as soon as no inbox tag is left.</div>
+            }
+          </li>
+        }
+      </ul>
+      @if (moves().length < plan.moves.length) {
+        <button type="button" class="btn btn-sm btn-link mb-3 more-moves" (click)="showMoreMoves()" i18n="@@sources.moves.more">Show more</button>
+      }
+    } @else {
+      <p class="no-moves" i18n="@@sources.moves.none">There is nothing to move.</p>
+    }
+    @if (plan.in_place) {
+      <p class="small text-muted in-place" i18n="@@sources.moves.inPlace">Already in their place: {{ plan.in_place }}</p>
+    }
+    @if (plan.refused.length) {
+      <h6 class="refused-title" i18n="@@sources.moves.refused">Files that stay where they are: {{ plan.refused.length }}</h6>
+      <ul class="list-group">
+        @for (file of refused(); track file.document) {
+          <li class="list-group-item small text-break refused-file">
+            <span class="fw-semibold">{{ file.title }}</span>
+            <div class="font-monospace text-muted">{{ file.path }}</div>
+            <div class="reason">{{ file.reason }}</div>
+          </li>
+        }
+      </ul>
+      @if (refused().length < plan.refused.length) {
+        <button type="button" class="btn btn-sm btn-link more-refused" (click)="showMoreRefused()" i18n="@@sources.moves.more">Show more</button>
+      }
+    }
+  } @else if (error()) {
+    <div class="alert alert-danger mb-0 preview-failed" i18n="@@sources.moves.previewFailed">The preview could not be loaded.</div>
+  } @else {
+    <div class="d-flex align-items-center gap-2">
+      <span class="spinner-border spinner-border-sm" role="status"></span>
+      <ng-container i18n="@@sources.moves.loading">Checking where the files belong…</ng-container>
+    </div>
+  }
+</div>
+<div class="modal-footer">
+  <button type="button" class="btn btn-outline-secondary" (click)="activeModal.dismiss()" i18n="@@sources.cancel">Cancel</button>
+  <button type="button" class="btn btn-primary start-moves" [disabled]="busy() || !plan()?.moves.length" (click)="start()">
+    <pngx-bs-icon name="folder" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.moves.start">Move files</ng-container>
+  </button>
+</div>

@@ -99,6 +99,17 @@ describe('SourcesService', () => {
       .flush([])
   })
 
+  it('reads and changes storage locations', () => {
+    service.storagePathTargets().subscribe()
+    expect(http.expectOne(`${base}storage-paths/`).request.method).toBe('GET')
+    service
+      .updateStoragePathTarget(5, { location: 'source', drive: 4 })
+      .subscribe()
+    const req = http.expectOne(`${base}storage-paths/5/`)
+    expect(req.request.method).toBe('PATCH')
+    expect(req.request.body).toEqual({ location: 'source', drive: 4 })
+  })
+
   it('manages drives', () => {
     service
       .createDrive({
@@ -221,9 +232,54 @@ describe('SourcesService', () => {
     expect(http.expectOne(`${base}ignored/9/`).request.method).toBe('DELETE')
     service.documentSources(12).subscribe()
     http.expectOne(`${base}documents/12/`).flush({})
-    service.approveUpload(12).subscribe()
-    const approve = http.expectOne(`${base}documents/12/upload/`)
-    expect(approve.request.method).toBe('POST')
-    approve.flush({})
+    service.retryFileOperation(12).subscribe()
+    const retry = http.expectOne(`${base}documents/12/file-operation/retry/`)
+    expect(retry.request.method).toBe('POST')
+    retry.flush({})
+  })
+
+  it('lists and decides large changes of files', () => {
+    service.fileChangeSummary().subscribe()
+    http.expectOne(`${base}file-changes/summary/`).flush({})
+    service.listFileChanges(2, 25).subscribe()
+    http.expectOne(`${base}file-changes/?page=2&page_size=25`).flush({})
+    service.confirmFileChanges({ all: true }).subscribe()
+    const confirm = http.expectOne(`${base}file-changes/confirm/`)
+    expect(confirm.request.body).toEqual({ all: true })
+    confirm.flush({ count: 1 })
+    service.rejectFileChanges({ documents: [3] }).subscribe()
+    const reject = http.expectOne(`${base}file-changes/reject/`)
+    expect(reject.request.body).toEqual({ documents: [3] })
+    reject.flush({ count: 1 })
+  })
+
+  it('lists and decides files of deleted documents', () => {
+    service.fileDeletionSummary().subscribe()
+    http.expectOne(`${base}file-deletions/summary/`).flush({})
+    service.listFileDeletions('failed', 2, 25).subscribe()
+    http
+      .expectOne(`${base}file-deletions/?status=failed&page=2&page_size=25`)
+      .flush({})
+    for (const decision of ['confirm', 'reject', 'retry', 'dismiss'] as const) {
+      service.decideFileDeletions(decision, { documents: [3] }).subscribe()
+      const request = http.expectOne(`${base}file-deletions/${decision}/`)
+      expect(request.request.body).toEqual({ documents: [3] })
+      request.flush({ count: 1 })
+    }
+    service.retryDeletedFile(12).subscribe()
+    const retry = http.expectOne(`${base}documents/12/deleted-file/retry/`)
+    expect(retry.request.method).toBe('POST')
+    retry.flush({})
+  })
+
+  it('previews and starts moving files to their storage path', () => {
+    service.previewStorageMoves({ all: true, filters: {} }).subscribe()
+    const preview = http.expectOne(`${base}storage-moves/preview/`)
+    expect(preview.request.body).toEqual({ all: true, filters: {} })
+    preview.flush({})
+    service.moveToStoragePath([3]).subscribe()
+    const start = http.expectOne(`${base}storage-moves/`)
+    expect(start.request.body).toEqual({ documents: [3] })
+    start.flush({})
   })
 })

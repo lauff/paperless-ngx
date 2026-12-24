@@ -463,6 +463,10 @@ class GraphMock:
         self.sites: list[FakeSite] = []
         self.requests: list[httpx.Request] = []
         self._injections: list[Injection] = []
+        #: IDs of files that are checked out or open.
+        self.locked: set[str] = set()
+        #: Items deleted through Graph.
+        self.recycled: list[FakeItem] = []
         self._sessions: dict[str, UploadSession] = {}
         #: Change notification subscriptions by ID (``/subscriptions``).
         self.subscriptions: dict[str, dict[str, Any]] = {}
@@ -801,6 +805,8 @@ class GraphMock:
                 200,
                 json={"value": [d.drive_json() for d in site.drives]},
             )
+        if m := re.fullmatch(r"/me/drive/items/([^/]+)/restore", path):
+            return self._restore(request, account.drive, m.group(1))
         m = re.fullmatch(r"/(?:me/drive|drives/(?P<drive>[^/]+))(?P<rest>.*)", path)
         if not m:
             return _error(400, "invalidRequest", f"unsupported path {path}")
@@ -896,6 +902,10 @@ class GraphMock:
             return _error(404, "itemNotFound", "The resource could not be found.")
         if suffix == "" and method == "GET":
             return httpx.Response(200, json=drive.item_json(item, download_url=True))
+        if suffix == "" and method in {"PATCH", "DELETE"}:
+            return self._change(request, drive, item)
+        if suffix == "/children" and method == "POST":
+            return self._create_folder(request, drive, item)
         if suffix == "/children" and method == "GET":
             children = [
                 c
@@ -913,6 +923,71 @@ class GraphMock:
         if suffix == "/delta" and method == "GET":
             return self._delta(request, drive, item, query)
         return _error(400, "invalidRequest", f"unsupported {method} {rest}")
+
+    def _restore(
+        self,
+        request: httpx.Request,
+        drive: FakeGraphDrive,
+        item_id: str,
+    ) -> httpx.Response:
+        if drive.drive_type != "personal":
+            return _error(400, "notSupported", "Only for OneDrive Personal.")
+        item = next((i for i in self.recycled if i.id == item_id), None)
+        if item is None:
+            return _error(404, "itemNotFound", "not in the recycle bin")
+        body = json.loads(request.content or b"{}")
+        item.parent_id = body["parentReference"]["id"]
+        item.name = body["name"]
+        item.deleted = False
+        item.version += 1
+        self.recycled.remove(item)
+        drive._touch(item)
+        return httpx.Response(200, json={"id": item.id, "name": item.name})
+
+    def _change(
+        self,
+        request: httpx.Request,
+        drive: FakeGraphDrive,
+        item: FakeItem,
+    ) -> httpx.Response:
+        """Rename/move (``PATCH``) or delete an item, with ``If-Match``."""
+        if item.id in self.locked:
+            return _error(423, "resourceLocked", "The resource is locked.")
+        if request.headers.get("If-Match") not in {None, "*", item.etag}:
+            return _error(412, "resourceModified", "ETag does not match.")
+        if request.method == "DELETE":
+            for victim in drive._subtree(item):
+                victim.deleted = True
+                drive._touch(victim)
+            self.recycled.append(item)
+            return httpx.Response(204)
+        body = json.loads(request.content or b"{}")
+        parent_id = body.get("parentReference", {}).get("id", item.parent_id)
+        parent = drive.items.get(parent_id)
+        if parent is None or parent.deleted:
+            return _error(404, "itemNotFound", "parent not found")
+        name = body.get("name", item.name)
+        if drive._child(parent_id, name) not in (None, item):
+            assert body.get("@microsoft.graph.conflictBehavior") == "fail"
+            return _error(409, "nameAlreadyExists", "The name already exists.")
+        item.parent_id = parent_id
+        item.name = name
+        item.version += 1
+        drive._touch(item)
+        return httpx.Response(200, json=drive.item_json(item))
+
+    def _create_folder(
+        self,
+        request: httpx.Request,
+        drive: FakeGraphDrive,
+        parent: FakeItem,
+    ) -> httpx.Response:
+        body = json.loads(request.content)
+        assert "folder" in body
+        if drive._child(parent.id, body["name"]) is not None:
+            return _error(409, "nameAlreadyExists", "The name already exists.")
+        path = f"{drive.path_of(parent).rstrip('/')}/{body['name']}"
+        return httpx.Response(201, json=drive.item_json(drive.ensure_folder(path)))
 
     def _delta(
         self,

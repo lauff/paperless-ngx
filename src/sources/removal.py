@@ -1,13 +1,12 @@
 """Removing a source together with its documents (#163).
 
 Deleting a drive or an account only removes paperless' own records about it;
-the documents stay, without an original if they exist nowhere else. On request
+the documents stay, without an original. On request
 (``DELETE ...?delete_documents=true``) those documents go to the trash first.
 
 * **Only documents that would lose their original** are deleted
-  (:func:`exclusive_documents`): no location in a source that stays, and no
-  file stored by paperless, neither for the document nor for one of its
-  versions.
+  (:func:`exclusive_documents`): no file stored by paperless, neither for the
+  document nor for one of its versions.
 * **Trash, not permanent deletion.** The links to the source are gone once it
   is removed, so a restored document has no original. Adding the source again
   reconnects it by its checksum, also from the trash. For the same reason no
@@ -45,6 +44,7 @@ from documents.permissions import user_is_unrestricted
 from sources.models import DocumentLocation
 from sources.models import SourceAccount
 from sources.models import SourceDrive
+from sources.storage_paths import names_of_drives
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -64,7 +64,7 @@ NO_STORED_FILE = Q(filename__isnull=True) | Q(filename="")
 
 #: Results of :func:`run`.
 DONE = "done"
-BUSY = "busy"  # a sync holds the lock of a drive
+BUSY = "busy"  # a sync holds the lock of a drive, or documents are being split
 CONTINUE = "continue"  # time budget used up, documents left
 
 
@@ -92,21 +92,8 @@ def _without_stored_file(documents: QuerySet[Document]) -> QuerySet[Document]:
 
 
 def exclusive_documents(drive_ids: Iterable[int]) -> QuerySet[Document]:
-    """Documents that lose their original when the drives are removed.
-
-    A file that is gone from another source does not count as a location
-    there; a source that is being removed as well does not count either.
-    """
-    drive_ids = list(drive_ids)
-    elsewhere = (
-        DocumentLocation.global_objects.filter(
-            document_id=OuterRef("pk"),
-            drive__removal_requested_at__isnull=True,
-        )
-        .exclude(status=DocumentLocation.Status.DELETED)
-        .exclude(drive_id__in=drive_ids)
-    )
-    return _without_stored_file(_documents_in(drive_ids)).exclude(Exists(elsewhere))
+    """Documents that lose their original when the drives are removed."""
+    return _without_stored_file(_documents_in(drive_ids))
 
 
 def may_delete_documents(user: User, drive_ids: Iterable[int]) -> bool:
@@ -126,24 +113,22 @@ def may_delete_documents(user: User, drive_ids: Iterable[int]) -> bool:
 class RemovalSummary:
     #: Deleted with the option, left without an original otherwise.
     documents_only_here: int
-    #: Kept: also in another source.
-    documents_elsewhere: int
     #: Kept: paperless stores the original (or a version) itself.
     documents_stored: int
     can_delete_documents: bool
+    #: Names of storage paths that lose their storage location.
+    storage_paths: list[str]
 
 
 def summary(drive_ids: Iterable[int], user: User) -> RemovalSummary:
     drive_ids = list(drive_ids)
-    documents = _documents_in(drive_ids)
-    total = documents.count()
-    unstored = _without_stored_file(documents).count()
+    total = _documents_in(drive_ids).count()
     exclusive = exclusive_documents(drive_ids).count()
     return RemovalSummary(
         documents_only_here=exclusive,
-        documents_elsewhere=unstored - exclusive,
-        documents_stored=total - unstored,
+        documents_stored=total - exclusive,
         can_delete_documents=may_delete_documents(user, drive_ids),
+        storage_paths=names_of_drives(drive_ids),
     )
 
 
@@ -222,6 +207,7 @@ def run(model: type[SourceDrive | SourceAccount], pk: int) -> str:
     Returns :data:`DONE` (also if there is nothing to do), :data:`BUSY` or
     :data:`CONTINUE`; the caller runs it again for the last two.
     """
+    from sources import splitting
     from sources.sync import lock_for
 
     deadline = time.monotonic() + TIME_BUDGET
@@ -229,6 +215,8 @@ def run(model: type[SourceDrive | SourceAccount], pk: int) -> str:
     if not target.exists():
         return DONE
     _mark_drives(drives)
+    if splitting.in_the_way():
+        return BUSY
     with ExitStack() as locks:
         for drive in drives.order_by("pk"):
             lock = lock_for(drive)
@@ -253,6 +241,7 @@ def _drive_ids(drives: QuerySet[SourceDrive]) -> list[int]:
 def _trash_documents(drives: QuerySet[SourceDrive], deadline: float) -> bool:
     """Move the documents to the trash. ``False`` if time ran out before."""
     from documents.bulk_edit import delete
+    from sources.on_purpose import keeps_files
 
     drive_ids = _drive_ids(drives)
     while True:
@@ -266,7 +255,8 @@ def _trash_documents(drives: QuerySet[SourceDrive], deadline: float) -> bool:
         if time.monotonic() >= deadline:
             return False
         # Upstream's bulk delete: versions, search index, client notification.
-        delete(batch)
+        with keeps_files():
+            delete(batch)
         logger.info(f"Moved {len(batch)} documents of a removed source to the trash")
 
 

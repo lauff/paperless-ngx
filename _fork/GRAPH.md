@@ -29,9 +29,9 @@ Certificate credentials are not supported yet.
 | `offline_access`                             | Refresh token, so syncing keeps running without signing in again |
 | `Files.Read.All`                             | Read the user's OneDrive and files shared with them              |
 | `Sites.Read.All`                             | Find SharePoint sites and read their document libraries          |
-| `Files.ReadWrite.All`, `Sites.ReadWrite.All` | Only for uploads (`PAPERLESS_SOURCES_ONEDRIVE_UPLOAD=true`, #31) |
+| `Files.ReadWrite.All`, `Sites.ReadWrite.All` | Only for sources whose mode is not Read Only                     |
 
-paperless requests the read-only set unless uploads are switched on. Even with write permissions it only ever **creates new files** (conflict behavior "rename") and never changes, moves or deletes existing ones.
+paperless requests the read-only set as long as every source of the account is Read Only. When a source gets another mode ([FILE_OPERATIONS.md](FILE_OPERATIONS.md#mode-of-a-source)), the Sources page asks to sign in to the account again; the mode takes effect after that. Admin consent includes the write permissions as soon as any OneDrive source has another mode. Even with write permissions, files are only created, renamed and moved as the mode allows ([FILE_OPERATIONS.md](FILE_OPERATIONS.md)): existing files are never overwritten (conflict behavior `fail`), and a file that was changed meanwhile is left alone (`If-Match`).
 
 ## 4. Admin consent (work accounts)
 
@@ -49,7 +49,6 @@ Afterwards every user of that tenant can connect their account without a consent
 | `PAPERLESS_SOURCES_ONEDRIVE_CLIENT_ID`       | –        | Application (client) ID. Without it the OneDrive adapter cannot connect accounts.                      |
 | `PAPERLESS_SOURCES_ONEDRIVE_CLIENT_SECRET`   | –        | Client secret value                                                                                    |
 | `PAPERLESS_SOURCES_ONEDRIVE_TENANT`          | `common` | `common` (personal + work), `organizations`, `consumers`, or a tenant ID/domain for single-tenant apps |
-| `PAPERLESS_SOURCES_ONEDRIVE_UPLOAD`          | `false`  | Request write permissions for uploads. Changing it requires signing in again.                          |
 | `PAPERLESS_SOURCES_ONEDRIVE_MAX_RETRIES`     | `5`      | Attempts per Graph request on 429/5xx/network errors                                                   |
 | `PAPERLESS_SOURCES_ONEDRIVE_MAX_RETRY_WAIT`  | `120`    | Longest `Retry-After` (seconds) a worker waits; longer waits end the sync run and it is retried later  |
 | `PAPERLESS_SOURCES_ONEDRIVE_MAX_CONCURRENCY` | `4`      | Parallel Graph calls per account and worker process                                                    |

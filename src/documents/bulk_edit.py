@@ -52,6 +52,7 @@ from documents.versioning import versions_newest_first
 from documents.zone_ocr import get_templates_for_document
 from documents.zone_ocr import run_zone_extraction
 from documents.zone_ocr import zone_results_written
+from sources.on_purpose import deletes_files  # FORK(sources)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -401,6 +402,7 @@ def modify_custom_fields(
 
 
 @shared_task
+@deletes_files  # FORK(sources): also deletes the files if the source allows it
 def delete(doc_ids: list[int]) -> Literal["OK"]:
     try:
         root_ids = (

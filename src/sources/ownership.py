@@ -6,8 +6,8 @@ or, without ``inherit_permissions``, its own. They mean two things:
 
 * **Documents.** A new document starts with the owner and permissions of its
   source (:func:`set_initial_permissions`); workflows run afterwards. A
-  document that already exists and gets another file from a different source is
-  shared with that source's people (:func:`share_with_source`). Changing the
+  document whose file moves to another source is shared with that source's
+  people (:func:`share_with_source`). Changing the
   settings later affects existing documents only on request (:func:`apply`).
 * **Settings.** The owner may change the permissions of the source, besides
   the sources admins. View or change permission on a source gives no access to
@@ -29,6 +29,7 @@ from django.db.models import Q
 from django.utils import timezone
 from guardian.models import GroupObjectPermission
 from guardian.models import UserObjectPermission
+from guardian.shortcuts import get_objects_for_user
 
 from documents.models import Document
 from documents.permissions import PERMISSION_ACTIONS
@@ -94,6 +95,35 @@ def drives_of(user: User) -> QuerySet[SourceDrive]:
     return drives.filter(
         Q(account__owner=user) | Q(inherit_permissions=False, owner=user),
     )
+
+
+def selectable_drives(user: User) -> QuerySet[SourceDrive]:
+    """Drives the user may choose as storage location of a storage path (#187).
+
+    Those the user owns or has change permission on.
+    """
+    drives = drives_of(user)
+    if is_sources_admin(user):
+        return drives
+    changeable = {
+        model: get_objects_for_user(
+            user,
+            f"sources.change_{model._meta.model_name}",
+            model,
+            with_superuser=False,
+            accept_global_perms=False,
+        ).values("pk")
+        for model in (SourceAccount, SourceDrive)
+    }
+    return SourceDrive.objects.filter(
+        Q(pk__in=drives.values("pk"))
+        | Q(inherit_permissions=True, account__in=changeable[SourceAccount])
+        | Q(inherit_permissions=False, pk__in=changeable[SourceDrive]),
+    )
+
+
+def may_select(user: User, drive: SourceDrive) -> bool:
+    return selectable_drives(user).filter(pk=drive.pk).exists()
 
 
 def settings_holder(source: SourceAccount | SourceDrive) -> SourceAccount | SourceDrive:
@@ -166,11 +196,7 @@ def set_initial_permissions(
     overrides: DocumentMetadataOverrides,
     drive: SourceDrive,
 ) -> None:
-    """Let a document that is about to be consumed start with those of ``drive``.
-
-    Replaces what is there: a changed copy that is split off its document
-    belongs to the source it lies in, not to the owner of the old document.
-    """
+    """Let a document that is about to be consumed start with those of ``drive``."""
     permissions = document_permissions(drive)
     if permissions is None:
         return
@@ -181,7 +207,8 @@ def set_initial_permissions(
     overrides.change_groups = list(permissions.grants["change"]["groups"])
 
 
-def _has_grants(permissions: SourcePermissions) -> bool:
+def has_grants(permissions: SourcePermissions) -> bool:
+    """Whether any user or group has a permission."""
     return any(
         permissions.grants[action][kind]
         for action in PERMISSION_ACTIONS
@@ -191,7 +218,7 @@ def _has_grants(permissions: SourcePermissions) -> bool:
 
 def _share(permissions: SourcePermissions, document_ids: list[int]) -> bool:
     """Add the permissions to the documents; the source's owner may change them."""
-    if _has_grants(permissions):
+    if has_grants(permissions):
         set_permissions_for_objects(
             permissions.grants,
             Document,
@@ -211,11 +238,11 @@ def _share(permissions: SourcePermissions, document_ids: list[int]) -> bool:
             others,
             merge=True,
         )
-    return _has_grants(permissions) or bool(others)
+    return has_grants(permissions) or bool(others)
 
 
 def share_with_source(document: Document, drive_id: int) -> None:
-    """A file of the drive was attached to an existing document."""
+    """The file of an existing document now lies in this drive."""
     drive = SourceDrive.objects.select_related("account").filter(pk=drive_id).first()
     if drive is None:  # removed meanwhile; the location's foreign key fails
         return
@@ -226,9 +253,9 @@ def share_with_source(document: Document, drive_id: int) -> None:
 
 def _queue_index_update(document_ids: list[int]) -> None:
     """The search index holds who may view a document."""
-    from sources.tasks import index_permissions
+    from sources.tasks import update_index
 
-    transaction.on_commit(lambda: index_permissions.delay(document_ids))
+    transaction.on_commit(lambda: update_index.delay(document_ids))
 
 
 def documents_to_apply(
@@ -238,7 +265,7 @@ def documents_to_apply(
     """Documents of the drives that ``user`` may change with :func:`apply`.
 
     Somebody who is no sources admin does not touch documents of other users,
-    e.g. the document a file in this source is only a further copy of.
+    e.g. of a file that was moved here from another source.
     """
     documents = Document.objects.filter(
         root_document__isnull=True,

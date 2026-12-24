@@ -131,7 +131,30 @@ def _pkce_pair() -> tuple[str, str]:
     return verifier, challenge
 
 
-def start(*, redirect_uri: str, state: str, kind: str | None = None) -> AuthStart:
+def can_write(credentials: dict[str, Any]) -> bool:
+    """Whether a sign-in with these credentials got write permissions."""
+    granted = {
+        scope.rsplit("/", 1)[-1].casefold()
+        for scope in str(credentials.get("scope") or "").split()
+    }
+    return conf.WRITE_SCOPES[0].casefold() in granted
+
+
+def may_write(account: Any) -> bool:
+    """Whether the stored sign-in of ``account`` has write permissions."""
+    try:
+        return can_write(account.credentials or {})
+    except Exception:  # unreadable credentials need a new sign-in anyway
+        return False
+
+
+def start(
+    *,
+    redirect_uri: str,
+    state: str,
+    kind: str | None = None,
+    write: bool = False,
+) -> AuthStart:
     """Build the authorize URL for a new (or renewed) account."""
     _require_client()
     if kind not in {None, "", KIND_PERSONAL, KIND_BUSINESS}:
@@ -144,7 +167,7 @@ def start(*, redirect_uri: str, state: str, kind: str | None = None) -> AuthStar
         "response_type": "code",
         "redirect_uri": redirect_uri,
         "response_mode": "query",
-        "scope": " ".join(conf.scopes()),
+        "scope": " ".join(conf.scopes(write=write)),
         "state": state,
         "code_challenge": challenge,
         "code_challenge_method": "S256",
@@ -153,11 +176,22 @@ def start(*, redirect_uri: str, state: str, kind: str | None = None) -> AuthStar
     url = f"{conf.LOGIN_URL}/{tenant}/oauth2/v2.0/authorize?{urlencode(params)}"
     return AuthStart(
         authorize_url=url,
-        session_data={"code_verifier": verifier, "tenant": tenant, "kind": kind or ""},
+        session_data={
+            "code_verifier": verifier,
+            "tenant": tenant,
+            "kind": kind or "",
+            "write": write,
+        },
     )
 
 
-def admin_consent_url(*, redirect_uri: str, state: str, tenant: str) -> str:
+def admin_consent_url(
+    *,
+    redirect_uri: str,
+    state: str,
+    tenant: str,
+    write: bool = False,
+) -> str:
     """URL where a tenant admin grants the app's permissions for everyone."""
     _require_client()
     if not tenant or tenant in {"common", "consumers"}:
@@ -169,7 +203,7 @@ def admin_consent_url(*, redirect_uri: str, state: str, tenant: str) -> str:
         "state": state,
         "scope": " ".join(
             f"https://graph.microsoft.com/{s}"
-            for s in conf.scopes()
+            for s in conf.scopes(write=write)
             if "." in s and s[0].isupper()
         ),
     }
@@ -274,7 +308,9 @@ def finish(
             "code": code,
             "redirect_uri": redirect_uri,
             "code_verifier": verifier,
-            "scope": " ".join(conf.scopes()),
+            "scope": " ".join(
+                conf.scopes(write=bool(session_data.get("write"))),
+            ),
         },
         transport,
     )
@@ -380,7 +416,8 @@ class TokenManager:
                 {
                     "grant_type": "refresh_token",
                     "refresh_token": creds["refresh_token"],
-                    "scope": " ".join(conf.scopes()),
+                    # never more than the user agreed to
+                    "scope": " ".join(conf.scopes(write=can_write(creds))),
                 },
                 self.transport,
             )

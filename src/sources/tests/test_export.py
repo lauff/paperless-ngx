@@ -16,6 +16,8 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 
 from documents.models import Document
+from documents.models import SavedView
+from documents.models import SavedViewFilterRule
 from documents.settings import EXPORTER_ARCHIVE_NAME
 from documents.settings import EXPORTER_FILE_NAME
 from documents.settings import EXPORTER_THUMBNAIL_NAME
@@ -24,7 +26,9 @@ from paperless_testing.factories import UserFactory
 from sources import access
 from sources import export as sources_export
 from sources import ownership
+from sources import splitting
 from sources.export import EXTERNAL_ORIGINAL
+from sources.models import DeletedFile
 from sources.models import DocumentLocation
 from sources.models import IgnoredItem
 from sources.models import PathRule
@@ -796,6 +800,35 @@ class TestRoundTrip:
         with access.original_file(imported_doc) as path:
             assert path.read_bytes() == b"%PDF-1.4 external notice"
 
+    def test_export_from_before_every_file_had_its_document(
+        self,
+        collection: Collection,
+        export_dir: Path,
+    ) -> None:
+        """Shared documents are split after the import (#188)."""
+        doc, first = collection.external(title="Notice")
+        second = DocumentLocationFactory(
+            document=doc,
+            drive=collection.drive,
+            path="/Backup/notice.pdf",
+            sha256=doc.checksum,
+        )
+        view = SavedView.objects.create(name="Both")
+        SavedViewFilterRule.objects.create(saved_view=view, rule_type=1000, value="1")
+        export(export_dir)
+        wipe(collection.dirs)
+        import_(export_dir)
+
+        assert SavedViewFilterRule.objects.get().rule_type == 1001
+        assert splitting.in_the_way()
+        assert splitting.run() == splitting.DONE
+        documents = dict(DocumentLocation.objects.values_list("pk", "document_id"))
+        assert documents[first.pk] == doc.pk
+        copy = Document.objects.exclude(pk=doc.pk).get()
+        assert documents[second.pk] == copy.pk
+        assert (copy.title, copy.checksum) == ("Notice", doc.checksum)
+        assert copy.thumbnail_path.is_file()
+
     def test_import_ignores_included_originals_by_default(
         self,
         collection: Collection,
@@ -996,3 +1029,28 @@ def test_export_never_opens_source_files_for_writing(
 
     export(export_dir, "--include-external-originals")
     export(export_dir, "--include-external-originals", "--zip")
+
+    def test_deleted_file_can_still_be_restored(
+        self,
+        collection: Collection,
+        export_dir: Path,
+    ) -> None:
+        document, location = collection.external(path="/a.pdf", content=b"a")
+        document.delete()
+        row = DeletedFile.objects.create(
+            document_id=document.pk,
+            drive=location.drive,
+            path="/a.pdf",
+            place=DeletedFile.Place.TRASH_FOLDER,
+            status=DeletedFile.Status.DONE,
+            removed={"place": "trash_folder", "path": "/.paperless-trash/a.pdf"},
+        )
+        export(export_dir)
+        wipe(collection.dirs)
+
+        import_(export_dir)
+
+        restored = DeletedFile.objects.get()
+        assert restored.document_id == document.pk
+        assert restored.removed == row.removed
+        assert restored.place == "trash_folder"

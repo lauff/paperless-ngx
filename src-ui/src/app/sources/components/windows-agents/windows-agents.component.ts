@@ -15,6 +15,7 @@ import { BootstrapIconComponent } from 'src/app/components/common/bootstrap-icon
 import { ConfirmDialogComponent } from 'src/app/components/common/confirm-dialog/confirm-dialog.component'
 import { CustomDatePipe } from 'src/app/pipes/custom-date.pipe'
 import { ToastService } from 'src/app/services/toast.service'
+import { modeLabel } from '../../data/storage-location'
 import {
   AgentDevice,
   AgentDeviceStatus,
@@ -59,6 +60,7 @@ export class WindowsAgentsComponent implements OnInit {
   /** Sources were created, changed or removed: the page reloads them. */
   @Output() changed = new EventEmitter<void>()
 
+  readonly modeLabel = modeLabel
   readonly loading = signal(true)
   readonly devices = signal<AgentDevice[]>([])
   readonly busy = signal<Set<string>>(new Set())

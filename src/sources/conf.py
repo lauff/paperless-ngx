@@ -53,30 +53,15 @@ def state_dir() -> Path:
     return Path(settings.DATA_DIR) / "sources"
 
 
-#: Accepted values of ``PAPERLESS_SOURCES_UPLOAD_APPROVAL``.
-UPLOAD_APPROVAL_MODES = ("inbox", "immediate", "manual")
-
-
-def upload_enabled() -> bool:
-    """Whether new uploads are written back to a source (outbox, #45).
-
-    Needs the sources app to be enabled as well: without syncing, an uploaded
-    file would never be indexed in its source.
-    """
-    return enabled() and bool(getattr(settings, "SOURCES_UPLOAD_ENABLED", False))
-
-
-def upload_approval() -> str:
-    """``inbox`` (default), ``immediate`` or ``manual``; unknown values fall
-    back to ``inbox``, the safest automatic mode."""
-    value = str(getattr(settings, "SOURCES_UPLOAD_APPROVAL", "inbox") or "inbox")
-    value = value.strip().lower()
-    return value if value in UPLOAD_APPROVAL_MODES else "inbox"
-
-
 def upload_default_path() -> str:
     """Target template for uploads without a storage path ("" = none)."""
     return str(getattr(settings, "SOURCES_UPLOAD_DEFAULT_PATH", "") or "").strip()
+
+
+def confirm_file_changes_above() -> int:
+    """Files one change may rename or move without a confirmation; 0 = any."""
+    value = getattr(settings, "SOURCES_CONFIRM_FILE_CHANGES_ABOVE", 50)
+    return max(0, int(value or 0))
 
 
 def consume_concurrency() -> int:

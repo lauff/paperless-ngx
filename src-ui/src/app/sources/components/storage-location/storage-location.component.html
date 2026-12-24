@@ -1,0 +1,30 @@
+@if (loaded()) {
+  <div class="mb-3 storage-location">
+    <label class="form-label" for="storageLocation" i18n="@@sources.location.title">Storage location</label>
+    <select id="storageLocation" class="form-select" [class.is-invalid]="!!error()" [value]="selected()" (change)="select($any($event.target).value)" (blur)="touched()" [disabled]="disabled() || locked()">
+      <option value="current" [selected]="selected() === 'current'" i18n="@@sources.location.current">Current location</option>
+      @for (option of options(); track option.id) {
+        <option [value]="option.id" [selected]="selected() === '' + option.id">{{ option.label }}</option>
+      }
+      <option value="paperless" [selected]="selected() === 'paperless'">Paperless</option>
+    </select>
+    @if (error()) {
+      <div class="invalid-feedback d-block location-error">{{ error() }}</div>
+    }
+    <div class="form-text location-hint">
+      @if (locked()) {
+        <ng-container i18n="@@sources.location.locked">Only users who may change this source can change the path and the storage location.</ng-container>
+      } @else if (removed()) {
+        <span class="text-warning" i18n="@@sources.location.removedHint">This source was removed. Files stay where they are until another storage location is selected.</span>
+      } @else if (selected() === 'current') {
+        <ng-container i18n="@@sources.location.currentHint">Files stay in their source, or in Paperless.</ng-container>
+      } @else if (selected() === 'paperless') {
+        <ng-container i18n="@@sources.location.paperlessHint">Files are stored by Paperless itself.</ng-container>
+      } @else if (readOnly()) {
+        <span class="text-warning" i18n="@@sources.location.readOnlyHint">Paperless may only read this source. Change its mode on the Sources page so that files can be stored there.</span>
+      } @else {
+        <ng-container i18n="@@sources.location.sourceHint">Files are stored in this source, in the folder given by the path.</ng-container>
+      }
+    </div>
+  </div>
+}

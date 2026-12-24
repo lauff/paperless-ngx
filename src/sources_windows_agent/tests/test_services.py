@@ -282,6 +282,92 @@ class TestShares:
         services.update_shares(device, SHARES)
         assert device.shares.get(share_id="s-2").present
 
+    def test_setting_on_the_pc_decides_the_mode(self, device: AgentDevice) -> None:
+        services.update_shares(device, SHARES)
+        docs = services.enable_share(device.shares.get(share_id="s-1"))
+        scans = services.enable_share(device.shares.get(share_id="s-2"))
+        assert docs.mode == SourceDrive.Mode.READ_ONLY
+        assert scans.mode == SourceDrive.Mode.UPLOAD_ONLY
+        assert services.share_access(device.pk, "s-2").uploads_allowed
+        flipped = [
+            {**share, "uploads_allowed": not share["uploads_allowed"]}
+            for share in SHARES
+        ]
+        services.update_shares(device, flipped)
+        docs.refresh_from_db()
+        scans.refresh_from_db()
+        assert docs.mode == SourceDrive.Mode.UPLOAD_ONLY
+        assert scans.mode == SourceDrive.Mode.READ_ONLY
+
+    def test_read_only_after_the_update(self, device: AgentDevice) -> None:
+        """Uploads were off on the server: the unchanged report keeps it so."""
+        services.update_shares(device, SHARES)
+        scans = services.enable_share(device.shares.get(share_id="s-2"))
+        SourceDrive.objects.update(mode=SourceDrive.Mode.READ_ONLY)
+        services.update_shares(device, SHARES)
+        scans.refresh_from_db()
+        assert scans.mode == SourceDrive.Mode.READ_ONLY
+        assert not services.share_access(device.pk, "s-2").uploads_allowed
+        assert not scans.get_adapter().can_upload()
+
+    @pytest.mark.parametrize(
+        ("reported", "expected"),
+        [
+            ("read_only", "read_only"),
+            ("upload_only", "upload_only"),
+            ("move_rename", "move_rename"),
+            # an agent that does not delete files of documents yet (#194)
+            ("move_rename_delete", "move_rename"),
+            # a newer agent: the setting old agents have counts
+            ("something_new", "upload_only"),
+            (["move_rename"], "upload_only"),
+        ],
+    )
+    def test_reported_mode(
+        self,
+        device: AgentDevice,
+        reported: object,
+        expected: str,
+    ) -> None:
+        entry = {
+            **SHARES[1],
+            "mode": reported,
+            "uploads_allowed": reported != "read_only",
+        }
+        services.update_shares(device, [SHARES[1]])
+        scans = services.enable_share(device.shares.get())
+        services.update_shares(device, [entry])
+        scans.refresh_from_db()
+        assert scans.mode == expected
+        assert services.share_states(device)[0]["mode"] == expected
+        access = services.share_access(device.pk, "s-2")
+        assert access.uploads_allowed == (expected != "read_only")
+        assert access.may_move == (expected == "move_rename")
+
+    def test_deleting(self, device: AgentDevice) -> None:
+        entry = {**SHARES[0], "mode": "move_rename_delete", "recycle_bin": True}
+        hello = {"features": ["move", "delete"], "shares": [entry]}
+        services.mark_connected(device, hello)
+        share = device.shares.get()
+        drive = services.enable_share(share)
+        assert drive.mode == SourceDrive.Mode.MOVE_RENAME_DELETE
+        assert share.recycle_bin is True
+        access = services.share_access(device.pk, share.share_id)
+        assert access.uploads_allowed
+        assert access.may_move
+        assert access.may_delete
+        # an older version of the agent was installed again
+        services.mark_connected(device, {"features": "x", "shares": [entry]})
+        drive.refresh_from_db()
+        assert drive.mode == SourceDrive.Mode.MOVE_RENAME
+        assert not services.share_access(device.pk, share.share_id).may_delete
+
+    def test_new_folder_gets_the_mode_of_the_pc(self, device: AgentDevice) -> None:
+        services.update_shares(device, [{**SHARES[0], "mode": "move_rename"}])
+        assert "mode" not in services.share_states(device)[0]
+        drive = services.enable_share(device.shares.get())
+        assert drive.mode == SourceDrive.Mode.MOVE_RENAME
+
     def test_uploads_allowed_must_be_true(self, device: AgentDevice) -> None:
         services.update_shares(device, [{**SHARES[0], "uploads_allowed": "yes"}])
         assert not device.shares.get().uploads_allowed

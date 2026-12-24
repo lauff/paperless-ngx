@@ -12,8 +12,7 @@ import { RemoveSourceDialogComponent } from './remove-source-dialog.component'
 const target: RemovalTarget = { type: 'drive', id: 10, name: 'Invoices' }
 const summary: RemovalSummary = {
   documents_only_here: 12,
-  documents_elsewhere: 3,
-  documents_stored: 1,
+  documents_stored: 4,
   can_delete_documents: true,
 }
 
@@ -88,6 +87,15 @@ describe('RemoveSourceDialogComponent', () => {
     expect(removed).toHaveBeenCalled()
   })
 
+  it('lists storage paths that point to the source', () => {
+    create({ ...summary, storage_paths: ['Invoices', 'Taxes'] })
+    expect(
+      query('.affected-storage-paths').nativeElement.textContent
+    ).toContain('Invoices, Taxes')
+    create({ ...summary, storage_paths: [] })
+    expect(query('.affected-storage-paths')).toBeNull()
+  })
+
   it('removes the documents as well when chosen', () => {
     create()
     check(true)
@@ -106,8 +114,8 @@ describe('RemoveSourceDialogComponent', () => {
     expect(removed).toHaveBeenCalled()
   })
 
-  it('offers nothing to delete when no document exists only there', () => {
-    create({ ...summary, documents_only_here: 0, documents_stored: 0 })
+  it('offers nothing to delete when no document loses its original', () => {
+    create({ ...summary, documents_only_here: 0, documents_stored: 3 })
     expect(query('.delete-documents')).toBeNull()
     expect(query('.kept').nativeElement.textContent).toContain('3')
     expect(query('.confirm-remove').nativeElement.disabled).toBe(false)

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import httpx
 import pytest
 
+from sources.exceptions import NameTaken
 from sources.exceptions import SourceUnavailable
 from sources.exceptions import UploadNotSupported
 from sources.testing.contract import drain
@@ -19,25 +20,19 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from pytest_django.fixtures import Settings
-
     from sources_onedrive.tests.graph_mock import FakeAccount
     from sources_onedrive.tests.graph_mock import FakeGraphDrive
     from sources_onedrive.tests.graph_mock import GraphMock
 
 
-@pytest.fixture(autouse=True)
-def _enabled(settings: Settings) -> None:
-    settings.SOURCES_ONEDRIVE_UPLOAD = True
-
-
 def make_adapter(fake: FakeAccount, root_path: str = "/") -> OneDriveAdapter:
     return OneDriveAdapter(
         MemoryDrive(
-            account=memory_account(fake),
+            account=memory_account(fake, write=True),
             external_id=fake.drive.id,
             root_path=root_path,
             web_url=fake.drive.web_url,
+            mode="upload_only",
         ),
         sleep=lambda s: None,
     )
@@ -92,7 +87,7 @@ class TestSimpleUpload:
         assert item.external_id == drive.find("/Inbox/2024/scan.pdf").id
         assert item.source_hash
         put = next(r for r in graph_httpx.requests if r.method == "PUT")
-        assert put.url.params["@microsoft.graph.conflictBehavior"] == "rename"
+        assert put.url.params["@microsoft.graph.conflictBehavior"] == "fail"
 
     def test_existing_name_is_never_overwritten(
         self,
@@ -103,13 +98,12 @@ class TestSimpleUpload:
         drive.create("/Inbox/scan.pdf", b"existing original")
         original_id = drive.find("/Inbox/scan.pdf").id
         version = drive.find("/Inbox/scan.pdf").version
-        item = adapter.upload("/Inbox", "scan.pdf", small)
-        assert item.path == "/Inbox/scan 1.pdf"
-        assert item.external_id != original_id
+        with pytest.raises(NameTaken):
+            adapter.upload("/Inbox", "scan.pdf", small)
         existing = drive.find("/Inbox/scan.pdf")
         assert existing.content == b"existing original"
-        assert existing.version == version
-        assert drive.files()["/Inbox/scan 1.pdf"] == b"%PDF new scan"
+        assert (existing.id, existing.version) == (original_id, version)
+        assert list(drive.files()) == ["/Inbox/scan.pdf"]
 
     def test_root_folder_is_respected(
         self,
@@ -135,17 +129,34 @@ class TestSimpleUpload:
             ("created", item.external_id),
         ]
 
-    def test_disabled_by_setting(
+    def test_read_only(
         self,
         adapter: OneDriveAdapter,
         small: Path,
-        settings: Settings,
         graph_httpx: GraphMock,
     ) -> None:
-        settings.SOURCES_ONEDRIVE_UPLOAD = False
-        with pytest.raises(UploadNotSupported, match="disabled"):
+        adapter.drive.mode = "read_only"
+        assert not adapter.can_upload()
+        assert not adapter.needs_sign_in()
+        with pytest.raises(UploadNotSupported, match="read only"):
             adapter.upload("/Inbox", "scan.pdf", small)
         assert graph_httpx.requests == []
+
+    def test_sign_in_without_write_permission(
+        self,
+        adapter: OneDriveAdapter,
+        graph_account: FakeAccount,
+        small: Path,
+        graph_httpx: GraphMock,
+    ) -> None:
+        adapter.drive.account = memory_account(graph_account)
+        assert adapter.needs_sign_in()
+        assert not adapter.can_upload()
+        with pytest.raises(UploadNotSupported, match="Sign in"):
+            adapter.upload("/Inbox", "scan.pdf", small)
+        assert graph_httpx.requests == []
+        adapter.drive.account = memory_account(graph_account, write=True)
+        assert adapter.can_upload()
 
     @pytest.mark.parametrize("name", ["", "a/b.pdf", "a\\b.pdf", "..", "."])
     def test_invalid_names(
@@ -174,11 +185,9 @@ class TestUploadSession:
         large: Path,
         graph_httpx: GraphMock,
     ) -> None:
-        drive.create("/Inbox/big.pdf", b"existing")
         item = adapter.upload("/Inbox", "big.pdf", large)
-        assert item.path == "/Inbox/big 1.pdf"
-        assert drive.files()["/Inbox/big 1.pdf"] == large.read_bytes()
-        assert drive.files()["/Inbox/big.pdf"] == b"existing"
+        assert item.path == "/Inbox/big.pdf"
+        assert drive.files()["/Inbox/big.pdf"] == large.read_bytes()
         chunks = [r for r in requests_to(graph_httpx, "upload") if r.method == "PUT"]
         assert len(chunks) == 4
         assert all("Authorization" not in r.headers for r in chunks)
@@ -187,7 +196,18 @@ class TestUploadSession:
             for r in graph_httpx.requests
             if r.url.path.endswith("createUploadSession")
         )
-        assert b'"rename"' in session.content
+        assert b'"fail"' in session.content
+
+    def test_name_taken_during_the_upload(
+        self,
+        adapter: OneDriveAdapter,
+        drive: FakeGraphDrive,
+        large: Path,
+    ) -> None:
+        drive.create("/Inbox/big.pdf", b"existing")
+        with pytest.raises(NameTaken):
+            adapter.upload("/Inbox", "big.pdf", large)
+        assert drive.files() == {"/Inbox/big.pdf": b"existing"}
 
     def test_failed_chunk_resumes_at_expected_offset(
         self,
@@ -301,12 +321,14 @@ class TestNeverDestructive:
     ) -> None:
         drive.create("/Inbox/scan.pdf", b"x")
         drive.create("/Inbox/big.pdf", b"y")
-        adapter.upload("/Inbox", "scan.pdf", small)
-        adapter.upload("/Inbox", "big.pdf", large)
+        for name, file in (("scan.pdf", small), ("big.pdf", large)):
+            with pytest.raises(NameTaken):
+                adapter.upload("/Inbox", name, file)
+            adapter.upload("/Inbox", f"new-{name}", file)
         drain(adapter, None)
         for request in graph_httpx.requests:
             if request.url.host == "graph.microsoft.com":
                 assert request.method in {"GET", "PUT", "POST"}
                 assert b"replace" not in request.content
                 assert "replace" not in str(request.url)
-                assert "fail" not in str(request.url)
+                assert "rename" not in str(request.url)

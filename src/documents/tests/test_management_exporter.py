@@ -989,7 +989,8 @@ class TestExportImport(
             Permission.objects.create(
                 name="test",
                 codename="test_perm",
-                content_type_id=1,
+                # FORK(sources): ID 1 is gone once a test has flushed the database
+                content_type=ContentType.objects.earliest("pk"),
             )
             self.assertEqual(Permission.objects.count(), num_permission_objects + 1)
 

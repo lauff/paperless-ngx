@@ -13,8 +13,7 @@ Every place in paperless that reads an original goes through this module
 
 For upstream documents the behavior is identical to ``document.source_path``
 / ``document.source_file``. For external documents the original is read from
-the preferred present location through its adapter, falling back to the next
-location if one is unreachable. Temporary copies are removed after use, also
+its file in the source through the adapter. Temporary copies are removed after use, also
 on exceptions; the original itself is never touched.
 """
 
@@ -50,9 +49,11 @@ from sources.exceptions import Throttled
 from sources.exceptions import UnknownAdapter
 from sources.locations import has_locations
 from sources.locations import present_locations
+from sources.versions import newest_version
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from collections.abc import Iterable
     from collections.abc import Iterator
 
     from documents.models import Document
@@ -183,13 +184,27 @@ def is_external(document: Document) -> bool:
     """Whether the document's original lives in a source (not in MEDIA_ROOT).
 
     A document with a stored original (``filename`` set) is read from
-    MEDIA_ROOT even if it has locations, e.g. an upstream document that a
-    source file turned out to duplicate. This also spares the query for all
+    MEDIA_ROOT even if it has locations, e.g. one imported with
+    ``--store-external-originals``. This also spares the query for all
     upstream documents.
     """
     if document.pk is None or document.filename:
         return False
     return has_locations(document)
+
+
+def _readable_locations(document: Document) -> Iterable[DocumentLocation]:
+    """The present locations that hold the content of ``document``.
+
+    The locations of a versioned document belong to its root. The file in the
+    source is the newest version; older ones no longer exist anywhere.
+    """
+    if document.root_document_id is None:
+        return present_locations(document)
+    root = document.root_document
+    if newest_version(root).pk != document.pk:
+        return ()
+    return present_locations(root)
 
 
 # --------------------------------------------------------------------------
@@ -202,9 +217,9 @@ def original_file(document: Document) -> Iterator[Path]:
     """Yield a local, read-only path to the original of ``document``.
 
     Upstream documents: ``document.source_path`` itself, nothing is copied.
-    External documents: the adapter's ``fetch`` of the preferred present
-    location (or the fetched-originals cache, if enabled). Raises
-    :class:`OriginalUnavailable` if no location can be read.
+    External documents: the adapter's ``fetch`` of the file in the
+    source (or the fetched-originals cache, if enabled). Raises
+    :class:`OriginalUnavailable` if it can't be read.
     """
     if not is_external(document):
         yield Path(document.source_path)
@@ -213,7 +228,7 @@ def original_file(document: Document) -> Iterator[Path]:
     errors: list[tuple[str, Exception]] = []
     with ExitStack() as stack:
         path: Path | None = None
-        for location in present_locations(document):
+        for location in _readable_locations(document):
             try:
                 path = stack.enter_context(_fetch_location(location))
             except FALLBACK_ERRORS as exc:
@@ -364,7 +379,7 @@ def open_original(document: Document) -> BinaryIO:
     if not is_external(document):
         return Path(document.source_path).open("rb")
     errors: list[tuple[str, Exception]] = []
-    for location in present_locations(document):
+    for location in _readable_locations(document):
         try:
             adapter = location.drive.get_adapter()
             return adapter.open_stream(location.as_item())
@@ -376,13 +391,13 @@ def open_original(document: Document) -> BinaryIO:
 def original_size(document: Document) -> int | None:
     """Size of the original in bytes, ``None`` if unknown or missing.
 
-    External documents: the size the preferred present location reported
+    External documents: the size the source reported
     during the last sync, nothing is fetched.
     """
     if not is_external(document):
         path = Path(document.source_path)
         return path.stat().st_size if path.is_file() else None
-    location = present_locations(document).first()
+    location = next(iter(_readable_locations(document)), None)
     return location.size if location is not None else None
 
 
@@ -512,6 +527,14 @@ _cache = FetchCache()
 #: a large initial sync, so they get a much longer grace period.
 BORROWED_DIR = "borrowed"
 BORROWED_MAX_AGE_SECONDS = 14 * 24 * 3600
+
+
+def discard_borrowed_copy(path: Path) -> None:
+    """Delete a temporary copy. Refuses anything outside the borrow roots."""
+    from sources.consumer import check_borrowed_copy
+
+    check_borrowed_copy(path)
+    path.unlink(missing_ok=True)
 
 
 def _cleanup_borrowed(folder: Path, now: float, max_age_seconds: float) -> int:

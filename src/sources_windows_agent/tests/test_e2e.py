@@ -28,6 +28,7 @@ from documents import tasks
 from paperless_testing import samples
 from paperless_testing.factories import UserFactory
 from sources import indexer as indexer_module
+from sources.exceptions import NameTaken
 from sources.models import DocumentLocation
 from sources.models import SourceDrive
 from sources.sync import SyncRunner
@@ -213,7 +214,7 @@ def test_windows_pc_end_to_end(
         root=share_root,
         name="Documents",
         native_root="D:\\Documents",
-        uploads_allowed=True,
+        mode="move_rename",
     )
     agents.append(harness.connect(token, [share]))
     device = AgentDevice.objects.get(device_id="e2e-pc")
@@ -224,6 +225,7 @@ def test_windows_pc_end_to_end(
     (reported,) = devices[0]["shares"]
     assert reported["state"] == "pending"
     assert reported["uploads_allowed"] is True
+    assert reported["mode"] == "move_rename"
 
     response = client.post(f"{API}shares/{reported['id']}/enable/", {}, format="json")
     assert response.status_code == 200, response.data
@@ -322,13 +324,18 @@ def test_windows_pc_end_to_end(
         share_root / "Taxes" / "letter (copy).pdf",
     )
     expected = tree_state(share_root)
-    item = adapter.upload("/Taxes", "letter.pdf", upload)
-    assert item.path == "/Taxes/letter (1).pdf"
+    with pytest.raises(NameTaken):
+        adapter.upload("/Taxes", "letter.pdf", upload)
+    assert tree_state(share_root) == expected
+    item = adapter.upload("/Taxes", "letter (PPL-1).pdf", upload)
+    assert item.path == "/Taxes/letter (PPL-1).pdf"
     after = tree_state(share_root)
     new = {k: v for k, v in after.items() if k not in expected}
-    assert list(new) == ["Taxes/letter (1).pdf"]
+    assert list(new) == ["Taxes/letter (PPL-1).pdf"]
     assert {k: v for k, v in after.items() if k in expected} == expected
-    assert (share_root / "Taxes" / "letter (1).pdf").read_bytes() == upload.read_bytes()
+    assert (
+        share_root / "Taxes" / "letter (PPL-1).pdf"
+    ).read_bytes() == upload.read_bytes()
 
     # nothing left behind by Paperless in the folder
     assert not [p for p in share_root.rglob("*") if p.name.startswith(".")]

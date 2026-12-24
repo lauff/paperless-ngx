@@ -40,7 +40,7 @@ services:
       - ./consume:/usr/src/paperless/consume
       # Local sources: always read-only. Add one line per folder; the path
       # inside the container is what you enter as folder in Paperless.
-      - ${LOCAL_SOURCE_DIR:-./documents}:/sources/local:ro
+      - ${LOCAL_SOURCE_DIR:-./documents}:/sources/local:${LOCAL_SOURCE_ACCESS:-ro}
     env_file: fork.env
     environment:
       PAPERLESS_REDIS: redis://broker:6379
