@@ -208,13 +208,15 @@ def backlog_process_lost(
 
 @receiver(worker_init, dispatch_uid="sources_backlog_worker_init")
 def release_interrupted_consumptions(sender: Any = None, **kwargs: Any) -> None:
-    """A Celery worker starts: continue the backlog right away (#176).
+    """A Celery worker starts: continue the backlog right away (#176) and close
+    the task list entries of interrupted tasks (#185).
 
     ``worker_init`` is sent before the worker takes its first task.
     """
     if not conf.enabled():
         return
     from sources import backlog
+    from sources import interrupted_tasks
     from sources.tasks import feed_backlog
 
     try:
@@ -227,6 +229,12 @@ def release_interrupted_consumptions(sender: Any = None, **kwargs: Any) -> None:
             feed_backlog.delay()
     except Exception:  # never keep the worker from starting
         logger.exception("Could not resume the backlog")
+    try:
+        closed = interrupted_tasks.close_started()
+        if closed:
+            logger.info("Marked %s interrupted task(s) as revoked", closed)
+    except Exception:
+        logger.exception("Could not close interrupted tasks")
     finally:
         _close_main_process_connection()
 

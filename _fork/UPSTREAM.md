@@ -141,7 +141,7 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src/paperless_testing/migrations.py` | 2 | Test infrastructure: migration tests recreate the `ApplicationConfiguration` singleton after their flush, so later tests on the same worker find it (#145) |
 | `src/documents/zone_ocr.py` | 8 | Zone OCR falls back to the original of indexed documents; OCR zone replacement and "Remove all whitespace" (#162) |
 | `src/documents/sanity_checker.py` | 4 | Check the source locations of indexed documents instead of a stored original; location/trash consistency |
-| `src/documents/signals/handlers.py` | 5 | Do not move a (non-existent) original to `EMPTY_TRASH_DIR` for indexed documents; never move or delete a file inside a source folder (safety net) |
+| `src/documents/signals/handlers.py` | 9 | Do not move a (non-existent) original to `EMPTY_TRASH_DIR` for indexed documents; never move or delete a file inside a source folder (safety net); task list entries of indexed files show the name of the original (#185) |
 | `src/documents/file_handling.py` | 3 | Safety net: never create or remove directories inside a source folder |
 | `src/documents/file_moves.py` | 2 | Safety net: never move files from or into a source folder |
 | `.github/workflows/issue-bot.yml` | 1 | Skip upstream issue bot |
