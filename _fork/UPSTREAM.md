@@ -175,6 +175,8 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src/documents/models.py` | 3 | OCR zone replacement and "Remove all whitespace" (#162) |
 | `src/documents/regex.py` | 2 | OCR zone replacement and "Remove all whitespace" (#162) |
 | `src/documents/tests/test_api_ocr_templates.py` | 4 | Tests: OCR zone replacement and "Remove all whitespace" (#162) |
+| `src/documents/tests/test_management_exporter.py` | 1 | Tests: independent of the tests that ran before |
+| `src/paperless/tests/settings/test_db_cache.py` | 2 | Tests: unload the read cache afterwards |
 | `src/documents/tests/test_regex.py` | 3 | Tests: OCR zone replacement and "Remove all whitespace" (#162) |
 | `src/documents/tests/test_zone_ocr.py` | 6 | Tests: OCR zone replacement and "Remove all whitespace" (#162) |
 

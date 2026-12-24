@@ -15,6 +15,16 @@ from paperless.settings import _parse_cachalot_settings
 from paperless.settings import _parse_caches
 
 
+# FORK(sources): begin, switched on, the cache slowed down later tests and kept their query results
+@pytest.fixture(autouse=True)
+def _unload_cachalot():
+    yield
+    cachalot_settings.unload()
+
+
+# FORK(sources): end
+
+
 def test_all_redis_caches_have_same_custom_prefix(monkeypatch) -> None:
     """
     Check that when setting a custom Redis prefix,
