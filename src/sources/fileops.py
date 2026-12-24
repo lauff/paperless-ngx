@@ -1,7 +1,7 @@
 """File operations: carrying changes of documents out in their sources (#191).
 
-A new upload goes into a source, and an indexed file is renamed or moved there,
-when the storage path, its storage location or the title of its document asks
+A file that paperless stores goes into a source, and an indexed file is renamed
+or moved, also to another source or into paperless, when the storage path, its storage location or the title of its document asks
 for it and the mode of the source allows it. Every document has one row
 (:class:`~sources.models.FileOperation`) that holds the target that was
 evaluated last. A file only moves when its target *changes*, so switching the
@@ -28,7 +28,8 @@ Guarantees:
   uploaded file is not indexed a second time (:func:`expects`).
 * A file that was changed or moved by hand is synced first.
 
-Not part of this module: identical files (:mod:`sources.merging`).
+Not part of this module: identical files (:mod:`sources.merging`), and moves
+between sources and into paperless (:mod:`sources.transfers`).
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ import datetime
 import logging
 import posixpath
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -64,14 +66,17 @@ from sources.exceptions import FileChanged
 from sources.exceptions import FileLocked
 from sources.exceptions import ItemNotFound
 from sources.exceptions import NameTaken
+from sources.exceptions import NotAtomic
 from sources.exceptions import OperationRefused
 from sources.exceptions import SourceError
 from sources.exceptions import UploadNotSupported
+from sources.hashing import hash_file
 from sources.locations import store_location
 from sources.models import DocumentLocation
 from sources.models import FileOperation
 from sources.models import PendingItem
 from sources.models import SourceDrive
+from sources.models import StoragePathTarget
 from sources.models import SyncState
 from sources.ownership import share_with_source
 from sources.targets import NotAllowed
@@ -82,6 +87,7 @@ from sources.targets import Wanted
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Iterable
+    from collections.abc import Iterator
 
     from django.db.models import QuerySet
 
@@ -118,6 +124,10 @@ PROTECT_WINDOW = datetime.timedelta(hours=24)
 #: After this time the end of an indexing was missed (e.g. worker killed).
 INDEXING_STALE = datetime.timedelta(minutes=15)
 
+#: ``base_path`` of documents stored by paperless that had a storage path with a
+#: source before the update: they stay until their target changes.
+UNKNOWN = "?"
+
 #: Results of :func:`run_drive`.
 FINISHED = "finished"
 CONTINUE = "continue"
@@ -130,10 +140,22 @@ class Retry(SourceError):
 
 
 class SyncFirst(Retry):
-    """The file is not where or what the index says."""
+    """The file is not where or what the index says.
+
+    ``drive_id``: the source to sync, by default the one of the operation.
+    """
+
+    def __init__(self, message: str, drive_id: int | None = None) -> None:
+        super().__init__(message)
+        self.drive_id = drive_id
 
 
-class _StartOver(Exception):
+class OriginDown(Retry):
+    """The old source of a file can't be reached. Only this operation waits,
+    not everything else that goes to its target."""
+
+
+class StartOver(Exception):
     """The file was moved by hand: its target has to be evaluated again."""
 
 
@@ -220,18 +242,31 @@ def without_baseline() -> QuerySet[DocumentLocation]:
     )
 
 
+def _without_known_path() -> QuerySet[FileOperation]:
+    return FileOperation.objects.filter(base_path=UNKNOWN).order_by("document_id")
+
+
 def record_baselines(*, budget: float = TIME_BUDGET) -> bool:
-    """Record the current target of documents that were indexed before.
+    """Record the current target of documents from before the update.
 
     So nothing moves because of the update itself, only what changes later.
     Returns whether all are done.
     """
     deadline = time.monotonic() + budget
+    return all(
+        _record_baselines(query, deadline)
+        for query in (without_baseline(), _without_known_path())
+    )
+
+
+def _record_baselines(
+    query: QuerySet[DocumentLocation] | QuerySet[FileOperation],
+    deadline: float,
+) -> bool:
     last = 0
     while True:
         ids = list(
-            without_baseline()
-            .filter(document_id__gt=last)
+            query.filter(document_id__gt=last)
             .values_list("document_id", flat=True)
             .distinct()[:500],
         )
@@ -297,7 +332,7 @@ def evaluate(
             .filter(document_id=document_id)
             .select_related("document__storage_path", "drive")
             .first()
-        )
+        ) or _first_target(document_id)
         if operation is None:
             return None
         if operation.indexing or operation.status == Status.RUNNING:
@@ -316,6 +351,30 @@ def evaluate(
         if operation.status == Status.COLLECTED:
             transaction.on_commit(request_dispatch)
         return operation.status
+
+
+def _first_target(document_id: int) -> FileOperation | None:
+    """A document that paperless stores belongs into a source for the first time.
+
+    Documents have no row until then, if they are older than the sources.
+    """
+    document = (
+        Document.objects.filter(
+            pk=document_id,
+            root_document__isnull=True,
+            storage_path__source_target__location=StoragePathTarget.Location.SOURCE,
+        )
+        .exclude(filename="")
+        .filter(filename__isnull=False)
+        .first()
+    )
+    if document is None:
+        return None
+    operation, _ = FileOperation.objects.get_or_create(
+        document=document,
+        defaults={"kind": Kind.UPLOAD, "base_path": "", "base_name": ""},
+    )
+    return operation
 
 
 def _forget_result(operation: FileOperation) -> None:
@@ -349,7 +408,11 @@ def _changed(
     wish: Wanted,
 ) -> bool:
     if location is None:  # stored by paperless
-        return bool(wish.path) and wish.path != operation.base_path
+        return (
+            bool(wish.path)
+            and operation.base_path != UNKNOWN
+            and wish.path != operation.base_path
+        )
     if operation.base_name is None:
         return False  # indexed before: the current state counts as evaluated
     if wish.path:
@@ -368,7 +431,9 @@ def _evaluate(
     try:
         wish = targets.wanted(document, new_upload=operation.base_name is None)
     except TargetError as exc:
-        if location is not None and operation.base_name is None:
+        if operation.base_path == UNKNOWN or (
+            location is not None and operation.base_name is None
+        ):
             _settle(operation, _unrendered(document), Status.IDLE)
         elif location is None or location.drive.may_move:
             _fail(operation, str(exc))
@@ -398,10 +463,21 @@ def _evaluate(
     except TargetError as exc:
         _fail(operation, str(exc))
         return
-    if location is not None and targets.is_at(location.path, target):
+    if location is not None and targets.is_current(location, target):
         _settle(operation, wish, Status.IDLE)
         return
+    operation.kind = _kind(location, target)
+    if (operation.kind == Kind.STORE) != (last_kind == Kind.STORE):
+        operation.file_name = ""  # a path in the source is not one in paperless
     _plan(operation, target, location, cause, released=is_released(document))
+
+
+def _kind(location: DocumentLocation | None, target: Target) -> str:
+    if location is None:
+        return Kind.UPLOAD
+    if target.to_paperless:
+        return Kind.STORE
+    return Kind.MOVE if target.drive.pk == location.drive_id else Kind.TRANSFER
 
 
 def _unrendered(document: Document) -> Wanted:
@@ -440,10 +516,12 @@ def _plan(
         operation.path = ""
         operation.external_id = ""
         operation.merged_into = None
+        operation.old_file = None
         operation.finished_at = None
     operation.drive = target.drive
     operation.folder = target.folder
     operation.file_name = target.name
+    operation.old_drive = location.drive if location is not None else None
     operation.old_path = location.path if location is not None else ""
     if not released:
         operation.status = Status.WAITING
@@ -530,16 +608,16 @@ def _dispatch_indexed(counts: dict[str, int]) -> None:
         status=Status.COLLECTED,
         cause=Cause.INDEXING,
     )
-    drive_ids = collected.order_by().values_list("drive_id", flat=True).distinct()
+    drive_ids = collected.order_by().values_list("old_drive_id", flat=True).distinct()
     for drive_id in list(drive_ids):
-        if _still_indexing(drive_id):
+        if drive_id is not None and _still_indexing(drive_id):
             continue
         others = FileOperation.objects.filter(
             cause=Cause.INDEXING,
-            drive_id=drive_id,
+            old_drive_id=drive_id,
         )
         _queue_or_confirm(
-            collected.filter(drive_id=drive_id),
+            collected.filter(old_drive_id=drive_id),
             others,
             INDEXING_WINDOW,
             counts,
@@ -634,9 +712,14 @@ def plans(
     moves = [
         operation
         for operation in operations
-        if operation.kind == Kind.MOVE
-        and operation.drive_id is not None
-        and posixpath.dirname(operation.old_path) != operation.folder
+        if operation.drive_id is not None
+        and (
+            operation.kind == Kind.TRANSFER
+            or (
+                operation.kind == Kind.MOVE
+                and posixpath.dirname(operation.old_path) != operation.folder
+            )
+        )
     ]
     hashes = dict(
         DocumentLocation.objects.filter(
@@ -695,14 +778,20 @@ def kick(drive_id: int | None, *, countdown: int = 0) -> None:
 def source_available(drive: SourceDrive) -> None:
     """``drive`` was synced: continue what waited for it, and start what was
     collected while it was indexed."""
-    FileOperation.objects.filter(
-        drive=drive,
+    affected = FileOperation.objects.filter(Q(drive=drive) | Q(old_drive=drive))
+    affected.filter(
         status__in=(Status.QUEUED, Status.RUNNING),
         source_down=True,
     ).update(source_down=False, not_before=None)
-    if _due(drive.pk).exists():
-        kick(drive.pk)
-    if FileOperation.objects.filter(status=Status.COLLECTED, drive=drive).exists():
+    for drive_id in (
+        _due()
+        .filter(Q(drive=drive) | Q(old_drive=drive))
+        .order_by()
+        .values_list("drive_id", flat=True)
+        .distinct()
+    ):
+        kick(drive_id)
+    if affected.filter(status=Status.COLLECTED).exists():
         request_dispatch()
 
 
@@ -714,6 +803,7 @@ def has_work() -> bool:
             | Q(status__in=(Status.COLLECTED, Status.QUEUED, Status.RUNNING)),
         ).exists()
         or without_baseline().exists()
+        or _without_known_path().exists()
     )
 
 
@@ -732,6 +822,9 @@ def process() -> dict[str, int]:
         | Q(status=Status.FAILED, attempts=0),
     )
     # The source was removed.
+    from sources import transfers
+
+    transfers.source_removed()
     FileOperation.objects.filter(
         status=Status.RUNNING,
         drive__isnull=True,
@@ -837,14 +930,18 @@ def _later(attempts: int) -> datetime.datetime:
 
 
 @dataclasses.dataclass
-class _Job:
+class Job:
     """A running operation with everything it needs."""
 
     operation: FileOperation
     document: Document
     target: Target
+    #: Of the target. Moving into paperless happens in the source of the file.
     adapter: SourceAdapter
     location: DocumentLocation | None
+    #: Of the source the file is in, or was until the document was switched
+    #: over. ``None`` if that source was removed.
+    origin: SourceAdapter | None
 
     def trying(self, path: str) -> None:
         """Record the next step before it is done."""
@@ -852,7 +949,7 @@ class _Job:
         self.operation.save(update_fields=["path", "modified"])
 
 
-def _start(operation_id: int, drive_id: int) -> _Job | None:
+def _start(operation_id: int, drive_id: int) -> Job | None:
     """Mark a queued operation as running, if it is still wanted."""
     operation = FileOperation.objects.filter(pk=operation_id).first()
     if operation is None:
@@ -879,19 +976,52 @@ def _start(operation_id: int, drive_id: int) -> _Job | None:
     return _job(operation, document)
 
 
-def _job(operation: FileOperation, document: Document) -> _Job:
+def _job(operation: FileOperation, document: Document) -> Job:
     drive = operation.drive
-    return _Job(
+    location = None if document.filename else location_of(document)
+    adapter = drive.get_adapter()
+    old_drive = drive if location is None else location.drive
+    if operation.old_file is not None:
+        old_drive = operation.old_drive
+    if old_drive is None:
+        origin = None
+    else:
+        origin = adapter if old_drive.pk == drive.pk else old_drive.get_adapter()
+    return Job(
         operation=operation,
         document=document,
-        target=Target(drive, operation.folder, operation.file_name),
-        adapter=drive.get_adapter(),
-        location=None if document.filename else location_of(document),
+        target=Target(
+            drive,
+            operation.folder,
+            operation.file_name,
+            to_paperless=operation.kind == Kind.STORE,
+        ),
+        adapter=adapter,
+        location=location,
+        origin=origin,
     )
+
+
+@contextmanager
+def at_origin(job: Job) -> Iterator[None]:
+    """Around everything that is done in the old source of a file: if only that
+    one can't be reached, the others files for the target go on."""
+    origin = job.origin
+    if origin is None or origin is job.adapter:
+        yield
+        return
+    if not origin.drive.active:
+        raise OriginDown(f"The source {origin.drive.name!r} is inactive.")
+    try:
+        yield
+    except SOURCE_DOWN as exc:
+        raise OriginDown(f"{type(exc).__name__}: {exc}") from exc
 
 
 def _run(operation_id: int, drive_id: int) -> None:
     """One operation, including the cleanup after a crash."""
+    from sources import transfers
+
     operation = (
         FileOperation.global_objects.select_related("drive__account")
         .filter(pk=operation_id)
@@ -917,17 +1047,24 @@ def _run(operation_id: int, drive_id: int) -> None:
                 return
             operation = job.operation
             try:
-                if job.location is not None:
-                    _move(job)
-                else:
+                if job.location is None:
                     _upload(job)
-            except _StartOver:
+                elif operation.kind == Kind.STORE:
+                    transfers.store_in_paperless(job)
+                elif operation.kind == Kind.TRANSFER:
+                    transfers.transfer(job)
+                else:
+                    _move(job)
+            except StartOver:
                 _set(operation, Status.QUEUED)
             else:
                 break
     except (SyncFirst, merging.NotIndexedYet) as exc:
         _again(operation, str(exc), recovering=recovering)
-        _request_sync(drive_id)
+        _request_sync(getattr(exc, "drive_id", None) or drive_id)
+    except OriginDown as exc:
+        logger.info("%s has to wait: %s", operation, exc)
+        _again(operation, str(exc), recovering=recovering, source_down=True)
     except (Retry, FileLocked, FileChanged) as exc:
         _again(operation, str(exc), recovering=recovering)
     except (OperationRefused, UploadNotSupported, ValueError) as exc:
@@ -966,12 +1103,19 @@ def _again(
     """Keep the operation and try it again later.
 
     It stays ``running`` if what was done so far has to be looked up first
-    (:func:`_recover`): an upload that is in the source already, or a merge.
+    (:func:`_recover`): an upload that is in the source already, a merge, or a
+    move to another place that may have got that far.
     """
     operation.refresh_from_db()
     if operation.status not in {Status.RUNNING, Status.QUEUED}:
         return
-    if not recovering and not operation.external_id and operation.merged_into is None:
+    started = (
+        operation.external_id
+        or operation.merged_into is not None
+        or operation.old_file is not None
+        or (operation.path and operation.kind in {Kind.TRANSFER, Kind.STORE})
+    )
+    if not recovering and not started:
         operation.status = Status.QUEUED
     operation.error = error
     operation.source_down = source_down
@@ -987,8 +1131,8 @@ def _request_sync(drive_id: int) -> None:
     transaction.on_commit(lambda: sync_drive.delay(drive_id))
 
 
-def _done(
-    job: _Job,
+def done(
+    job: Job,
     spec: LocationSpec,
     *,
     extra: Callable[[], None] | None = None,
@@ -996,21 +1140,26 @@ def _done(
     """The file is at its new place: location and operation together."""
     operation = job.operation
     with transaction.atomic():
-        location = _store(job.document, spec)
+        location = store(job.document, spec)
         operation.external_id = location.external_id
         operation.path = location.path
-        operation.finished_at = timezone.now()
-        _settle(
-            operation,
-            Wanted(operation.wanted_path, operation.wanted_name),
-            Status.DONE,
-        )
-        operation.save()
+        finished(operation)
         if extra is not None:
             extra()
 
 
-def _store(document: Document, spec: LocationSpec) -> DocumentLocation:
+def finished(operation: FileOperation) -> None:
+    operation.finished_at = timezone.now()
+    operation.old_file = None
+    _settle(
+        operation,
+        Wanted(operation.wanted_path, operation.wanted_name),
+        Status.DONE,
+    )
+    operation.save()
+
+
+def store(document: Document, spec: LocationSpec) -> DocumentLocation:
     """``store_location`` that leaves a document in the trash there."""
     current = Document.global_objects.select_for_update().get(pk=document.pk)
     document.deleted_at = None
@@ -1022,7 +1171,7 @@ def _store(document: Document, spec: LocationSpec) -> DocumentLocation:
     return location
 
 
-def _place(job: _Job, put: Callable[[str], SourceItem], taken: set[str]) -> SourceItem:
+def place(job: Job, put: Callable[[str], SourceItem], taken: set[str]) -> SourceItem:
     """Call ``put`` with the first free name; it raises ``NameTaken``."""
     for name in targets.free_names(job.target.name):
         if name.casefold() in taken:
@@ -1035,22 +1184,22 @@ def _place(job: _Job, put: Callable[[str], SourceItem], taken: set[str]) -> Sour
     raise OperationRefused("There are too many files with this name in the folder.")
 
 
-def _names(items: Iterable[SourceItem]) -> set[str]:
+def names_of(items: Iterable[SourceItem]) -> set[str]:
     return {item.name.casefold() for item in items}
 
 
 # --- moving within a source -------------------------------------------------
 
 
-def _move(job: _Job) -> None:
+def _move(job: Job) -> None:
     location = job.location
     item = _current_file(job, location)
     if item is None:
         return  # an earlier attempt had already moved it
     if item.path != location.path:
         # Moved by hand since the last sync: decide again from there.
-        store_location(job.document, _moved_spec(location, item))
-        raise _StartOver
+        store_location(job.document, moved_spec(location, item))
+        raise StartOver
     folder, adapter = job.target.folder, job.adapter
     taken: set[str] = set()
     if folder != item.parent:
@@ -1063,17 +1212,22 @@ def _move(job: _Job) -> None:
             adapter,
         )
         if twin is not None:
-            _merge(job, twin, item)
+            merge(job, twin, item)
             return
-        taken = _names(neighbors)
+        taken = names_of(neighbors)
     try:
-        moved = _place(job, lambda name: adapter.move(item, folder, name), taken)
+        moved = place(job, lambda name: adapter.move(item, folder, name), taken)
+    except NotAtomic:
+        from sources import transfers
+
+        transfers.copy(job, item, taken)
+        return
     except (FileChanged, ItemNotFound) as exc:
         raise SyncFirst("The file was changed in the source.") from exc
-    _done(job, _moved_spec(location, moved))
+    done(job, moved_spec(location, moved))
 
 
-def _moved_spec(location: DocumentLocation, item: SourceItem) -> LocationSpec:
+def moved_spec(location: DocumentLocation, item: SourceItem) -> LocationSpec:
     """The location at the place of ``item``; the content is the same."""
     return dataclasses.replace(
         LocationSpec.of(location),
@@ -1088,7 +1242,7 @@ def _moved_spec(location: DocumentLocation, item: SourceItem) -> LocationSpec:
     )
 
 
-def _current_file(job: _Job, location: DocumentLocation) -> SourceItem | None:
+def _current_file(job: Job, location: DocumentLocation) -> SourceItem | None:
     """The file as it is in the source now.
 
     ``None`` if an earlier attempt moved it and could not record that any more.
@@ -1099,21 +1253,21 @@ def _current_file(job: _Job, location: DocumentLocation) -> SourceItem | None:
         item = adapter.stat(known)
     except ItemNotFound:
         item = adapter.stat_path(job.operation.path) if job.operation.path else None
-        if item is None or not _is_unchanged(adapter, location, item):
+        if item is None or not is_unchanged(adapter, location, item):
             raise SyncFirst("The file is not in its place any more.") from None
         # The ID is that of the file, also if the source can't tell (inode).
         item = dataclasses.replace(item, external_id=location.external_id)
-        _done(job, _moved_spec(location, item))
+        done(job, moved_spec(location, item))
         return None
-    if not _is_unchanged(adapter, location, item):
+    if not is_unchanged(adapter, location, item):
         raise SyncFirst("The file was changed in the source.")
     if item.path != location.path and item.path == job.operation.path:
-        _done(job, _moved_spec(location, item))
+        done(job, moved_spec(location, item))
         return None
     return item
 
 
-def _is_unchanged(
+def is_unchanged(
     adapter: SourceAdapter,
     location: DocumentLocation,
     item: SourceItem,
@@ -1137,7 +1291,7 @@ def _is_unchanged(
 # --- identical files --------------------------------------------------------
 
 
-def _merge(job: _Job, twin: merging.Twin, item: SourceItem | None) -> None:
+def merge(job: Job, twin: merging.Twin, item: SourceItem | None) -> None:
     """The folder has the same file already: keep only that one.
 
     ``item`` is the file to remove, ``None`` for an upload (its document keeps
@@ -1149,27 +1303,25 @@ def _merge(job: _Job, twin: merging.Twin, item: SourceItem | None) -> None:
     operation.save(update_fields=["merged_into", "path", "modified"])
     if item is not None:
         try:
-            job.adapter.delete(item)
+            with at_origin(job):
+                job.origin.delete(item)
         except ItemNotFound:
             pass
         except FileChanged as exc:
-            raise SyncFirst("The file was changed in the source.") from exc
+            raise SyncFirst(
+                "The file was changed in the source.",
+                job.origin.drive.pk,
+            ) from exc
     _finish_merge(job)
 
 
-def _finish_merge(job: _Job) -> None:
+def _finish_merge(job: Job) -> None:
     operation = job.operation
     with transaction.atomic():
         keep = Document.objects.select_for_update().get(pk=operation.merged_into)
         merging.merge_documents(keep, job.document)
         rebase(keep.pk)
-        operation.finished_at = timezone.now()
-        _settle(
-            operation,
-            Wanted(operation.wanted_path, operation.wanted_name),
-            Status.DONE,
-        )
-        operation.save()
+        finished(operation)
         merging.discard(job.document)
     logger.info(
         "Document %s was merged into %s: %s is the same file",
@@ -1203,7 +1355,7 @@ def rebase(document_id: int) -> None:
 # --- after a crash ----------------------------------------------------------
 
 
-def _recover(job: _Job) -> bool:
+def _recover(job: Job) -> bool:
     """An operation was interrupted after it started. Returns whether it is
     finished now; otherwise it can start from the beginning."""
     operation = job.operation
@@ -1215,6 +1367,10 @@ def _recover(job: _Job) -> bool:
         operation.merged_into = None
         operation.save(update_fields=["merged_into", "modified"])
         return False
+    if operation.old_file is not None or operation.kind in {Kind.TRANSFER, Kind.STORE}:
+        from sources import transfers
+
+        return transfers.recover(job)
     if job.location is not None:
         if not operation.path:
             return False
@@ -1227,25 +1383,32 @@ def _recover(job: _Job) -> bool:
     return _recover_upload(job)
 
 
-def _twin_is_there(job: _Job) -> bool:
+def _twin_is_there(job: Job) -> bool:
     """The own file was, or is about to be, removed in favor of another one."""
     operation = job.operation
     twin = Document.objects.filter(pk=operation.merged_into).first()
-    location = location_of(twin) if twin is not None else None
-    if location is None or location.path != operation.path:
+    if twin is None:
         return False
-    try:
-        item = job.adapter.stat(location.as_item())
-    except ItemNotFound:
-        return False
-    if not _is_unchanged(job.adapter, location, item):
-        return False
+    if operation.kind == Kind.STORE:
+        if not merging.is_stored(twin):
+            return False
+    else:
+        location = location_of(twin)
+        if location is None or location.path != operation.path:
+            return False
+        try:
+            item = job.adapter.stat(location.as_item())
+        except ItemNotFound:
+            return False
+        if not is_unchanged(job.adapter, location, item):
+            return False
     if job.location is not None:
         try:
-            own = job.adapter.stat(job.location.as_item())
-            if not _is_unchanged(job.adapter, job.location, own):
-                return False
-            job.adapter.delete(own)
+            with at_origin(job):
+                own = job.origin.stat(job.location.as_item())
+                if not is_unchanged(job.origin, job.location, own):
+                    return False
+                job.origin.delete(own)
         except ItemNotFound:
             pass
     return True
@@ -1254,12 +1417,12 @@ def _twin_is_there(job: _Job) -> bool:
 # --- uploading --------------------------------------------------------------
 
 
-def _upload(job: _Job) -> None:
+def _upload(job: Job) -> None:
     document, adapter, folder = job.document, job.adapter, job.target.folder
     if not document.filename:  # defensive: never guess
         raise OperationRefused("The document has no stored original to upload.")
     source = Path(document.source_path)
-    sha256 = compute_checksum(source)
+    sha256, quickxor, _size = hash_file(source)
     taken: set[str] = set()
     if adapter.capabilities.move:
         own = SourceItem(external_id="", path="", size=source.stat().st_size)
@@ -1269,23 +1432,73 @@ def _upload(job: _Job) -> None:
             None,
         )
         if same_name is not None and _is_lost_upload(job, same_name, sha256):
-            _switch_over(job, same_name, sha256)
+            switch_over(job, same_name, sha256)
             return
         twin = merging.find_twin(document, own, sha256, neighbors, adapter)
         if twin is not None:
-            _merge(job, twin, None)
+            merge(job, twin, None)
             return
-        taken = _names(neighbors)
-    uploaded = _place(job, lambda name: adapter.upload(folder, name, source), taken)
+        taken = names_of(neighbors)
+    uploaded = place(job, lambda name: adapter.upload(folder, name, source), taken)
     logger.info("Uploaded document %s to %s", document.pk, uploaded.path)
     # Recorded at once, so a crash from here on can't lead to a second upload.
-    job.operation.external_id = uploaded.external_id
-    job.operation.path = uploaded.path
+    created(job, uploaded)
+    check_copy(job, uploaded, sha256, quickxor)
+    switch_over(job, uploaded, sha256)
+
+
+def created(job: Job, item: SourceItem) -> None:
+    """Record a new file at the target that has no document yet."""
+    job.operation.external_id = item.external_id
+    job.operation.path = item.path
     job.operation.save(update_fields=["external_id", "path", "modified"])
-    _switch_over(job, uploaded, sha256)
 
 
-def _is_lost_upload(job: _Job, item: SourceItem, sha256: str) -> bool:
+def forget_copy(job: Job) -> None:
+    """There is no new file at the target (any more)."""
+    job.operation.external_id = ""
+    job.operation.path = ""
+    job.operation.old_file = None
+    job.operation.save(update_fields=["external_id", "path", "old_file", "modified"])
+
+
+def is_copy(job: Job, item: SourceItem, sha256: str, quickxor: str = "") -> bool:
+    """Whether the new file has the same content as the original. It is read
+    again unless the source reports a hash itself."""
+    if item.sha256:
+        return item.sha256 == sha256
+    if quickxor and item.source_hash == quickxor:
+        return True
+    with job.adapter.fetch(item) as path:
+        return compute_checksum(path) == sha256
+
+
+def check_copy(job: Job, item: SourceItem, sha256: str, quickxor: str) -> None:
+    """Before the original is given up. If the file that was just created
+    differs, it is removed again and the original stays where it is."""
+    if is_copy(job, item, sha256, quickxor):
+        return
+    discard_copy(job, item)
+    forget_copy(job)
+    msg = (
+        f"The source {job.target.drive.name!r} changed the content of the file "
+        "while saving it, so the original was kept where it is."
+    )
+    raise OperationRefused(msg)
+
+
+def discard_copy(job: Job, item: SourceItem) -> None:
+    """Remove the new file, as long as nobody changed it. If it can't be
+    removed, it is a file of its own from now on."""
+    try:
+        job.adapter.discard_upload(item)
+    except ItemNotFound:
+        pass
+    except (FileChanged, FileLocked, OperationRefused) as exc:
+        logger.warning("The copy %s was not removed: %s", item.path, exc)
+
+
+def _is_lost_upload(job: Job, item: SourceItem, sha256: str) -> bool:
     """The file with exactly the wanted name has the same content and no
     document: an upload whose answer got lost, or as good as one."""
     drive = job.target.drive
@@ -1304,7 +1517,7 @@ def _is_lost_upload(job: _Job, item: SourceItem, sha256: str) -> bool:
         return compute_checksum(path) == sha256
 
 
-def _switch_over(job: _Job, uploaded: SourceItem, sha256: str) -> None:
+def switch_over(job: Job, uploaded: SourceItem, sha256: str) -> None:
     """Let the document use the new file instead of paperless' own copy.
 
     The location and the end of the stored copy are recorded together: a
@@ -1328,13 +1541,13 @@ def _switch_over(job: _Job, uploaded: SourceItem, sha256: str) -> None:
         share_with_source(document, drive.pk)
         Document.global_objects.filter(pk=document.pk).update(filename=None)
         if stored is not None:
-            transaction.on_commit(lambda: _remove_stored_copy(stored))
+            transaction.on_commit(lambda: remove_stored_copy(stored))
 
-    _done(job, spec, extra=switch)
+    done(job, spec, extra=switch)
     document.filename = None
 
 
-def _remove_stored_copy(path: Path) -> None:
+def remove_stored_copy(path: Path) -> None:
     """Delete paperless' own copy in ORIGINALS_DIR (never a source file)."""
     originals = Path(settings.ORIGINALS_DIR).resolve()
     resolved = path.resolve()
@@ -1365,7 +1578,14 @@ def expects(drive: SourceDrive, item: SourceItem) -> bool:
     The sync can see a file before its document knows about it. It must not be
     indexed as a new document then.
     """
-    running = FileOperation.global_objects.filter(drive=drive, status=Status.RUNNING)
+    all_running = FileOperation.global_objects.filter(status=Status.RUNNING)
+    old_files = all_running.filter(old_drive=drive, old_file__isnull=False)
+    if any(
+        old_file.get("external_id") == item.external_id
+        for old_file in old_files.values_list("old_file", flat=True)
+    ):
+        return True  # still has to be removed
+    running = all_running.filter(drive=drive).exclude(kind=Kind.STORE)
     return any(
         operation.external_id == item.external_id
         if operation.external_id
@@ -1386,8 +1606,13 @@ def protects(location: DocumentLocation, adapter: SourceAdapter) -> bool:
     if operation is None:
         return False
     if operation.status == Status.RUNNING:
+        if operation.kind in {Kind.TRANSFER, Kind.STORE}:
+            from sources import transfers
+
+            return transfers.protects(operation, location, adapter)
         return (
             operation.merged_into is not None
+            or operation.old_file is not None
             or adapter.exists(location.as_item())
             or bool(operation.path and adapter.stat_path(operation.path))
         )
@@ -1399,7 +1624,7 @@ def protects(location: DocumentLocation, adapter: SourceAdapter) -> bool:
     return adapter.exists(location.as_item())
 
 
-def _recover_upload(job: _Job) -> bool:
+def _recover_upload(job: Job) -> bool:
     """Whether the file turned out to be in the source (the document then uses
     it). Raises :class:`Retry` if that can't be told yet."""
     operation = job.operation
@@ -1412,21 +1637,24 @@ def _recover_upload(job: _Job) -> bool:
             path=operation.path,
             size=source.stat().st_size,
         )
-        found = uploaded if job.adapter.exists(uploaded) else None
+        # A file that somebody changed since stays, as a file of its own.
+        found = (
+            uploaded
+            if job.adapter.exists(uploaded) and is_copy(job, uploaded, sha256)
+            else None
+        )
     elif not operation.path:
         found = None  # nothing was sent yet
     else:
-        found = _find_upload(job, sha256)
+        found = find_upload(job, sha256)
     if found is None:
-        operation.external_id = ""
-        operation.path = ""
-        operation.save(update_fields=["external_id", "path", "modified"])
+        forget_copy(job)
         return False
-    _switch_over(job, found, sha256)
+    switch_over(job, found, sha256)
     return True
 
 
-def _find_upload(job: _Job, sha256: str) -> SourceItem | None:
+def find_upload(job: Job, sha256: str) -> SourceItem | None:
     """Look for the content among the new files at the target of the upload."""
     from sources import backlog
     from sources.indexer import spec_item
@@ -1466,11 +1694,15 @@ def state(operation: FileOperation) -> dict | None:
     path = operation.path if operation.status == Status.DONE else ""
     if not path and operation.file_name:
         path = posixpath.join(operation.folder or "/", operation.file_name)
+    if operation.kind == Kind.STORE:
+        target = posixpath.join("/", path) if path else None
+    else:
+        target = f"/{drive.short_name}{path}" if drive and path else None
     return {
         "status": operation.status,
         "kind": operation.kind,
         "cause": operation.cause,
-        "target": f"/{drive.short_name}{path}" if drive and path else None,
+        "target": target,
         "drive": drive.pk if drive else None,
         "drive_name": drive.name if drive else None,
         "error": operation.error,

@@ -150,3 +150,70 @@ def test_outbox_becomes_the_queue_for_all_operations() -> None:
     finally:
         executor = MigrationExecutor(connection)
         executor.migrate(leaves)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_stored_documents_of_a_source_stay_after_the_update() -> None:
+    """A storage path with a source only counts once it changes (#193)."""
+    executor = MigrationExecutor(connection)
+    leaves = executor.loader.graph.leaf_nodes()
+    before = [("sources", "0014_file_operations")]
+    executor.migrate(before)
+    try:
+        executor = MigrationExecutor(connection)
+        apps = executor.loader.project_state(
+            [*before, *(leaf for leaf in leaves if leaf[0] == "documents")],
+        ).apps
+        paths = {}
+        for location in ("source", "current"):
+            paths[location] = apps.get_model("documents", "StoragePath").objects.create(
+                name=location,
+                path=location,
+            )
+            apps.get_model("sources", "StoragePathTarget").objects.create(
+                storage_path=paths[location],
+                location=location,
+            )
+        for title, location, filename in (
+            ("stored", "source", "a.pdf"),
+            ("known", "source", "b.pdf"),
+            ("current", "current", "c.pdf"),
+            ("indexed", "source", None),
+        ):
+            document = apps.get_model("documents", "Document").objects.create(
+                title=title,
+                checksum=title,
+                filename=filename,
+                storage_path=paths[location],
+            )
+            if title == "known":
+                apps.get_model("sources", "FileOperation").objects.create(
+                    document=document,
+                    kind="upload",
+                    base_path="x",
+                )
+        executor = MigrationExecutor(connection)
+        executor.migrate(leaves)
+        from sources import fileops
+        from sources.models import FileOperation
+
+        rows = FileOperation.objects.values_list(
+            "document__title",
+            "kind",
+            "status",
+            "base_path",
+        )
+        assert set(rows) == {
+            ("stored", "upload", "idle", fileops.UNKNOWN),
+            ("known", "upload", "idle", "x"),
+        }
+
+        # and back
+        FileOperation.objects.filter(base_path="x").update(kind="transfer")
+        executor = MigrationExecutor(connection)
+        executor.migrate(before)
+        operation = apps.get_model("sources", "FileOperation")._base_manager.get()
+        assert (operation.base_path, operation.kind) == ("x", "move")
+    finally:
+        executor = MigrationExecutor(connection)
+        executor.migrate(leaves)

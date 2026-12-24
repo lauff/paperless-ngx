@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from sources.exceptions import FileLocked
 from sources.exceptions import ItemNotFound
 from sources.exceptions import NameTaken
+from sources.exceptions import NotAtomic
 from sources.exceptions import OperationRefused
 from sources.exceptions import SourceUnavailable
 
@@ -197,7 +198,7 @@ def translated_errors(path: str) -> Iterator[None]:
             raise OperationRefused(msg) from exc
         if exc.errno == errno.EXDEV:
             msg = "The target folder is on another file system."
-            raise OperationRefused(msg) from exc
+            raise NotAtomic(msg) from exc
         if exc.errno in {errno.ENAMETOOLONG, errno.EINVAL, errno.EILSEQ}:
             msg = f"The file system does not allow this name ({reason})."
             raise OperationRefused(msg) from exc

@@ -210,6 +210,8 @@ describe('DocumentLocationsComponent', () => {
     ['refused', 'move', 'change', 'only in Paperless', 'keeps its name'],
     ['refused', 'upload', 'change', 'only in Paperless', 'stays in Paperless'],
     ['failed', 'move', 'change', 'not possible', undefined],
+    ['running', 'transfer', 'change', 'running', undefined],
+    ['queued', 'store', 'change', 'planned', undefined],
   ] as const)(
     'explains the state %s (%s, %s)',
     (status, kind, cause, label, hint) => {
@@ -221,7 +223,12 @@ describe('DocumentLocationsComponent', () => {
       if (hint) expect(text('.operation-hint')).toContain(hint)
       else expect(text('.operation-hint')).toBeUndefined()
       expect(text('.sources-file-operation')).toContain(
-        kind === 'upload' ? 'Upload to a source' : 'Rename or move the file'
+        {
+          upload: 'Upload to a source',
+          move: 'Rename or move the file',
+          transfer: 'Move the file to another source',
+          store: 'Move the file into Paperless',
+        }[kind]
       )
       expect(text('.retry-operation')).toBeUndefined()
       expect(text('.location')).toContain('/Tax/2024/invoice.pdf')

@@ -22,6 +22,7 @@ const move: FileChange = {
   status: 'confirm',
   drive: 3,
   drive_name: 'Business',
+  old_drive_name: 'Business',
   old_path: '/Inbox/scan.pdf',
   new_path: '/Bills/Bill.pdf',
   identical_file: null,
@@ -30,9 +31,18 @@ const upload: FileChange = {
   ...move,
   document: 8,
   kind: 'upload',
+  old_drive_name: null,
   old_path: '',
   identical_file: '/Bills/first.pdf',
 }
+
+const transfer: FileChange = {
+  ...move,
+  document: 9,
+  kind: 'transfer',
+  drive_name: 'Private',
+}
+const store: FileChange = { ...move, document: 10, kind: 'store' }
 
 describe('FileChangesComponent', () => {
   let fixture: ComponentFixture<FileChangesComponent>
@@ -46,7 +56,10 @@ describe('FileChangesComponent', () => {
     fixture.detectChanges()
   }
 
-  function create(summary: Partial<FileChangeSummary> = {}) {
+  function create(
+    summary: Partial<FileChangeSummary> = {},
+    results: FileChange[] = [move, upload]
+  ) {
     jest
       .spyOn(service, 'fileChangeSummary')
       .mockReturnValue(
@@ -54,7 +67,7 @@ describe('FileChangesComponent', () => {
       )
     jest
       .spyOn(service, 'listFileChanges')
-      .mockReturnValue(of({ count: 60, results: [move, upload] } as any))
+      .mockReturnValue(of({ count: 60, results } as any))
     fixture = TestBed.createComponent(FileChangesComponent)
     fixture.detectChanges()
   }
@@ -132,6 +145,22 @@ describe('FileChangesComponent', () => {
     expect(service.listFileChanges).toHaveBeenLastCalledWith(1, 25)
     click('.toggle-changes')
     expect(query('.file-change')).toBeNull()
+  })
+
+  it('names the new place if a file leaves its source', () => {
+    create({}, [move, transfer, store])
+    click('.toggle-changes')
+    const rows = fixture.debugElement.queryAll(By.css('.file-change'))
+    const places = rows.map((row) =>
+      ['.change-source', '.new-place'].map((css) =>
+        row.query(By.css(css))?.nativeElement.textContent.trim()
+      )
+    )
+    expect(places).toEqual([
+      ['Business', undefined],
+      ['Business', 'Private'],
+      ['Business', 'Paperless'],
+    ])
   })
 
   it('decides single files and reloads', () => {

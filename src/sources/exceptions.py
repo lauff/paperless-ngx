@@ -55,8 +55,10 @@ class OperationRefused(SourceError):
 
 
 class NotAtomic(OperationRefused):
-    """The source cannot move the file in one step (another volume). Nothing was
-    changed; the file has to be copied instead."""
+    """The file can't be moved there in one step (e.g. another file system).
+
+    Nothing was changed; the core copies and verifies the file instead.
+    """
 
 
 class PreviewNotSupported(SourceError):

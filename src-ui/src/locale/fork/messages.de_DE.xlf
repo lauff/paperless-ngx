@@ -658,9 +658,17 @@
         <source>running</source>
         <target state="translated">läuft</target>
       </trans-unit>
+      <trans-unit id="sources.operation.store" datatype="html">
+        <source>Move the file into Paperless</source>
+        <target state="translated">Datei nach Paperless verschieben</target>
+      </trans-unit>
       <trans-unit id="sources.operation.target" datatype="html">
         <source>Target:</source>
         <target state="translated">Ziel:</target>
+      </trans-unit>
+      <trans-unit id="sources.operation.transfer" datatype="html">
+        <source>Move the file to another source</source>
+        <target state="translated">Datei in eine andere Quelle verschieben</target>
       </trans-unit>
       <trans-unit id="sources.operation.upload" datatype="html">
         <source>Upload to a source</source>

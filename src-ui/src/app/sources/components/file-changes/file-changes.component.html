@@ -27,13 +27,17 @@
           <li class="list-group-item d-flex align-items-center gap-2 file-change">
             <div class="me-auto small text-break" style="min-width: 0">
               <a [routerLink]="['/documents', change.document]" class="fw-semibold">{{ change.title }}</a>
-              <span class="text-muted ms-2">{{ change.drive_name }}</span>
+              <span class="text-muted ms-2 change-source">{{ change.old_drive_name ?? change.drive_name }}</span>
               @if (change.old_path) {
                 <div class="font-monospace text-muted old-path">{{ change.old_path }}</div>
               } @else {
                 <div class="text-muted old-path" i18n="@@sources.changes.upload">Stored in Paperless so far</div>
               }
-              <div class="font-monospace new-path">→ {{ change.new_path }}</div>
+              <div class="new-path">
+                → @if (change.kind === 'transfer') {<span class="new-place">{{ change.drive_name }}</span>:}
+                @if (change.kind === 'store') {<span class="new-place">Paperless</span>:}
+                <span class="font-monospace">{{ change.new_path }}</span>
+              </div>
               @if (change.identical_file) {
                 <div class="identical-file" i18n="@@sources.changes.identical">Same file as {{ change.identical_file }}: only that one is kept.</div>
               }

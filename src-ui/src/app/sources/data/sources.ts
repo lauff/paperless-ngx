@@ -327,12 +327,18 @@ export type FileOperationStatus =
   | 'failed'
   | 'refused'
 
+/** ``transfer``: into another source, ``store``: from a source into Paperless */
+export type FileOperationKind = 'upload' | 'move' | 'transfer' | 'store'
+
 /** What happens to the file of a document (see _fork/FILE_OPERATIONS.md) */
 export interface FileOperation {
   status: FileOperationStatus
-  kind: 'upload' | 'move'
+  kind: FileOperationKind
   cause: 'change' | 'indexing'
-  /** /<drive short name>/<path>: preview while waiting, the real one afterwards */
+  /**
+   * /<drive short name>/<path>, or the path in the storage of Paperless with the
+   * kind ``store``: preview while waiting, the real one afterwards
+   */
   target: string | null
   drive: number | null
   drive_name: string | null
@@ -346,11 +352,13 @@ export interface FileOperation {
 export interface FileChange {
   document: number
   title: string
-  kind: 'upload' | 'move'
+  kind: FileOperationKind
   cause: 'change' | 'indexing'
   status: FileOperationStatus
   drive: number | null
   drive_name: string | null
+  /** The source the file is in; null for an upload */
+  old_drive_name: string | null
   /** Empty for an upload */
   old_path: string
   new_path: string

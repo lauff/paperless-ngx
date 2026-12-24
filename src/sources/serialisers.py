@@ -1072,8 +1072,9 @@ class FileOperationStateSerializer(serializers.Serializer):
     cause = serializers.ChoiceField(choices=FileOperation.Cause.choices)
     target = serializers.CharField(
         allow_null=True,
-        help_text="/<drive short name>/<path>: preview while waiting, the "
-        "real path afterwards.",
+        help_text="/<drive short name>/<path>, or the path in the storage of "
+        "Paperless with the kind store: preview while waiting, the real path "
+        "afterwards.",
     )
     drive = serializers.IntegerField(allow_null=True)
     drive_name = serializers.CharField(allow_null=True)
@@ -1100,6 +1101,12 @@ class FileChangeSerializer(serializers.Serializer):
     )
     drive = serializers.IntegerField(source="drive_id", allow_null=True)
     drive_name = serializers.CharField(source="drive.name", allow_null=True)
+    old_drive_name = serializers.CharField(
+        source="old_drive.name",
+        allow_null=True,
+        default=None,
+        help_text="The source the file is in now; null for an upload.",
+    )
     old_path = serializers.CharField(
         allow_blank=True,
         help_text="Empty for an upload.",

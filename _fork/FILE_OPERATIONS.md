@@ -3,9 +3,9 @@
 paperless can carry changes of a document out on its file in a source, if the source allows it ([#187](https://github.com/lauff/paperless-ngx/issues/187)):
 
 - **Upload:** a new document (mobile app, web upload, API, scanner via consume folder, mail) is written into a source, e.g. a OneDrive folder. Afterwards it is an indexed document like every other file there.
-- **Rename and move:** changing the title or the storage path of an indexed document renames or moves its file within the source.
+- **Rename and move:** changing the title or the storage path of an indexed document renames or moves its file, also into another source or into paperless' own storage.
 
-Moving files between sources and deleting them come in later steps of #187. Code: `src/sources/fileops.py` (queue), `targets.py` (where a file belongs), `merging.py` (identical files), `storage_paths.py` (storage locations).
+Deleting files with their document comes in a later step of #187. Code: `src/sources/fileops.py` (queue), `targets.py` (where a file belongs), `transfers.py` (between sources and into paperless), `merging.py` (identical files), `storage_paths.py` (storage locations).
 
 What holds for every operation:
 
@@ -17,12 +17,14 @@ What holds for every operation:
 
 Each source has a mode that says what paperless may do with its files. New sources are read only.
 
-| Mode                | API value            | Paperless may                                |
-| ------------------- | -------------------- | -------------------------------------------- |
-| Read Only (default) | `read_only`          | only read                                    |
-| Upload Only         | `upload_only`        | also create new files                        |
-| Move-Rename         | `move_rename`        | also rename and move files within the source |
-| Move-Rename-Delete  | `move_rename_delete` | also delete files (not available yet)        |
+| Mode                | API value            | Paperless may                              |
+| ------------------- | -------------------- | ------------------------------------------ |
+| Read Only (default) | `read_only`          | only read                                  |
+| Upload Only         | `upload_only`        | also create new files                      |
+| Move-Rename         | `move_rename`        | also rename files and move them, also away |
+| Move-Rename-Delete  | `move_rename_delete` | also delete files (not available yet)      |
+
+Moving a file into another source needs Move-Rename on the old and at least Upload Only on the new one; moving it into paperless needs Move-Rename on the old one. Removing the old file is part of the move. Nothing is moved or copied out of a source with a lower mode.
 
 - Admins select it on the Sources page. Only the modes that the source type supports are offered.
 - **Local folders:** the folder must be mounted writable for more than Read Only ([DEPLOYMENT.md](DEPLOYMENT.md)); the Sources page warns if it is not.
@@ -36,10 +38,10 @@ Each storage path has a **storage location** (German UI: "Ablageort"), selected 
 | Location                   | Effect                                                                              |
 | -------------------------- | ----------------------------------------------------------------------------------- |
 | Current location (default) | New files stay in paperless' own storage; files in a source move within that source |
-| a source                   | New files are written into this source, and files of this source move within it     |
-| Paperless                  | New files stay in paperless' own storage                                            |
+| a source                   | The files go into this source, wherever they are now                                |
+| Paperless                  | The files go into paperless' own storage, wherever they are now                     |
 
-If the storage path belongs to another place than the file, the file stays where it is until moving between sources is available.
+Changing the storage location of a storage path is a change of all its documents.
 
 - Example: path `Invoices/{{ correspondent }}/{{ created_year }}/{{ title }}` with the location "Business" puts `Invoice 42.pdf` into `/Invoices/ACME/2026/` of that source.
 - A source can be selected by admins, its owner and users who may change it. Only they can afterwards change the path or the location of such a storage path, also through `/api/storage_paths/` (`403`): the path decides where files are written.
@@ -52,12 +54,14 @@ If the storage path belongs to another place than the file, the file stays where
 | -------------------------------------- | ------------------------------------------------------------------------ |
 | in a source, with a storage path       | folder and name of the rendered path                                     |
 | in a source, without a storage path    | its folder stays; the file is named after the title                      |
-| new upload, storage path with a source | folder and name of the rendered path in that source                      |
+| stored by paperless, location a source | folder and name of the rendered path in that source                      |
+| in a source, location Paperless        | what upstream makes of the storage path (`name_01.pdf` if it is taken)   |
 | new upload, without a storage path     | `PAPERLESS_SOURCES_UPLOAD_DEFAULT_PATH`, otherwise it stays in paperless |
 
 - Everything the path uses counts: title, correspondent, tags, dates, custom fields, the path itself. With a path that does not use the title, a new title does not rename the file.
 - The extension never changes. Characters that Windows, OneDrive or Linux do not accept become `-`, names are cut at 240 bytes.
-- The last evaluated target is stored per document (`base_path`, `base_name`). A file moves when the target **differs from that**, not when it differs from its place. After the update, the first evaluation only records the current target of the documents that exist (in the background, about a minute of work every 5 minutes until all are done; a document that is edited before its turn keeps its file name once).
+- The last evaluated target is stored per document (`base_path`, `base_name`). A file moves when the target **differs from that**, not when it differs from its place. After the update, the first evaluation only records the current target of the documents that exist (in the background, about a minute of work every 5 minutes until all are done; a document that is edited before its turn keeps its file name once). Documents that paperless stores and that had a storage path with a source before the update stay for the same reason.
+- Documents with several versions can't be moved into or out of paperless' own storage (`refused`): a source has only one file per document. Between sources they move with their current file.
 - Removing the storage path moves nothing.
 - The target is invalid (status `failed`, with a readable error) if the source was removed or is inactive, lacks write permission, or if its path rules exclude the target: the sync would drop the file from the index right away. It is checked again until it is valid.
 
@@ -102,6 +106,7 @@ Uploads run through the regular consumer first (OCR, matching, workflows, AI too
 | Obstacle                                   | What happens                                                                       |
 | ------------------------------------------ | ---------------------------------------------------------------------------------- |
 | source offline, throttled, signed out      | everything for this source waits and continues after its next successful sync      |
+| old source of a file offline               | only this file waits, others for the same target go on                             |
 | file open in another program               | again after 1, 2, 4 … 60 minutes                                                   |
 | file changed since the last sync           | the source is synced first; an outdated state never moves a file                   |
 | file moved by hand                         | the new place is taken over; without a storage path the file is then renamed there |
@@ -124,21 +129,43 @@ If paperless moves a file into a folder that already has a file with the same co
 - If the other file is not indexed yet, the move waits.
 - Copies that somebody put into the same folder by hand are left alone.
 
+In paperless' own storage this only happens when a file comes from a source; how upstream sorts the documents that are already there does not change.
+
+## Between sources and into paperless
+
+Within a source a move is one atomic step. Two folders of the same OneDrive or of the same local file system can do that as well (`SourceAdapter.move_directly`). Everything else takes these steps, also a move to another file system within a local source:
+
+1. **Copy** to a temporary file at the target, check it, and only then give it its name.
+2. **Verify** that the new file has the same content (hash reported by the source, or read again).
+3. **Switch over** in one transaction: the document uses the new file, the old one is recorded as still to be removed (`old_file`).
+4. **Remove** the old file, into the recycle bin of the source if it has one. Only if it is unchanged and the new one is there.
+
+- If the old file was changed in the meantime, it is kept: the document returns to it, the copy is removed if nobody changed it, and the move starts again with the new content once that is synced.
+- If the old file can't be removed (mode lowered, no permission), the document returns to it too, and the operation is `failed`. If it is only open, or its source offline, the removal is tried again; the document uses the new file meanwhile.
+- If the source changes the content while saving, the original stays and the operation is `failed`. SharePoint is [reported](https://learn.microsoft.com/en-us/answers/questions/513739/sharepoint-modifying-internal-file-structure-of-wo) to do this with Office files.
+- The document keeps its ID and everything assigned to it, gets the permissions of the new source like any file there, and the file keeps its modification date where the source allows it.
+- A document that moved into paperless is a normal document of upstream: its storage paths, rotating, splitting, deleting.
+- If two sources show the same folder (e.g. a folder and one of its subfolders), a file is not moved onto itself; the operation fails with a message.
+
+**What does not move along:** the version history, sharing links and permissions of the file in OneDrive/SharePoint.
+
 ## Interruptions
 
 The operation is `running` with the path it tries before the source is asked to do anything. After a crash, the next run looks first:
 
 - **Move:** the file is still at the old place (start again), or at the recorded new place with the same content (only the index is updated).
 - **Merge:** the own file is only deleted while the other one is still there, unchanged, and its document is not in the trash.
-- **Upload:** a file whose ID was recorded is taken over wherever it is. Without an ID, the source is synced, and only a file with the document's content at the recorded target counts; an identical file elsewhere is never mistaken for the upload (#188).
+- **Between sources:** before the switch the document still has its old file. A copy at the recorded path with the same content is used, otherwise the move starts again. After the switch only the removal is left (`transfers.recover`). If the new file is gone by then, the document returns to the old one. An unfinished copy in paperless' own storage is removed.
+- **Source removed in the meantime:** the document stays with, or returns to, the file whose source still exists.
+- **Upload:** a file whose ID was recorded is taken over wherever it is, if its content is still the same. Without an ID, the source is synced, and only a file with the document's content at the recorded target counts; an identical file elsewhere is never mistaken for the upload (#188).
 
-**Sync while an operation is running:** moved files keep their ID, so the sync only updates the path. A new file that may be a running upload waits in the backlog (`fileops.expects`). A file that a listing missed because it was moved meanwhile is looked up before its document is trashed (`fileops.protects`).
+**Sync while an operation is running:** moved files keep their ID, so the sync only updates the path. A new file that may be a running upload, or an old file that still has to be removed, waits in the backlog (`fileops.expects`). A file that a listing missed because it was moved meanwhile is looked up before its document is trashed (`fileops.protects`).
 
 **Trash:** the operation of a document in the trash waits, and continues after restoring it. One that has started is finished.
 
 ## REST API
 
-- `GET /api/sources/documents/{id}/` has a `file_operation` object, `null` if there is nothing to say: `status`, `kind` (`upload`, `move`), `cause` (`change`, `indexing`), `target` (`/<short name>/<path>`), `drive`, `drive_name`, `error`, `attempts`, `finished_at`, `can_retry`.
+- `GET /api/sources/documents/{id}/` has a `file_operation` object, `null` if there is nothing to say: `status`, `kind` (`upload`, `move`, `transfer` into another source, `store` in paperless), `cause` (`change`, `indexing`), `target` (`/<short name>/<path>`, for `store` the path in paperless' own storage), `drive`, `drive_name`, `error`, `attempts`, `finished_at`, `can_retry`.
 - `POST /api/sources/documents/{id}/file-operation/retry/` tries again (requires the right to change the document). `204` if the file is where it belongs, `409` with `code` `disabled` or `no_file_operation`.
 - `GET /api/sources/file-changes/`, `file-changes/summary/`, `POST file-changes/confirm/` and `file-changes/reject/` with `{"documents": [...]}` or `{"all": true}` (admins): large changes.
 

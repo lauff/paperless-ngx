@@ -12,12 +12,13 @@ from paperless_testing.factories import DocumentFactory
 from sources import conf
 from sources import fileops
 from sources.models import FileOperation
+from sources.testing.cloud import Cloud
 
 if TYPE_CHECKING:
     from pytest_django.fixtures import SettingsWrapper
 
     from documents.models import Document
-    from sources.testing.cloud import Cloud
+    from paperless_testing.dirs import PaperlessDirs
 
 Status = FileOperation.Status
 CHANGES = "/api/sources/file-changes/"
@@ -181,6 +182,7 @@ class TestFileChanges:
             "status": "confirm",
             "drive": cloud.drive.pk,
             "drive_name": "Business",
+            "old_drive_name": "Business",
             "old_path": "/b.pdf",
             "new_path": "/New/b.pdf",
             "identical_file": "/New/twin.pdf",
@@ -193,6 +195,37 @@ class TestFileChanges:
             "limit": 2,
         }
         assert len(client.get(f"{CHANGES}?page_size=2").data["results"]) == 2
+
+    def test_other_sources(
+        self,
+        cloud: Cloud,
+        client: APIClient,
+        settings: SettingsWrapper,
+        paperless_dirs: PaperlessDirs,
+    ) -> None:
+        settings.SOURCES_CONFIRM_FILE_CHANGES_ABOVE = 1
+        other = Cloud(cloud.capture, "Private")
+        for name, storage_path in (
+            ("a", other.storage_path("New/{{ title }}")),
+            ("b", cloud.storage_path("Own/{{ title }}", "paperless")),
+        ):
+            document = cloud.indexed(f"/{name}.pdf", name.encode())
+            cloud.change(document, storage_path=storage_path)
+        stored = cloud.stored(paperless_dirs.originals_dir / "c.pdf", title="c")
+        cloud.change(stored, storage_path=other.storage_path("Up/{{ title }}"))
+        cloud.work()
+        changes = {row["title"]: row for row in client.get(CHANGES).data["results"]}
+        assert {
+            title: (row["kind"], row["old_drive_name"], row["drive_name"])
+            for title, row in changes.items()
+        } == {
+            "a": ("transfer", "Business", "Private"),
+            "b": ("store", "Business", "Business"),
+            "c": ("upload", None, "Private"),
+        }
+        assert changes["b"]["new_path"] == "/Own/b.pdf"
+        response = client.get(f"/api/sources/documents/{changes['b']['document']}/")
+        assert response.data["file_operation"]["target"] == "/Own/b.pdf"
 
     def test_decisions(
         self,
