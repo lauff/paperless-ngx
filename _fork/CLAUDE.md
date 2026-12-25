@@ -21,6 +21,15 @@ The general rules in [AGENTS.md](../AGENTS.md) still apply. PRs go only to this 
 - Fork frontend code lives in `src-ui/src/app/sources/` (standalone components, own service and routes); upstream templates only get small marked hooks. UI strings use explicit IDs `@@sources.*`; German texts are in `src-ui/src/locale/fork/de_DE.json` and compiled with `_fork/tools/fork_i18n.py` into `src-ui/src/locale/fork/messages.de_DE.xlf` (never edit upstream's `messages.*.xlf`). Strings of changes offered to upstream keep Angular's generated IDs and are listed in `de_DE.json` by that numeric ID.
 - Fork tests live next to the fork apps (`src/sources/tests/` …) and are registered in `testpaths` in `pyproject.toml`. Fork Playwright tests live in `src-ui/e2e/sources/` (mocked `/api/sources/`).
 
+## Documentation of features
+
+**Every new feature is documented** (owner's rule, 2026-12-25), in the same PR as the code. A PR that adds or changes a feature is not finished without:
+
+1. **A description in the documentation:** what it does, how to use it, settings and limits. It goes into the matching file in `_fork/` (a new file only for a new subject), REST API changes into [API.md](API.md). Changes offered to upstream are described in `docs/`.
+2. **A short entry in the overview in the root [README.md](../README.md)**, section "Features added by this fork": one line for users with a link to the description. If a feature is changed or removed, update its entry.
+
+Everything of the fork in `README.md` stays in the one block above the `---`; never edit the upstream text below it. Bug fixes and internal changes need no entry.
+
 ## Issues and parallel work
 
 - **Every new requirement gets an issue first** (owner's rule, 2026-12-21): before implementing anything that is not covered by an existing issue (a feature request, a changed behavior, a new setting), open an issue that documents the requirement: problem, expected behavior, acceptance criteria, affected areas and open questions. Link it from the PR (`Closes #…`). Bug fixes found while working on an issue may be fixed in that issue's PR.
