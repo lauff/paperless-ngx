@@ -13,6 +13,7 @@ from sources.models import SourceAccount
 from sources.models import SourceDrive
 from sources.models import StoragePathTarget
 from sources.models import SyncState
+from sources.models import WorkflowTriggerSourceFilter
 
 
 class SourceDriveInline(admin.TabularInline):
@@ -91,6 +92,12 @@ class PhotoCheckExemptionAdmin(admin.ModelAdmin):
 class StoragePathTargetAdmin(admin.ModelAdmin):
     list_display = ("storage_path", "location", "drive", "review")
     list_filter = ("location", "review")
+
+
+@admin.register(WorkflowTriggerSourceFilter)
+class WorkflowTriggerSourceFilterAdmin(admin.ModelAdmin):
+    list_display = ("trigger", "only_drives", "path")
+    list_filter = ("drives",)
 
 
 @admin.register(FileOperation)

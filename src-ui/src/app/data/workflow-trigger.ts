@@ -74,4 +74,8 @@ export interface WorkflowTrigger extends ObjectWithId {
   schedule_date_field?: ScheduleDateField
 
   schedule_date_custom_field?: number // CustomField.id
+
+  filter_source_drives?: number[] | null // FORK(sources): SourceDrive.id[], null = any
+
+  filter_source_path?: string | null // FORK(sources)
 }

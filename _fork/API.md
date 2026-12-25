@@ -149,6 +149,17 @@ Only live locations count; malformed ID lists are ignored like upstream's ID fil
 
 The drive names for the filter come from `filter-options/`.
 
+## Limit workflow triggers to sources
+
+Triggers in `/api/workflows/` and `/api/workflow_triggers/` have two additional optional fields (#206), for the types 1 (_Consumption Started_), 2 (_Document Added_) and 3 (_Document Updated_). Behavior: [INDEXING.md](INDEXING.md#workflows).
+
+| Field                  | Value                                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `filter_source_drives` | List of drive IDs, `null` for any source. `[]` matches nothing: it is what remains when all selected sources were removed |
+| `filter_source_path`   | Text or pattern as in `source_path` above, `null` for any path. Invalid patterns are rejected with 400                    |
+
+Fields that are not sent keep their stored values, so clients that do not know them can save workflows. For other trigger types a filter, sent or stored, is rejected with 400; send `null` for both when changing the type.
+
 ## Preview response
 
 ```json
