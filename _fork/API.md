@@ -151,7 +151,7 @@ The drive names for the filter come from `filter-options/`.
 
 ## Limit workflow triggers to sources
 
-Triggers in `/api/workflows/` and `/api/workflow_triggers/` have two additional optional fields (#206), for the types 1 (_Consumption Started_), 2 (_Document Added_) and 3 (_Document Updated_). Behavior: [INDEXING.md](INDEXING.md#workflows).
+Triggers in `/api/workflows/` and `/api/workflow_triggers/` have two additional optional fields (#206), for the types 1 (_Consumption Started_), 2 (_Document Added_), 3 (_Document Updated_) and the [tag triggers](#tag-triggers). Behavior: [INDEXING.md](INDEXING.md#workflows).
 
 | Field                  | Value                                                                                                                     |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -159,6 +159,16 @@ Triggers in `/api/workflows/` and `/api/workflow_triggers/` have two additional 
 | `filter_source_path`   | Text or pattern as in `source_path` above, `null` for any path. Invalid patterns are rejected with 400                    |
 
 Fields that are not sent keep their stored values, so clients that do not know them can save workflows. For other trigger types a filter, sent or stored, is rejected with 400; send `null` for both when changing the type.
+
+## Tag triggers
+
+Triggers in `/api/workflows/` and `/api/workflow_triggers/` accept two more types (#207): `1001` (_Tag Assigned_) and `1002` (_Tag Removed_). Behavior: [WORKFLOWS.md](WORKFLOWS.md#tag-assigned-and-tag-removed).
+
+| Field          | Value                                                                                                                                           |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `trigger_tags` | List of tag IDs, one of them is enough. Required for the two types, otherwise `[]`. Tags for another type and unknown IDs are rejected with 400 |
+
+If the field is not sent, the stored tags stay. `[]` for a tag trigger means that its tags were deleted: it does not start any more, but can still be saved, e.g. to disable the workflow.
 
 ## Preview response
 

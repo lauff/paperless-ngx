@@ -53,6 +53,8 @@ from documents.zone_ocr import get_templates_for_document
 from documents.zone_ocr import run_zone_extraction
 from documents.zone_ocr import zone_results_written
 from sources.on_purpose import deletes_files  # FORK(sources)
+from sources.tag_triggers import record_added  # FORK(sources)
+from sources.tag_triggers import record_removal  # FORK(sources)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -244,6 +246,7 @@ def add_tag(
 
     if to_create:
         DocumentTagRelationship.objects.bulk_create(to_create)
+        record_added(to_create)  # FORK(sources): tag triggers (#207)
 
     if affected_docs:
         _finish_metadata_edit(list(affected_docs), update_callback)
@@ -266,6 +269,7 @@ def remove_tag(
         tag_id__in=tag_ids,
     )
     affected_docs = list(qs.values_list("document_id", flat=True).distinct())
+    record_removal(qs)  # FORK(sources): tag triggers (#207)
     qs.delete()
 
     if affected_docs:
@@ -295,10 +299,12 @@ def modify_tags(
 
     with transaction.atomic():
         if expanded_remove_tags:
-            DocumentTagRelationship.objects.filter(
+            removed_tags = DocumentTagRelationship.objects.filter(  # FORK(sources)
                 document_id__in=affected_docs,
                 tag_id__in=expanded_remove_tags,
-            ).delete()
+            )  # FORK(sources)
+            record_removal(removed_tags)  # FORK(sources): tag triggers (#207)
+            removed_tags.delete()  # FORK(sources)
 
         to_create = []
         if expanded_add_tags:
@@ -321,6 +327,7 @@ def modify_tags(
                     to_create,
                     ignore_conflicts=True,
                 )
+                record_added(to_create)  # FORK(sources): tag triggers (#207)
 
     if affected_docs:
         _finish_metadata_edit(affected_docs, update_callback)

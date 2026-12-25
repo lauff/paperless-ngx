@@ -10,7 +10,7 @@ Which file counts:
 
 * *Consumption Started*: the indexed file that is being consumed. Everything
   else (uploads, mail, consume folder) is not in a source yet.
-* *Document Added* and *Document Updated*: the current location of the document.
+* *Document Added*, *Document Updated*, *Tag Assigned* and *Tag Removed*: the current location of the document.
 
 The API fields:
 
@@ -39,6 +39,7 @@ from sources.filters import path_matches
 from sources.models import DocumentLocation
 from sources.models import SourceDrive
 from sources.models import WorkflowTriggerSourceFilter
+from sources.tag_triggers import TAG_TRIGGER_TYPES
 
 if TYPE_CHECKING:
     from documents.data_models import ConsumableDocument
@@ -52,6 +53,7 @@ TRIGGER_TYPES = frozenset(
         WorkflowTrigger.WorkflowTriggerType.CONSUMPTION,
         WorkflowTrigger.WorkflowTriggerType.DOCUMENT_ADDED,
         WorkflowTrigger.WorkflowTriggerType.DOCUMENT_UPDATED,
+        *TAG_TRIGGER_TYPES,
     },
 )
 

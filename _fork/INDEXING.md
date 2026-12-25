@@ -132,13 +132,14 @@ If an owner is deleted, the source stays without an owner; the Sources page show
 
 Indexed files run through workflows like files from the consume folder (source "Consume folder"). Workflow path filters see `/<drive short name>/<path in the drive>`, e.g. `/nas/Taxes/2026/notice.pdf`, so a filter `*/Taxes/*` works for every drive. Barcode splitting and double-sided collation are skipped for indexed files.
 
-**Source and source path** (#206): the triggers _Consumption Started_, _Document Added_ and _Document Updated_ can be limited to sources ("Filter indexed sources") and to a path in them ("Filter source path"). The path has the syntax of the document list's source path filter (see [API.md](API.md#filter-documents-by-source-and-path)): text means "contains", `*`, `**` and `?` make it a pattern for the whole path. Both combine with all other filters of the trigger and have to fit the same file.
+**Source and source path** (#206): the triggers _Consumption Started_, _Document Added_, _Document Updated_ and the fork's [tag triggers](WORKFLOWS.md) can be limited to sources ("Filter indexed sources") and to a path in them ("Filter source path"). The path has the syntax of the document list's source path filter (see [API.md](API.md#filter-documents-by-source-and-path)): text means "contains", `*`, `**` and `?` make it a pattern for the whole path. Both combine with all other filters of the trigger and have to fit the same file.
 
-| Trigger             | File that is checked                                                                         |
-| ------------------- | -------------------------------------------------------------------------------------------- |
-| Consumption Started | The indexed file being consumed, also a new version of a file                                |
-| Document Added      | The file the document was indexed from                                                       |
-| Document Updated    | The current location; moving or renaming a file by hand in its source is no update by itself |
+| Trigger                | File that is checked                                                                         |
+| ---------------------- | -------------------------------------------------------------------------------------------- |
+| Consumption Started    | The indexed file being consumed, also a new version of a file                                |
+| Document Added         | The file the document was indexed from                                                       |
+| Document Updated       | The current location; moving or renaming a file by hand in its source is no update by itself |
+| Tag Assigned / Removed | The current location                                                                         |
 
 - **Documents that are not in a source never match** such a trigger. This includes uploads that go to a source later: when _Consumption Started_ and _Document Added_ run, they are not there yet.
 - **Removed sources:** if all selected sources are removed, the trigger matches nothing, instead of everything, until somebody selects another source or removes the restriction.

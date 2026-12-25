@@ -12,6 +12,7 @@ from celery.signals import task_postrun
 from celery.signals import worker_init
 from django.core.signals import request_finished
 from django.db import connection
+from django.db.models.signals import m2m_changed
 from django.db.models.signals import post_delete
 from django.db.models.signals import post_save
 from django.db.models.signals import pre_delete
@@ -19,6 +20,7 @@ from django.dispatch import receiver
 from django_softdelete.signals import post_restore
 from django_softdelete.signals import post_soft_delete
 
+from documents.models import Document
 from documents.signals import document_consumption_finished
 from sources import conf
 
@@ -150,6 +152,46 @@ def forget_protected_roots(sender: Any, **kwargs: Any) -> None:
     from sources.protection import invalidate_roots
 
     invalidate_roots()
+
+
+# --- workflow triggers "Tag Assigned" and "Tag Removed" (#207) ---------------
+
+
+@receiver(
+    m2m_changed,
+    sender=Document.tags.through,
+    dispatch_uid="sources_tags_changed",
+)
+def tags_changed(
+    sender: Any,
+    instance: Any,
+    action: str,
+    reverse: bool,  # noqa: FBT001 - Django's signature
+    pk_set: set[int] | None,
+    **kwargs: Any,
+) -> None:
+    from sources import tag_triggers
+
+    tag_triggers.tags_changed(instance, action, reverse=reverse, pk_set=pk_set)
+
+
+@receiver(
+    post_save,
+    sender="documents.WorkflowRun",
+    dispatch_uid="sources_workflow_ran",
+)
+def workflow_ran(
+    sender: Any,
+    instance: Any,
+    *,
+    created: bool,
+    raw: bool = False,
+    **kwargs: Any,
+) -> None:
+    if created and not raw:
+        from sources import tag_triggers
+
+        tag_triggers.workflow_ran(instance.document_id, instance.workflow_id)
 
 
 def _pending_token(task: Any, args: Any, kwargs: Any) -> str:

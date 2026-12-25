@@ -13,6 +13,8 @@ export enum WorkflowTriggerType {
   DocumentUpdated = 3,
   Scheduled = 4,
   Manual = 5,
+  TagAssigned = 1001, // FORK(sources)
+  TagRemoved = 1002, // FORK(sources)
 }
 
 export enum ScheduleDateField {
@@ -78,4 +80,6 @@ export interface WorkflowTrigger extends ObjectWithId {
   filter_source_drives?: number[] | null // FORK(sources): SourceDrive.id[], null = any
 
   filter_source_path?: string | null // FORK(sources)
+
+  trigger_tags?: number[] // FORK(sources): Tag.id[], for TagAssigned and TagRemoved
 }

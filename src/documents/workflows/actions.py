@@ -24,6 +24,7 @@ from documents.workflows.webhooks import send_webhook
 from sources.access import local_original  # FORK(sources)
 from sources.access import resolve_original  # FORK(sources)
 from sources.on_purpose import deletes_files  # FORK(sources)
+from sources.tag_triggers import TAG_TRIGGER_TYPES  # FORK(sources)
 
 logger = logging.getLogger("paperless.workflows.actions")
 
@@ -167,6 +168,7 @@ def execute_email_action(
             if trigger_type in [
                 WorkflowTrigger.WorkflowTriggerType.DOCUMENT_UPDATED,
                 WorkflowTrigger.WorkflowTriggerType.SCHEDULED,
+                *TAG_TRIGGER_TYPES,  # FORK(sources): #207
             ] and isinstance(document, Document):
                 friendly_name = (
                     Path(context["current_filename"]).name

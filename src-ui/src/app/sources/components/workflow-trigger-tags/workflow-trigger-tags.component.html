@@ -1,0 +1,26 @@
+@if (visible()) {
+  <div [formGroup]="trigger()" class="trigger-tags">
+    @if (removes()) {
+      <p class="small" i18n="@@sources.workflow.tagRemovedHint">Starts when one of these tags is removed from a document that had it. Afterwards the document no longer has the tag.</p>
+    } @else {
+      <p class="small" i18n="@@sources.workflow.tagAssignedHint">Starts when one of these tags is assigned to a document that did not have it. Later changes of the document do not start it again.</p>
+    }
+    <pngx-input-tags
+      title="Tags"
+      i18n-title="@@sources.workflow.triggerTags"
+      [horizontal]="true"
+      [allowCreate]="false"
+      [preserveHierarchy]="false"
+      formControlName="trigger_tags"
+    ></pngx-input-tags>
+    @if (error()) {
+      <div class="row mb-3">
+        <div class="col-md-9 offset-md-3 text-danger trigger-tags-error">{{error()}}</div>
+      </div>
+    } @else if (deleted()) {
+      <div class="row mb-3">
+        <div class="col-md-9 offset-md-3 text-warning trigger-tags-deleted" i18n="@@sources.workflow.tagsDeleted">No tag is selected. This trigger does not start until you select one.</div>
+      </div>
+    }
+  </div>
+}
