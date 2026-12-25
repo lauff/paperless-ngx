@@ -142,13 +142,18 @@ def _contains(text: str) -> Q:
     return condition
 
 
-def _matches(pattern: str) -> Q:
+def _pattern_regex(pattern: str) -> str:
+    """Regex for a whole source path, in the syntax of the path rules."""
     try:
-        regex = f"^{glob_to_regex(normalize(None, pattern))}$"
+        return f"^{glob_to_regex(normalize(None, pattern))}$"
     except (InvalidRule, re.error) as exc:
         raise serializers.ValidationError(
             {"source_path": [_("Invalid path pattern.")]},
         ) from exc
+
+
+def _matches(pattern: str) -> Q:
+    regex = _pattern_regex(pattern)
     condition = Q(IRegex(F("path"), regex))
     if pattern.startswith("/"):
         full_path = Concat(
@@ -159,6 +164,17 @@ def _matches(pattern: str) -> Q:
         )
         condition |= Q(IRegex(full_path, regex))
     return condition
+
+
+def _clean_path_text(text: str | None) -> tuple[str, bool]:
+    """The text to look for and whether it is a pattern."""
+    text = (text or "").strip().replace("\\", "/")
+    wildcards = len(re.findall(r"\*+|\?", text))
+    if wildcards > MAX_WILDCARDS:
+        raise serializers.ValidationError(
+            {"source_path": [_("Too many wildcards.")]},
+        )
+    return text, bool(wildcards)
 
 
 def path_condition(text: str | None) -> Q:
@@ -173,22 +189,47 @@ def path_condition(text: str | None) -> Q:
     Case is ignored and backslashes count as ``/``. File systems may deliver
     names with decomposed umlauts, so both Unicode forms are searched. Without
     a text the result is an empty (falsy) ``Q``.
+
+    :func:`path_matches` is the same for a single path without the database.
     """
-    text = (text or "").strip().replace("\\", "/")
+    text, is_pattern = _clean_path_text(text)
     condition = Q()
     if not text:
         return condition
-    wildcards = len(re.findall(r"\*+|\?", text))
-    if wildcards > MAX_WILDCARDS:
-        raise serializers.ValidationError(
-            {"source_path": [_("Too many wildcards.")]},
-        )
-    build = _matches if wildcards else _contains
+    build = _matches if is_pattern else _contains
     for form in dict.fromkeys(
         (unicodedata.normalize("NFC", text), unicodedata.normalize("NFD", text)),
     ):
         condition |= build(form)
     return condition
+
+
+def path_matches(text: str | None, short_name: str, path: str) -> bool:
+    """Whether ``path`` in the source ``short_name`` meets :func:`path_condition`.
+
+    For files that have no location yet (workflow triggers, #206). An empty
+    text matches every path.
+    """
+    text, is_pattern = _clean_path_text(text)
+    if not text:
+        return True
+    text = unicodedata.normalize("NFC", text)
+    path = unicodedata.normalize("NFC", path)
+    full_path = f"/{short_name}{path}"
+    flags = re.IGNORECASE | re.DOTALL
+    if is_pattern:
+        regex = re.compile(_pattern_regex(text), flags)
+        return bool(
+            regex.search(path) or (text.startswith("/") and regex.search(full_path)),
+        )
+    if re.search(re.escape(text), path, flags):
+        return True
+    first, _slash, rest = text[1:].partition("/")
+    return bool(
+        text.startswith("/")
+        and first
+        and re.match(re.escape(f"/{first}/{rest}"), full_path, flags),
+    )
 
 
 def has_location(*conditions: Q, **lookups) -> Q:

@@ -49,6 +49,8 @@ import { UserService } from 'src/app/services/rest/user.service'
 import { WorkflowService } from 'src/app/services/rest/workflow.service'
 import { SettingsService } from 'src/app/services/settings.service'
 import { ToastService } from 'src/app/services/toast.service'
+import { WorkflowTriggerFilterComponent } from 'src/app/sources/components/workflow-trigger-filter/workflow-trigger-filter.component' // FORK(sources)
+import { withoutUnsupportedSourceFilter } from 'src/app/sources/data/workflow-source-filter' // FORK(sources)
 import { CustomFieldQueryExpression } from 'src/app/utils/custom-field-query-element'
 import { ConfirmButtonComponent } from '../../confirm-button/confirm-button.component'
 import {
@@ -501,6 +503,7 @@ const FILTER_HANDLERS: Record<TriggerFilterType, FilterHandler> = {
     NgTemplateOutlet,
     DragDropModule,
     BootstrapIconComponent,
+    WorkflowTriggerFilterComponent, // FORK(sources)
   ],
 })
 export class WorkflowEditDialogComponent
@@ -864,6 +867,7 @@ export class WorkflowEditDialogComponent
             aggregate.filter_custom_field_query ?? null
 
           delete trigger.filters
+          withoutUnsupportedSourceFilter(trigger) // FORK(sources)
 
           return trigger
         }
@@ -1232,6 +1236,8 @@ export class WorkflowEditDialogComponent
         filter_filename: new FormControl(trigger.filter_filename),
         filter_path: new FormControl(trigger.filter_path),
         filter_mailrule: new FormControl(trigger.filter_mailrule),
+        filter_source_drives: new FormControl(trigger.filter_source_drives), // FORK(sources)
+        filter_source_path: new FormControl(trigger.filter_source_path), // FORK(sources)
         matching_algorithm: new FormControl(trigger.matching_algorithm),
         match: new FormControl(trigger.match),
         is_insensitive: new FormControl(trigger.is_insensitive),

@@ -1574,6 +1574,34 @@
         <source>Path of the trash folder</source>
         <target state="translated">Pfad des Papierkorb-Ordners</target>
       </trans-unit>
+      <trans-unit id="sources.workflow.allowAll" datatype="html">
+        <source>Remove restriction</source>
+        <target state="translated">Einschränkung aufheben</target>
+      </trans-unit>
+      <trans-unit id="sources.workflow.drives" datatype="html">
+        <source>Filter indexed sources</source>
+        <target state="translated">Indizierte Quellen filtern</target>
+      </trans-unit>
+      <trans-unit id="sources.workflow.drivesHint" datatype="html">
+        <source>Apply to files in these sources (folders, OneDrive, SharePoint, PCs). Empty: no restriction.</source>
+        <target state="translated">Auf Dateien in diesen Quellen anwenden (Ordner, OneDrive, SharePoint, PCs). Leer: keine Einschränkung.</target>
+      </trans-unit>
+      <trans-unit id="sources.workflow.path" datatype="html">
+        <source>Filter source path</source>
+        <target state="translated">Quellpfad filtern</target>
+      </trans-unit>
+      <trans-unit id="sources.workflow.pathHint" datatype="html">
+        <source>Apply to files whose path in the source contains this text, e.g. /Invoices/. Wildcards: * within a folder name, ** across folders. Case insensitive.</source>
+        <target state="translated">Auf Dateien anwenden, deren Pfad in der Quelle diesen Text enthält, z. B. /Rechnungen/. Platzhalter: * innerhalb eines Ordnernamens, ** über mehrere Ordner. Groß-/Kleinschreibung wird ignoriert.</target>
+      </trans-unit>
+      <trans-unit id="sources.workflow.removed" datatype="html">
+        <source>The selected sources were removed. This trigger matches no document until you select another source.</source>
+        <target state="translated">Die ausgewählten Quellen wurden entfernt. Dieser Auslöser trifft auf kein Dokument zu, bis du eine andere Quelle auswählst.</target>
+      </trans-unit>
+      <trans-unit id="sources.workflow.unknown" datatype="html">
+        <source>Source <x id="ID" equiv-text="id"/></source>
+        <target state="translated">Quelle <x id="ID" equiv-text="id"/></target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

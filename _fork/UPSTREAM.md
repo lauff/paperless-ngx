@@ -160,7 +160,11 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.spec.ts` | 2 | Test: the delete dialog asks about files in the sources (#194) |
 | `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.html` | 3 | Check the selection when the actions menu opens; disable rotate, merge and merge as versions for indexed documents, offer "Move to storage path" (begin/end block) |
 | `src/documents/filters.py` | 2 | Source filters on `/api/documents/` (`SourceDocumentFilterSet` as base class, #142) |
-| `src/documents/serialisers.py` | 10 | Saved views accept the fork's source filter rule types (`add_source_rule_types`, no model change); OCR zone replacement and "Remove all whitespace" (#162) |
+| `src/documents/serialisers.py` | 20 | Saved views accept the fork's source filter rule types (`add_source_rule_types`, no model change); OCR zone replacement and "Remove all whitespace" (#162); workflow triggers accept a source and a source path (`sources.workflows`, #206) |
+| `src/documents/matching.py` | 3 | Workflow triggers limited to a source and a source path (`matches_source_filter`, #206) |
+| `src-ui/src/app/data/workflow-trigger.ts` | 2 | Source and source path of a trigger (#206) |
+| `src-ui/src/app/components/common/edit-dialog/workflow-edit-dialog/workflow-edit-dialog.component.ts` | 6 | Source and source path of a trigger (imports, component, form controls, not sent for other trigger types, #206) |
+| `src-ui/src/app/components/common/edit-dialog/workflow-edit-dialog/workflow-edit-dialog.component.html` | 1 | Source and source path of a trigger (`pngx-sources-workflow-trigger-filter`, #206) |
 | `src-ui/src/app/data/filter-rule-type.ts` | 2 | Append the fork's source filter rule types (`SOURCES_FILTER_RULE_TYPES`) |
 | `src-ui/src/app/components/document-list/filter-editor/filter-editor.component.ts` | 6 | Source filter dropdown (imports, component, selection model, rules from/to the model) |
 | `src-ui/src/app/components/document-list/filter-editor/filter-editor.component.html` | 1 | Embed `pngx-sources-filter-dropdown` in the filter bar |
