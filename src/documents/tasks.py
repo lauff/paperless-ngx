@@ -86,6 +86,8 @@ from paperless_ai.exceptions import LLMTimeoutError
 from sources.access import local_original  # FORK(sources)
 from sources.consumer import index_only_plugins  # FORK(sources)
 from sources.consumer import is_index_only  # FORK(sources)
+from sources.tag_triggers import record_added  # FORK(sources)
+from sources.tag_triggers import tag_change_scope  # FORK(sources)
 
 if settings.AUDIT_LOG_ENABLED:
     from auditlog.models import LogEntry
@@ -876,6 +878,7 @@ def update_document_parent_tags(tag: Tag, new_parent: Tag) -> None:
             to_create,
             ignore_conflicts=True,
         )
+        record_added(to_create)  # FORK(sources): tag triggers (#207)
 
     if affected:
         bulk_update_documents.apply_async(
@@ -911,7 +914,12 @@ def llmindex_index(
     retry_backoff_max=600,
     retry_jitter=True,
 )
-def apply_ai_suggestions(self, action_id: int, document_id: int) -> None:
+def apply_ai_suggestions(
+    self,
+    action_id: int,
+    document_id: int,
+    workflow_chain: list[int] | None = None,  # FORK(sources): tag triggers (#207)
+) -> None:
     """
     Deferred "apply AI suggestions" workflow action.
     """
@@ -930,8 +938,12 @@ def apply_ai_suggestions(self, action_id: int, document_id: int) -> None:
         )
         return
 
-    if not apply_ai_suggestions_to_document(action, document):
+    # FORK(sources): begin, suggested tags may start workflows (#207)
+    with tag_change_scope(document.pk, workflow_chain or ()):
+        applied = apply_ai_suggestions_to_document(action, document)
+    if not applied:
         return
+    # FORK(sources): end
 
     # No document_updated signal to avoid loop
     clear_document_caches(document.pk)

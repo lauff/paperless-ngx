@@ -55,6 +55,7 @@ from documents.signals.handlers import update_filename_and_move_files
 from documents.utils import copy_file_with_basic_stats
 from paperless import version
 from sources import export as sources_export  # FORK(sources)
+from sources.tag_triggers import ignores_tag_changes  # FORK(sources)
 
 if settings.AUDIT_LOG_ENABLED:
     from auditlog.registry import auditlog
@@ -519,6 +520,7 @@ class Command(CryptMixin, PaperlessCommand):
                 self.source = Path(tmp_dir)
             self._run_import()
 
+    @ignores_tag_changes  # FORK(sources): tag triggers (#207)
     def _run_import(self) -> None:
         self.pre_check()
         self.load_metadata()

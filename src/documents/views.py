@@ -291,6 +291,7 @@ from sources.access import original_size  # FORK(sources)
 from sources.on_purpose import deletes_files  # FORK(sources)
 from sources.operations import reject_file_operations  # FORK(sources)
 from sources.storage_paths import check_path_change  # FORK(sources)
+from sources.tag_triggers import collects_tag_changes  # FORK(sources)
 
 if settings.AUDIT_LOG_ENABLED:
     from auditlog.models import LogEntry
@@ -1287,6 +1288,7 @@ class DocumentViewSet(
             response.data["page_count"] = content_doc.page_count
         return response
 
+    @collects_tag_changes  # FORK(sources): tag triggers (#207)
     def update(self, request, *args, **kwargs):
         partial = kwargs.pop("partial", False)
         root_doc = self.get_object()

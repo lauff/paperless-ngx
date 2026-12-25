@@ -43,6 +43,7 @@ from sources.models import SourceAccount
 from sources.models import SourceDrive
 from sources.models import StoragePathTarget
 from sources.models import SyncState
+from sources.models import TagTrigger
 from sources.models import WorkflowTriggerSourceFilter
 
 if TYPE_CHECKING:
@@ -112,6 +113,7 @@ def manifest_querysets() -> dict[str, QuerySet[Any]]:
         "source_ignored_items": IgnoredItem.objects.order_by("pk"),
         "source_photo_exemptions": PhotoCheckExemption.objects.order_by("pk"),
         "source_storage_path_targets": StoragePathTarget.objects.order_by("pk"),
+        "workflow_tag_triggers": TagTrigger.objects.order_by("pk"),
         "source_workflow_trigger_filters": (
             WorkflowTriggerSourceFilter.objects.order_by("pk")
         ),
@@ -142,6 +144,7 @@ EXPORTED_MODELS: Final[frozenset[str]] = frozenset(
         "sources.ignoreditem",
         "sources.photocheckexemption",
         "sources.deletedfile",
+        "sources.tagtrigger",
         "sources.documentlocation",
         "sources_windows_agent.agentdevice",
         "sources_windows_agent.agentshare",

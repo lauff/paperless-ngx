@@ -903,6 +903,34 @@ class PendingItem(models.Model):
         return f"{self.drive.short_name}:{self.path} ({self.status})"
 
 
+class TagTrigger(models.Model):
+    """Tags of a "Tag Assigned" or "Tag Removed" workflow trigger (#207).
+
+    Kept outside upstream's ``WorkflowTrigger``, see :mod:`sources.tag_triggers`.
+    Without tags (all of them were deleted) the trigger never matches.
+    """
+
+    trigger = models.OneToOneField(
+        "documents.WorkflowTrigger",
+        on_delete=models.CASCADE,
+        related_name="tag_trigger",
+        verbose_name=_("workflow trigger"),
+    )
+    tags = models.ManyToManyField(
+        "documents.Tag",
+        blank=True,
+        related_name="+",
+        verbose_name=_("tags"),
+    )
+
+    class Meta:
+        verbose_name = _("tag trigger")
+        verbose_name_plural = _("tag triggers")
+
+    def __str__(self) -> str:
+        return f"Tags of workflow trigger {self.trigger_id}"
+
+
 class SplitProgress(models.Model):
     """Progress of splitting documents that stand for several files (#188).
 

@@ -246,3 +246,21 @@ def update_index(document_ids: list[int]) -> None:
 
     with get_backend().batch_update() as batch:
         batch.add_or_update_ids(document_ids)
+
+
+# --- workflow triggers "Tag Assigned" and "Tag Removed" (#207) ----------------
+
+
+@shared_task
+def start_tag_workflows(changes: list[list]) -> None:
+    """Changes made outside of an edit, e.g. by a management command.
+
+    Each is ``[document, assigned tags, removed tags]``.
+    """
+    from sources.tag_triggers import TagChange
+    from sources.tag_triggers import run_tag_workflows
+
+    run_tag_workflows(
+        TagChange(document_id, set(assigned), set(removed))
+        for document_id, assigned, removed in changes
+    )

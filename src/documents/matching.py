@@ -21,6 +21,8 @@ from documents.models import Workflow
 from documents.models import WorkflowTrigger
 from documents.permissions import permitted_object_ids
 from documents.regex import safe_regex_search
+from sources.tag_triggers import TAG_TRIGGER_TYPES  # FORK(sources)
+from sources.tag_triggers import tag_trigger_matches  # FORK(sources)
 from sources.workflows import matches_source_filter  # FORK(sources)
 
 if TYPE_CHECKING:
@@ -739,6 +741,9 @@ def document_matches_workflow(
                     document,
                     trigger,
                 )
+            elif trigger_type in TAG_TRIGGER_TYPES:  # FORK(sources): begin, #207
+                trigger_matched, reason = tag_trigger_matches(document, trigger)
+            # FORK(sources): end
             else:
                 # New trigger types need to be explicitly checked above
                 raise Exception(f"Trigger type {trigger_type} not yet supported")
