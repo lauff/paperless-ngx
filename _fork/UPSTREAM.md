@@ -130,7 +130,7 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `.github/workflows/ci-lint.yml` | 1 | No push runs, called by `fork-release.yml` instead |
 | `.github/workflows/ci-static-analysis.yml` | 5 | Push runs only on `dev`; skip documentation-only changes |
 | `.github/workflows/codeql-analysis.yml` | 5 | Push runs only on `dev`; skip documentation-only changes |
-| `README.md` | 1 | Fork preface at the top |
+| `README.md` | 1 | Fork preface and feature overview at the top, one block above the unchanged upstream text |
 | `src/documents/consumer.py` | 13 | Index-only: do not store the original (begin/end block), create the `DocumentLocation`, no check for duplicates because every file in a source is a document of its own (#188), a generic detected type of an indexed file falls back to its extension; safety net: never delete an input file inside a source folder |
 | `src/paperless/parsers/tesseract.py` | 4 | CMYK images are parsed from a temporary RGB copy (`sources.cmyk`), OCRmyPDF rejects them (#158) |
 | `src/documents/data_models.py` | 2 | `ConsumableDocument.source_location` for index-only consumption |
