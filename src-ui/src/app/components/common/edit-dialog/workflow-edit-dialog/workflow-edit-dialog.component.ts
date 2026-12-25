@@ -49,6 +49,16 @@ import { UserService } from 'src/app/services/rest/user.service'
 import { WorkflowService } from 'src/app/services/rest/workflow.service'
 import { SettingsService } from 'src/app/services/settings.service'
 import { ToastService } from 'src/app/services/toast.service'
+import { WorkflowTriggerFilterComponent } from 'src/app/sources/components/workflow-trigger-filter/workflow-trigger-filter.component' // FORK(sources)
+import { WorkflowTriggerTagsComponent } from 'src/app/sources/components/workflow-trigger-tags/workflow-trigger-tags.component' // FORK(sources)
+import { withoutUnsupportedSourceFilter } from 'src/app/sources/data/workflow-source-filter' // FORK(sources)
+// FORK(sources): begin, tag triggers (#207)
+import {
+  TAG_TRIGGER_TYPE_OPTIONS,
+  isTagTrigger,
+  withoutUnsupportedTriggerTags,
+} from 'src/app/sources/data/workflow-tag-trigger'
+// FORK(sources): end
 import { CustomFieldQueryExpression } from 'src/app/utils/custom-field-query-element'
 import { ConfirmButtonComponent } from '../../confirm-button/confirm-button.component'
 import {
@@ -127,6 +137,7 @@ export const WORKFLOW_TYPE_OPTIONS = [
     id: WorkflowTriggerType.Manual,
     name: $localize`Manual`,
   },
+  ...TAG_TRIGGER_TYPE_OPTIONS, // FORK(sources)
 ]
 
 export const WORKFLOW_ACTION_OPTIONS = [
@@ -501,6 +512,8 @@ const FILTER_HANDLERS: Record<TriggerFilterType, FilterHandler> = {
     NgTemplateOutlet,
     DragDropModule,
     BootstrapIconComponent,
+    WorkflowTriggerFilterComponent, // FORK(sources)
+    WorkflowTriggerTagsComponent, // FORK(sources)
   ],
 })
 export class WorkflowEditDialogComponent
@@ -509,6 +522,7 @@ export class WorkflowEditDialogComponent
 {
   public WorkflowTriggerType = WorkflowTriggerType
   public WorkflowActionType = WorkflowActionType
+  readonly isTagTrigger = isTagTrigger // FORK(sources)
   public TriggerFilterType = TriggerFilterType
   public filterDefinitions = TRIGGER_FILTER_DEFINITIONS
 
@@ -864,6 +878,8 @@ export class WorkflowEditDialogComponent
             aggregate.filter_custom_field_query ?? null
 
           delete trigger.filters
+          withoutUnsupportedSourceFilter(trigger) // FORK(sources)
+          withoutUnsupportedTriggerTags(trigger) // FORK(sources)
 
           return trigger
         }
@@ -1232,6 +1248,9 @@ export class WorkflowEditDialogComponent
         filter_filename: new FormControl(trigger.filter_filename),
         filter_path: new FormControl(trigger.filter_path),
         filter_mailrule: new FormControl(trigger.filter_mailrule),
+        filter_source_drives: new FormControl(trigger.filter_source_drives), // FORK(sources)
+        filter_source_path: new FormControl(trigger.filter_source_path), // FORK(sources)
+        trigger_tags: new FormControl(trigger.trigger_tags ?? []), // FORK(sources)
         matching_algorithm: new FormControl(trigger.matching_algorithm),
         match: new FormControl(trigger.match),
         is_insensitive: new FormControl(trigger.is_insensitive),

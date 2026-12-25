@@ -70,6 +70,9 @@ from documents.workflows.utils import get_workflows_for_trigger
 from paperless.config import AIConfig
 from sources.consumer import is_index_only  # FORK(sources)
 from sources.protection import ensure_not_in_source  # FORK(sources)
+from sources.tag_triggers import chain_arguments  # FORK(sources)
+from sources.tag_triggers import collects_tag_changes  # FORK(sources)
+from sources.tag_triggers import record_removal  # FORK(sources)
 
 if TYPE_CHECKING:
     import uuid
@@ -213,6 +216,7 @@ def set_document_type(
     return selected
 
 
+@collects_tag_changes  # FORK(sources): a replaced tag is no change (#207)
 def set_tags(
     sender: object,
     document: Document,
@@ -258,11 +262,19 @@ def set_tags(
         tags_to_remove = set()
 
     if replace and not dry_run:
-        Document.tags.through.objects.filter(document=document).exclude(
-            Q(tag__is_inbox_tag=True),
-        ).exclude(
-            Q(tag__match="") & ~Q(tag__matching_algorithm=Tag.MATCH_AUTO),
-        ).delete()
+        # FORK(sources): begin, tag triggers have to know what is removed (#207)
+        removed_tags = (
+            Document.tags.through.objects.filter(document=document)
+            .exclude(
+                Q(tag__is_inbox_tag=True),
+            )
+            .exclude(
+                Q(tag__match="") & ~Q(tag__matching_algorithm=Tag.MATCH_AUTO),
+            )
+        )
+        record_removal(removed_tags)
+        removed_tags.delete()
+        # FORK(sources): end
 
     current_tags = set(document.tags.all())
     matched_tags = matching.match_tags(document, classifier)
@@ -662,6 +674,7 @@ def send_websocket_document_updated(
         )
 
 
+@collects_tag_changes  # FORK(sources): tag triggers (#207)
 def run_workflows(
     trigger_type: WorkflowTrigger.WorkflowTriggerType,
     document: Document | ConsumableDocument,
@@ -824,6 +837,7 @@ def run_workflows(
                         apply_ai_suggestions.delay_on_commit(
                             action_id=action.pk,
                             document_id=document.pk,
+                            **chain_arguments(document, workflow),  # FORK(sources)
                         )
 
             if not use_overrides:

@@ -766,6 +766,39 @@ class StoragePathTarget(models.Model):
         return self.location == self.Location.SOURCE and self.drive_id is None
 
 
+class WorkflowTriggerSourceFilter(models.Model):
+    """Limits a workflow trigger to sources and to a path in them (#206).
+
+    Kept outside upstream's ``WorkflowTrigger``. A trigger without a row is not
+    limited. See :mod:`sources.workflows`.
+    """
+
+    trigger = models.OneToOneField(
+        "documents.WorkflowTrigger",
+        on_delete=models.CASCADE,
+        related_name="source_filter",
+        verbose_name=_("workflow trigger"),
+    )
+    # Stays set when the selected sources are removed: the trigger then matches
+    # nothing instead of everything.
+    only_drives = models.BooleanField(_("only selected sources"), default=False)
+    drives = models.ManyToManyField(
+        SourceDrive,
+        blank=True,
+        related_name="workflow_trigger_filters",
+        verbose_name=_("sources"),
+    )
+    path = models.CharField(_("source path"), max_length=255, blank=True)
+
+    class Meta:
+        verbose_name = _("source filter of a workflow trigger")
+        verbose_name_plural = _("source filters of workflow triggers")
+        ordering = ("trigger_id",)
+
+    def __str__(self) -> str:
+        return f"Source filter of trigger {self.trigger_id}"
+
+
 class PendingItem(models.Model):
     """A file waiting to be indexed (#35): the persisted backlog.
 
@@ -868,6 +901,34 @@ class PendingItem(models.Model):
 
     def __str__(self) -> str:
         return f"{self.drive.short_name}:{self.path} ({self.status})"
+
+
+class TagTrigger(models.Model):
+    """Tags of a "Tag Assigned" or "Tag Removed" workflow trigger (#207).
+
+    Kept outside upstream's ``WorkflowTrigger``, see :mod:`sources.tag_triggers`.
+    Without tags (all of them were deleted) the trigger never matches.
+    """
+
+    trigger = models.OneToOneField(
+        "documents.WorkflowTrigger",
+        on_delete=models.CASCADE,
+        related_name="tag_trigger",
+        verbose_name=_("workflow trigger"),
+    )
+    tags = models.ManyToManyField(
+        "documents.Tag",
+        blank=True,
+        related_name="+",
+        verbose_name=_("tags"),
+    )
+
+    class Meta:
+        verbose_name = _("tag trigger")
+        verbose_name_plural = _("tag triggers")
+
+    def __str__(self) -> str:
+        return f"Tags of workflow trigger {self.trigger_id}"
 
 
 class SplitProgress(models.Model):

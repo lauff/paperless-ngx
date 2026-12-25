@@ -18,6 +18,7 @@ from documents.models import PaperlessTask
 from documents.permissions import has_document_operation_permissions
 from documents.permissions import has_perms_owner_aware
 from documents.tasks import bulk_update_documents
+from sources.tag_triggers import collects_tag_changes  # FORK(sources)
 
 MODIFIED_FIELDS = {
     "set_correspondent": "correspondent",
@@ -95,6 +96,7 @@ def snapshot_field(doc_ids: list[int], field: str) -> dict[int, Any]:
 
 
 @shared_task
+@collects_tag_changes  # FORK(sources): tag triggers (#207)
 def execute_bulk_operation(
     operation: str,
     document_ids: list[int],

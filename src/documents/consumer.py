@@ -80,6 +80,7 @@ from sources.consumer import attach_location  # FORK(sources)
 from sources.consumer import is_index_only  # FORK(sources)
 from sources.consumer import refine_mime_type  # FORK(sources)
 from sources.protection import ensure_not_in_source  # FORK(sources)
+from sources.tag_triggers import collects_tag_changes  # FORK(sources)
 
 LOGGING_NAME: Final[str] = "paperless.consumer"
 
@@ -418,6 +419,7 @@ class ConsumerPlugin(
                 exception=e,
             )
 
+    @collects_tag_changes  # FORK(sources): tag triggers (#207)
     def run(self) -> "ConsumeFileSuccessResult":
         """
         Return the document object if it was successfully created.

@@ -105,6 +105,11 @@ from documents.zone_ocr import OCR_SUPPORTED_FIELD_TYPES
 from documents.zone_ocr import ZoneOcrSkipReason
 from documents.zone_ocr import field_key
 from sources.filters import add_source_rule_types  # FORK(sources)
+from sources.tag_trigger_fields import TagTriggerFields  # FORK(sources)
+from sources.tag_trigger_fields import save_trigger_tags  # FORK(sources)
+from sources.workflows import SourceFilterTriggerSerializer  # FORK(sources)
+from sources.workflows import pop_source_filter  # FORK(sources)
+from sources.workflows import store_source_filter  # FORK(sources)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -3197,7 +3202,11 @@ class BulkEditObjectsSerializer(SerializerWithPerms, SetPermissionsMixin):
         return attrs
 
 
-class WorkflowTriggerSerializer(serializers.ModelSerializer[WorkflowTrigger]):
+class WorkflowTriggerSerializer(
+    TagTriggerFields,  # FORK(sources): #207
+    SourceFilterTriggerSerializer,  # FORK(sources): source and source path (#206)
+    serializers.ModelSerializer[WorkflowTrigger],
+):
     id = serializers.IntegerField(required=False, allow_null=True)
     sources = fields.MultipleChoiceField(
         choices=WorkflowTrigger.DocumentSourceChoices.choices,
@@ -3244,9 +3253,14 @@ class WorkflowTriggerSerializer(serializers.ModelSerializer[WorkflowTrigger]):
             "schedule_recurring_interval_days",
             "schedule_date_field",
             "schedule_date_custom_field",
+            "filter_source_drives",  # FORK(sources)
+            "filter_source_path",  # FORK(sources)
+            "trigger_tags",  # FORK(sources): #207
         ]
 
     def validate(self, attrs):
+        attrs = super().validate(attrs)  # FORK(sources): #207
+        has_source_filter = self.check_source_filter(attrs)  # FORK(sources)
         # Empty strings treated as None to avoid unexpected behavior
         if (
             "filter_filename" in attrs
@@ -3281,6 +3295,7 @@ class WorkflowTriggerSerializer(serializers.ModelSerializer[WorkflowTrigger]):
             and "filter_mailrule" not in attrs
             and ("filter_filename" not in attrs or attrs["filter_filename"] is None)
             and ("filter_path" not in attrs or attrs["filter_path"] is None)
+            and not has_source_filter  # FORK(sources)
         ):
             raise serializers.ValidationError(
                 "File name, path or mail rule filter are required",
@@ -3587,12 +3602,16 @@ class WorkflowSerializer(serializers.ModelSerializer[Workflow]):
                     "filter_has_not_storage_paths",
                     None,
                 )
+                trigger_tags = trigger.pop("trigger_tags", None)  # FORK(sources): #207
                 # Convert sources to strings to handle django-multiselectfield v1.0 changes
                 WorkflowTriggerSerializer.normalize_workflow_trigger_sources(trigger)
+                source_filter = pop_source_filter(trigger)  # FORK(sources)
                 trigger_instance, _ = WorkflowTrigger.objects.update_or_create(
                     id=trigger.get("id"),
                     defaults=trigger,
                 )
+                save_trigger_tags(trigger_instance, trigger_tags)  # FORK(sources)
+                store_source_filter(trigger_instance, source_filter)  # FORK(sources)
                 if filter_has_tags is not None:
                     trigger_instance.filter_has_tags.set(filter_has_tags)
                 if filter_has_all_tags is not None:

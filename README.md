@@ -1,4 +1,4 @@
-<!-- FORK(sources): fork preface, the upstream README follows unchanged below -->
+<!-- FORK(sources): fork preface and feature overview, the upstream README follows unchanged below -->
 
 > [!IMPORTANT]
 > **This is an index-only fork of paperless-ngx. Status: beta, not yet ready for production.** It is running in a beta test; all [releases](https://github.com/lauff/paperless-ngx/releases) so far are pre-releases. Expect bugs and changes, and keep backups.
@@ -15,11 +15,42 @@
 > | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
 > | **Local folders and network shares** | Mounted on the server                                                                                                                                                                                                                                      | optional                  |
 > | **OneDrive and SharePoint**          | Online through the Microsoft Graph API (personal and business accounts), without a local copy of the library                                                                                                                                               | optional                  |
-> | **Folders on Windows PCs**           | Through the [Windows agent](https://github.com/lauff/paperless-windows-agent), a tray app that connects to Paperless (beta, [installer](https://github.com/lauff/paperless-windows-agent/releases) not code-signed; [setup guide](_fork/WINDOWS_AGENT.md)) | uploads optional          |
+> | **Folders on Windows PCs**           | Through the [Windows agent](https://github.com/lauff/paperless-windows-agent), a tray app that connects to Paperless (beta, [installer](https://github.com/lauff/paperless-windows-agent/releases) not code-signed; [setup guide](_fork/WINDOWS_AGENT.md)) | optional                  |
 >
 > Uploads (mobile app, scan, web) stay in Paperless by default; a storage path can send them to a source: [FILE_OPERATIONS.md](_fork/FILE_OPERATIONS.md).
 >
 > Install with Docker: [DEPLOYMENT.md](_fork/DEPLOYMENT.md) (image `ghcr.io/lauff/paperless-ngx`); the installation steps further down are for upstream. Goals and architecture: [FORK.md](_fork/FORK.md), [ARCHITECTURE.md](_fork/ARCHITECTURE.md). Bugs and plans: [issues](https://github.com/lauff/paperless-ngx/issues). The fork is not affiliated with the paperless-ngx project; please do not report fork issues upstream.
+
+## Features added by this fork
+
+In addition to the features of upstream paperless-ngx. Only operations that would change the content of a file in a source, such as rotating or splitting, are not available ([details](_fork/INDEXING.md#page-and-file-operations)).
+
+**Sources**
+
+- **Index in place:** documents from local folders, network shares, OneDrive, SharePoint and Windows PCs, without a copy of the originals ([INDEXING.md](_fork/INDEXING.md), [GRAPH.md](_fork/GRAPH.md), [WINDOWS_AGENT.md](_fork/WINDOWS_AGENT.md)).
+- **Follows your changes:** new, edited, moved and deleted files are picked up automatically; a moved file keeps its document with all its metadata ([Moved files](_fork/INDEXING.md#moved-files)).
+- **Include and exclude rules** per source for paths, patterns and file types ([PATH_RULES.md](_fork/PATH_RULES.md)), and an optional check that keeps photos out ([Photo heuristic](_fork/INDEXING.md#photo-heuristic-optional)).
+- **Robust indexing of large collections:** continues after a restart, shows progress and lists failed files by cause, with retry and ignore ([Backlog](_fork/INDEXING.md#backlog)).
+- **Owner and permissions** per source, passed on to its documents ([Owner and permissions](_fork/INDEXING.md#owner-and-permissions)).
+
+**Files**
+
+- **Four modes per source:** Read Only (default), Upload Only, Move-Rename, Move-Rename-Delete ([Mode of a source](_fork/FILE_OPERATIONS.md#mode-of-a-source)).
+- **Storage paths for sources:** save uploads to a source, and rename and move files when a document changes, also between sources ([Storage location](_fork/FILE_OPERATIONS.md#storage-location-of-a-storage-path)); sort existing documents on request, with a preview ([Move to storage path](_fork/FILE_OPERATIONS.md#move-to-storage-path)).
+- **Delete and restore** files together with their documents, using the recycle bin or a trash folder ([Deleting](_fork/FILE_OPERATIONS.md#deleting)).
+
+**Documents**
+
+- **Filter by source and path**, with wildcards, also in saved views ([API.md](_fork/API.md#filter-documents-by-source-and-path)).
+- **Workflow triggers for a source or folder:** limit "Consumption Started", "Document Added" and "Document Updated" to sources and to a path in them ([Workflows](_fork/INDEXING.md#workflows)).
+- **Workflows on tag changes:** start a workflow when a selected tag is assigned to or removed from a document ([WORKFLOWS.md](_fork/WORKFLOWS.md)).
+- **OCR templates:** rewrite recognized values with a regular expression, or remove all whitespace ([Zone settings](docs/usage.md#zone-settings)).
+- **CMYK images** are supported ([CMYK images](_fork/INDEXING.md#cmyk-images)).
+
+**Operation**
+
+- **Export and import** also work with indexed documents ([EXPORT.md](_fork/EXPORT.md)).
+- **REST API for sources**, purely additive ([API.md](_fork/API.md)).
 
 ---
 

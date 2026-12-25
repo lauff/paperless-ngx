@@ -1,0 +1,35 @@
+@if (visible()) {
+  <div [formGroup]="trigger()">
+    <pngx-input-select
+      class="source-drives"
+      title="Filter indexed sources"
+      i18n-title="@@sources.workflow.drives"
+      hint="Apply to files in these sources (folders, OneDrive, SharePoint, PCs). Empty: no restriction."
+      i18n-hint="@@sources.workflow.drivesHint"
+      [items]="options()"
+      [horizontal]="true"
+      [multiple]="true"
+      [allowNull]="true"
+      formControlName="filter_source_drives"
+      [error]="error('filter_source_drives')"
+    ></pngx-input-select>
+    @if (removed()) {
+      <div class="row mb-3">
+        <div class="col-md-9 offset-md-3 text-warning source-removed">
+          <ng-container i18n="@@sources.workflow.removed">The selected sources were removed. This trigger matches no document until you select another source.</ng-container>
+          <button type="button" class="btn btn-sm btn-link p-0 ms-1 align-baseline" (click)="allowAll()" i18n="@@sources.workflow.allowAll">Remove restriction</button>
+        </div>
+      </div>
+    }
+    <pngx-input-text
+      class="source-path"
+      title="Filter source path"
+      i18n-title="@@sources.workflow.path"
+      hint="Apply to files whose path in the source contains this text, e.g. /Invoices/. Wildcards: * within a folder name, ** across folders. Case insensitive."
+      i18n-hint="@@sources.workflow.pathHint"
+      [horizontal]="true"
+      formControlName="filter_source_path"
+      [error]="error('filter_source_path')"
+    ></pngx-input-text>
+  </div>
+}
