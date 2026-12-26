@@ -10,6 +10,8 @@ from sources.views import DocumentSourcesView
 from sources.views import DriveFilterOptionsView
 from sources.views import FileChangeViewSet
 from sources.views import FileDeletionViewSet
+from sources.views import FilenameDatesPreviewView
+from sources.views import FilenameDatesView
 from sources.views import FileOperationRetryView
 from sources.views import IgnoredItemViewSet
 from sources.views import IndexedDocumentsView
@@ -61,6 +63,12 @@ urlpatterns = [
         "documents/<int:document_id>/deleted-file/retry/",
         DeletedFileRetryView.as_view(),
         name="document-deleted-file-retry",
+    ),
+    path("filename-dates/", FilenameDatesView.as_view(), name="filename-dates"),
+    path(
+        "filename-dates/preview/",
+        FilenameDatesPreviewView.as_view(),
+        name="filename-dates-preview",
     ),
     path("storage-moves/", StorageMoveView.as_view(), name="storage-moves"),
     path(

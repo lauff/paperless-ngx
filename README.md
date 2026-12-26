@@ -44,6 +44,7 @@ In addition to the features of upstream paperless-ngx. Only operations that woul
 - **Filter by source and path**, with wildcards, also in saved views ([API.md](_fork/API.md#filter-documents-by-source-and-path)).
 - **Workflow triggers for a source or folder:** limit "Consumption Started", "Document Added" and "Document Updated" to sources and to a path in them ([Workflows](_fork/INDEXING.md#workflows)).
 - **Workflows on tag changes:** start a workflow when a selected tag is assigned to or removed from a document ([WORKFLOWS.md](_fork/WORKFLOWS.md)).
+- **Date from the file name:** a file named `20261226_Invoice.pdf` gets this creation date; existing documents can be corrected on request, with a preview ([Date in the file name](_fork/INDEXING.md#date-in-the-file-name)).
 - **OCR templates:** rewrite recognized values with a regular expression, or remove all whitespace ([Zone settings](docs/usage.md#zone-settings)).
 - **CMYK images** are supported ([CMYK images](_fork/INDEXING.md#cmyk-images)).
 

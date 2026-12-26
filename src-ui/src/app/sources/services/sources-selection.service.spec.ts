@@ -2,6 +2,7 @@ import { signal } from '@angular/core'
 import { TestBed } from '@angular/core/testing'
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { of, Subject, throwError } from 'rxjs'
+import { FilenameDatesDialogComponent } from '../components/filename-dates-dialog/filename-dates-dialog.component'
 import { StorageMovesDialogComponent } from '../components/storage-moves-dialog/storage-moves-dialog.component'
 import { IndexedDocuments } from '../data/sources'
 import {
@@ -103,6 +104,19 @@ describe('SourcesSelectionService', () => {
     service.openMoveDialog({ documents: [1] })
     expect(open).toHaveBeenCalledWith(
       StorageMovesDialogComponent,
+      expect.anything()
+    )
+    expect(load).toHaveBeenCalledWith({ documents: [1] })
+  })
+
+  it('opens the dialog for dates from file names', () => {
+    const load = jest.fn()
+    const open = jest
+      .spyOn(TestBed.inject(NgbModal), 'open')
+      .mockReturnValue({ componentInstance: { load } } as any)
+    service.openDatesDialog({ documents: [1] })
+    expect(open).toHaveBeenCalledWith(
+      FilenameDatesDialogComponent,
       expect.anything()
     )
     expect(load).toHaveBeenCalledWith({ documents: [1] })

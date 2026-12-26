@@ -288,6 +288,7 @@ from sources.access import complete_file_response  # FORK(sources)
 from sources.access import local_original  # FORK(sources)
 from sources.access import open_original  # FORK(sources)
 from sources.access import original_size  # FORK(sources)
+from sources.filename_dates import suggested_dates  # FORK(sources)
 from sources.on_purpose import deletes_files  # FORK(sources)
 from sources.operations import reject_file_operations  # FORK(sources)
 from sources.storage_paths import check_path_change  # FORK(sources)
@@ -1594,7 +1595,7 @@ class DocumentViewSet(
         dates = []
         if settings.NUMBER_OF_SUGGESTED_DATES > 0:
             with get_date_parser() as date_parser:
-                gen = date_parser.parse(doc.filename, doc.content)
+                gen = suggested_dates(doc, date_parser)  # FORK(sources): #212
                 dates = sorted(
                     {
                         i

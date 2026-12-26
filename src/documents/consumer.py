@@ -79,6 +79,7 @@ from paperless.parsers.utils import pdf_born_digital_text
 from sources.consumer import attach_location  # FORK(sources)
 from sources.consumer import is_index_only  # FORK(sources)
 from sources.consumer import refine_mime_type  # FORK(sources)
+from sources.filename_dates import date_of_new_file  # FORK(sources)
 from sources.protection import ensure_not_in_source  # FORK(sources)
 from sources.tag_triggers import collects_tag_changes  # FORK(sources)
 
@@ -582,7 +583,9 @@ class ConsumerPlugin(
                     )
 
                     text = remove_nul_characters(document_parser.get_text())
-                    date = document_parser.get_date()
+                    # FORK(sources): begin, a date in the file name comes first (#212)
+                    date = date_of_new_file(self.filename) or document_parser.get_date()
+                    # FORK(sources): end
                     if date is None:
                         self._send_progress(
                             90,

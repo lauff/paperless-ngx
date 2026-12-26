@@ -80,6 +80,28 @@ Photos are meant to be kept out with path rules (e.g. exclude `Camera Roll/`). F
 
 OCRmyPDF rejects CMYK images (usually JPEGs from print or design software). They are parsed from a temporary sRGB copy (`src/sources/cmyk.py`), which is also used for the archive PDF and the thumbnail. An embedded color profile is applied; without one the colors are approximated. The original is only read.
 
+## Date in the file name
+
+If the name of a file starts with a date as `YYYYMMDD`, this is the creation date of its document: `20261226_Invoice.pdf` gets 2026-12-26 ([#212](https://github.com/lauff/paperless-ngx/issues/212), `src/sources/filename_dates.py`).
+
+- It applies to every new document: files of sources, uploads, the consumption folder and attachments of e-mails.
+- It comes before everything paperless finds in the file, also before the metadata of Office files and e-mails. Only a date that an app sends with the upload (`created`) comes first.
+- The 8 digits must be at the very start and must not be followed by another digit, so `20261226123456.pdf` does not count. The date must exist, lie after 1900 and not in the future, and not be one of `PAPERLESS_IGNORE_DATES`. Otherwise the date is found as in upstream.
+- The date suggestions of a document include it.
+- `PAPERLESS_SOURCES_DATE_FROM_FILENAME=false` switches it off (default `true`). It does not depend on `PAPERLESS_SOURCES_ENABLED`.
+- Names with separators (`2026-12-26_Invoice.pdf`) are left to upstream's `PAPERLESS_FILENAME_DATE_ORDER`.
+- Renaming a file later does not change the date, and neither does a new version of it.
+
+### Correcting existing documents
+
+Existing documents keep their date until "Actions → Date created from file name" is used in the document list. A dialog first shows the documents whose date differs, with the old and the new one; nothing is written until it is confirmed.
+
+- **File name:** for a file in a source its current name, for other documents the name at the upload. If the storage path itself writes the creation date into the file name, that would only confirm the current date, so the name at the time of indexing counts.
+- **Dates changed later** (by hand, or by a program through the API) are left alone. A checkbox includes them. Paperless knows them from the history of the document; with `PAPERLESS_AUDIT_LOG_ENABLED=false` it can't tell, and the dialog says so.
+- **Files:** if the storage path of a document uses the date, its file is renamed or moved like after any other change, within the [mode of the source](FILE_OPERATIONS.md#mode-of-a-source). The dialog shows the new places, and whether an admin has to confirm them as a [large change](FILE_OPERATIONS.md#large-changes). Files that paperless stores itself follow their storage path as in upstream; the dialog does not list them.
+- **Workflows** for "Document Updated" are started for the changed documents.
+- Only documents that the user may change are corrected, at most 5000 at once. The change is recorded in the history.
+
 ## Backlog
 
 A sync run never downloads files. Files that have to be consumed (new files, new versions) are stored as `PendingItem` rows, and the feeder (`src/sources/backlog.py`) downloads and dispatches them a few at a time. This keeps the initial indexing of a large collection (#35) robust:

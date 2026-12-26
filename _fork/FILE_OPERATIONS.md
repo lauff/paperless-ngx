@@ -75,6 +75,8 @@ Documents that were indexed before their source got a move mode stay where they 
 - Afterwards these are ordinary operations: documents with an inbox tag wait, and [large changes](#large-changes) need a confirmation.
 - At most 5000 documents at once. The entry is only there if a source allows moving, or a storage path leads into a source.
 
+Correcting [creation dates from file names](INDEXING.md#correcting-existing-documents) also moves files: those whose storage path uses the date.
+
 ## Settings
 
 | Setting                                        | Default       | Meaning                                                                                                                                       |

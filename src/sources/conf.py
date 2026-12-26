@@ -58,6 +58,11 @@ def upload_default_path() -> str:
     return str(getattr(settings, "SOURCES_UPLOAD_DEFAULT_PATH", "") or "").strip()
 
 
+def date_from_filename() -> bool:
+    """Whether new files take their creation date from a name like 20261226_x."""
+    return bool(getattr(settings, "SOURCES_DATE_FROM_FILENAME", True))
+
+
 def confirm_file_changes_above() -> int:
     """Files one change may rename or move without a confirmation; 0 = any."""
     value = getattr(settings, "SOURCES_CONFIRM_FILE_CHANGES_ABOVE", 50)

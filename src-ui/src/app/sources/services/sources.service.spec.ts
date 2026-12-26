@@ -272,6 +272,20 @@ describe('SourcesService', () => {
     retry.flush({})
   })
 
+  it('previews and sets dates from file names', () => {
+    service.previewFilenameDates({ documents: [3] }).subscribe()
+    const preview = http.expectOne(`${base}filename-dates/preview/`)
+    expect(preview.request.body).toEqual({ documents: [3] })
+    preview.flush({})
+    service.setFilenameDates([3], true).subscribe()
+    const start = http.expectOne(`${base}filename-dates/`)
+    expect(start.request.body).toEqual({
+      documents: [3],
+      include_changed: true,
+    })
+    start.flush({ count: 1 })
+  })
+
   it('previews and starts moving files to their storage path', () => {
     service.previewStorageMoves({ all: true, filters: {} }).subscribe()
     const preview = http.expectOne(`${base}storage-moves/preview/`)

@@ -1,0 +1,73 @@
+<div class="modal-header">
+  <h4 class="modal-title" i18n="@@sources.dates.title">Take the date created from the file name</h4>
+  <button type="button" class="btn-close" aria-label="Close" i18n-aria-label="@@sources.close" (click)="activeModal.dismiss()"></button>
+</div>
+<div class="modal-body">
+  @if (plan(); as plan) {
+    @if (plan.changes.length) {
+      <p class="mb-2 dates-count" i18n="@@sources.dates.count">Documents that get the date at the start of their file name: {{ chosen().length }}.</p>
+      @if (changedLater()) {
+        <div class="form-check mb-2">
+          <input id="includeChanged" type="checkbox" class="form-check-input include-changed" [checked]="includeChanged()" (change)="includeChanged.set($any($event.target).checked)">
+          <label class="form-check-label" for="includeChanged" i18n="@@sources.dates.includeChanged">Also replace dates that were changed later, by hand or by another program: {{ changedLater() }}</label>
+        </div>
+      }
+      @if (!plan.history_known) {
+        <div class="alert alert-warning py-2 history-unknown" i18n="@@sources.dates.historyUnknown">The history is switched off, so Paperless can't tell which dates were changed by hand. Check the list before you continue.</div>
+      }
+      @if (moves()) {
+        <div class="alert alert-warning py-2 dates-moves">
+          <ng-container i18n="@@sources.dates.moves">Files that are renamed or moved in their sources, because their storage path contains the date: {{ moves() }}.</ng-container>
+          @if (needsConfirmation()) {
+            <div class="dates-confirm" i18n="@@sources.moves.needsConfirmation">Because many files are affected, an administrator has to confirm this on the Sources page.</div>
+          }
+        </div>
+      }
+      @if (plan.starts_workflows) {
+        <div class="alert alert-info py-2 dates-workflows" i18n="@@sources.dates.workflows">Workflows for updated documents are started for these documents.</div>
+      }
+      <ul class="list-group mb-3">
+        @for (change of shown(); track change.document) {
+          <li class="list-group-item small text-break date-change">
+            <span class="fw-semibold">{{ change.title }}</span>
+            <div class="font-monospace text-muted">{{ change.file_name }}</div>
+            <div class="dates">{{ change.old_date | customDate }} → {{ change.new_date | customDate }}</div>
+            @if (change.changed_later) {
+              <div class="text-warning-emphasis changed-later" i18n="@@sources.dates.changedLater">This date was changed later.</div>
+            }
+            @if (change.new_path) {
+              <div class="new-path"><ng-container i18n="@@sources.dates.newPath">New place of the file:</ng-container> <span class="font-monospace">{{ change.new_path }}</span></div>
+            }
+          </li>
+        }
+      </ul>
+      @if (shown().length < chosen().length) {
+        <button type="button" class="btn btn-sm btn-link mb-3 more-dates" (click)="showMore()" i18n="@@sources.moves.more">Show more</button>
+      }
+    } @else {
+      <p class="no-dates" i18n="@@sources.dates.none">There is no date to correct.</p>
+    }
+    @if (plan.correct) {
+      <p class="small text-muted mb-1 dates-correct" i18n="@@sources.dates.correct">The date is right already: {{ plan.correct }}</p>
+    }
+    @if (plan.without_date) {
+      <p class="small text-muted mb-1 without-date" i18n="@@sources.dates.withoutDate">The file name does not start with a valid date (YYYYMMDD): {{ plan.without_date }}</p>
+    }
+    @if (plan.not_permitted) {
+      <p class="small text-muted mb-1 not-permitted" i18n="@@sources.dates.notPermitted">You may not change these documents: {{ plan.not_permitted }}</p>
+    }
+  } @else if (error()) {
+    <div class="alert alert-danger mb-0 preview-failed" i18n="@@sources.moves.previewFailed">The preview could not be loaded.</div>
+  } @else {
+    <div class="d-flex align-items-center gap-2">
+      <span class="spinner-border spinner-border-sm" role="status"></span>
+      <ng-container i18n="@@sources.dates.loading">Comparing dates and file names…</ng-container>
+    </div>
+  }
+</div>
+<div class="modal-footer">
+  <button type="button" class="btn btn-outline-secondary" (click)="activeModal.dismiss()" i18n="@@sources.cancel">Cancel</button>
+  <button type="button" class="btn btn-primary set-dates" [disabled]="busy() || !chosen().length" (click)="start()">
+    <pngx-bs-icon name="calendar-event" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.dates.start">Set dates</ng-container>
+  </button>
+</div>
