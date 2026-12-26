@@ -494,6 +494,30 @@ export interface IgnoreFilesPlan {
   trash_days: number
 }
 
+/** Photo without text; photo with text; image without camera data and text */
+export type PhotoGroup = 'photo' | 'text' | 'other'
+
+/** The search for photos among the indexed images (#217) */
+export interface PhotoSearch {
+  running: boolean
+  checked: number
+  remaining: number
+  failed: number
+  /** Names of the sources that can't be reached right now */
+  waiting: string[]
+  started_at: string | null
+  finished_at: string | null
+  found: Record<PhotoGroup, number>
+}
+
+export interface FoundPhoto {
+  document: number
+  title: string
+  drive_name: string
+  path: string
+  words: number
+}
+
 export type FileChangeSelection = { documents: number[] } | { all: true }
 
 export interface DocumentSources {

@@ -42,6 +42,7 @@ import { WINDOWS_AGENT_ADAPTER } from '../../data/windows-agent'
 import { SourcesService } from '../../services/sources.service'
 import { AddSourceDialogComponent } from '../add-source-dialog/add-source-dialog.component'
 import { DriveRulesDialogComponent } from '../drive-rules-dialog/drive-rules-dialog.component'
+import { PhotoSearchDialogComponent } from '../photo-search-dialog/photo-search-dialog.component'
 import { ProblemsDialogComponent } from '../problems-dialog/problems-dialog.component'
 import { RemoveSourceDialogComponent } from '../remove-source-dialog/remove-source-dialog.component'
 import { FileChangesComponent } from '../file-changes/file-changes.component'
@@ -360,6 +361,15 @@ export class SourcesPageComponent implements OnInit {
 
   private setSyncing(id: number, value: boolean) {
     this.syncing.set(toggled(this.syncing(), id, value))
+  }
+
+  /** Photos among the documents that are already indexed (#217). */
+  findPhotos() {
+    const modal = this.modalService.open(PhotoSearchDialogComponent, {
+      size: 'xl',
+      scrollable: true,
+    })
+    modal.hidden.subscribe(() => this.refreshDrives())
   }
 
   /** Failed files by cause, with retry and ignore. */

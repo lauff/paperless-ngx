@@ -1,0 +1,107 @@
+<div class="modal-header">
+  <h4 class="modal-title" i18n="@@sources.findPhotos.menu">Find photos</h4>
+  <button type="button" class="btn-close" aria-label="Close" i18n-aria-label="@@sources.close" (click)="activeModal.dismiss()"></button>
+</div>
+<div class="modal-body">
+  <p i18n="@@sources.findPhotos.help">Checks the images that are already indexed, by their camera data and the recognized text. Usually only the start of a file is read. Nothing is ignored until you confirm it below.</p>
+
+  @if (error()) {
+    <div class="alert alert-danger py-2 search-failed" i18n="@@sources.findPhotos.loadFailed">The results could not be loaded.</div>
+  }
+  @if (search(); as search) {
+    <div class="d-flex align-items-center flex-wrap gap-2 mb-3">
+      @if (search.running) {
+        <span class="spinner-border spinner-border-sm" role="status"></span>
+        <span class="search-running" i18n="@@sources.findPhotos.running">Images checked: {{ search.checked }}, still to check: {{ search.remaining }}. You can close this window, the search goes on.</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary stop-search" [disabled]="busy()" (click)="stop()" i18n="@@sources.findPhotos.stop">Stop</button>
+      } @else {
+        <button type="button" class="btn btn-sm btn-primary start-search" [disabled]="busy()" (click)="start()">
+          <pngx-bs-icon name="search" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.findPhotos.start">Start search</ng-container>
+        </button>
+        @if (search.finished_at) {
+          <span class="text-muted search-finished" i18n="@@sources.findPhotos.finished">The last search has ended. Images checked: {{ search.checked }}. Images that were checked before are not read again.</span>
+        }
+      }
+    </div>
+    @if (search.waiting.length) {
+      <div class="alert alert-warning py-2 search-waiting" i18n="@@sources.findPhotos.waiting">Not reachable right now: {{ search.waiting.join(', ') }}. The search continues there later.</div>
+    }
+    @if (search.failed) {
+      <p class="small text-muted search-unreadable" i18n="@@sources.findPhotos.unreadable">Images that could not be read: {{ search.failed }}</p>
+    }
+
+    <ul class="nav nav-pills mb-2">
+      @for (item of groups; track item.id) {
+        <li class="nav-item">
+          <button type="button" class="nav-link py-1 group-{{ item.id }}" [class.active]="group() === item.id" (click)="open(item.id)">{{ item.label }} ({{ search.found[item.id] }})</button>
+        </li>
+      }
+    </ul>
+  }
+
+  @switch (group()) {
+    @case ('text') {
+      <p class="small text-muted" i18n="@@sources.findPhotos.textHint">Taken with a camera, but with recognized text. These may be receipts or letters, so nothing is selected.</p>
+    }
+    @case ('other') {
+      <p class="small text-muted" i18n="@@sources.findPhotos.otherHint">No camera data and hardly any text, e.g. pictures from a messenger, but also drawings and handwriting. Nothing is selected.</p>
+    }
+  }
+
+  @if (photos(); as photos) {
+    @if (photos.length) {
+      <div class="d-flex flex-wrap gap-2 mb-2">
+        <button type="button" class="btn btn-sm btn-outline-secondary select-all" (click)="selectAll(true)" i18n="@@sources.findPhotos.all">Select all</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary select-none" (click)="selectAll(false)" i18n="@@sources.findPhotos.noneSelected">Select none</button>
+        @if (hasNew()) {
+          <button type="button" class="btn btn-sm btn-link load-new" (click)="loadPhotos()" i18n="@@sources.findPhotos.loadNew">Show new results</button>
+        }
+      </div>
+      @if (limited()) {
+        <p class="small text-muted more-later" i18n="@@sources.findPhotos.limited">These are the first {{ photos.length }} images of {{ count() }}. The others follow afterwards.</p>
+      }
+      <div class="row row-cols-2 row-cols-md-4 row-cols-lg-6 g-2">
+        @for (photo of shown(); track photo.document) {
+          <div class="col">
+            <div class="card h-100 found-photo" [class.border-primary]="isSelected(photo)" [class.opacity-50]="!isSelected(photo)">
+              <label class="d-block" role="button">
+                <img class="card-img-top object-fit-cover" height="130" loading="lazy" [src]="thumbnail(photo)" [alt]="photo.title">
+                <span class="d-flex gap-2 px-2 pt-2 small">
+                  <input type="checkbox" class="form-check-input flex-shrink-0 select-photo" [checked]="isSelected(photo)" (change)="toggle(photo)">
+                  <span class="text-truncate" [title]="photo.title">{{ photo.title }}</span>
+                </span>
+              </label>
+              <a class="small px-2 pb-2 text-muted text-truncate photo-path" [href]="'documents/' + photo.document" target="_blank" rel="noopener" [title]="photo.drive_name + ': ' + photo.path">{{ photo.path }}</a>
+            </div>
+          </div>
+        }
+      </div>
+      @if (shown().length < photos.length) {
+        <button type="button" class="btn btn-sm btn-link mt-2 more-photos" (click)="showMore()" i18n="@@sources.moves.more">Show more</button>
+      }
+    } @else {
+      <p class="no-photos" i18n="@@sources.findPhotos.none">No images found here.</p>
+    }
+  } @else if (!error()) {
+    <span class="spinner-border spinner-border-sm" role="status"></span>
+  }
+</div>
+@if (photos()?.length) {
+  <div class="modal-footer d-block">
+    <p class="small mb-2 decision-note" i18n="@@sources.findPhotos.note">Ignored files stay in their sources, unchanged. Their documents go to the Paperless trash and can be restored from there.</p>
+    @if (selectedNotShown()) {
+      <p class="small mb-2 text-warning-emphasis not-shown" i18n="@@sources.findPhotos.notShown">Selected, but further down and not shown yet: {{ selectedNotShown() }}</p>
+    }
+    <div class="d-flex align-items-center flex-wrap gap-3">
+      @if (others()) {
+        <div class="form-check mb-0">
+          <input id="keepOthers" type="checkbox" class="form-check-input keep-others" [checked]="keepOthers()" (change)="keepOthers.set($any($event.target).checked)">
+          <label class="form-check-label" for="keepOthers" i18n="@@sources.findPhotos.keepOthers">Do not suggest the images that are not selected again: {{ others() }}</label>
+        </div>
+      }
+      <button type="button" class="btn btn-primary ms-auto decide" [disabled]="busy() || (!selected().length && !(keepOthers() && others()))" (click)="decide()">
+        <pngx-bs-icon name="eye-slash" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.findPhotos.decide">Ignore selected ({{ selected().length }})</ng-container>
+      </button>
+    </div>
+  </div>
+}

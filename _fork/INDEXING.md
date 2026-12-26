@@ -90,12 +90,29 @@ An ignored file is not indexed, although the path rules include it. The ignore l
 
 Photos are meant to be kept out with path rules (e.g. exclude `Camera Roll/`). For photos that still sit in document folders, a drive can switch on the photo heuristic (`photo_heuristic`, off by default; in the UI under "Ignored files" of the source). Code: `src/sources/photos.py`.
 
-- It checks only **new** images (`.jpg`, `.png`, `.tif`, `.heic`, …) after the check for [moved files](#moved-files), on the copy the [backlog](#backlog) downloads, never on the file in the source. Files that are already indexed stay, also when the heuristic is switched on later.
+- It checks only **new** images (`.jpg`, `.png`, `.tif`, `.heic`, …) after the check for [moved files](#moved-files), on the copy the [backlog](#backlog) downloads, never on the file in the source. Files that are already indexed stay, also when the heuristic is switched on later; [Find photos](#find-photos) looks for them.
 - Image signals give a score: camera make/model, exposure data, GPS and a typical camera aspect ratio (4:3, 3:2, 16:9 with at least 2 megapixels) count for a photo; scanner or scan-app names, scan resolutions (150 dpi and more), grayscale/bilevel images and paper aspect ratios (A series, Letter, Legal) count against it.
 - Only a photo suspect (score 2 or more, in practice: camera EXIF) gets a quick Tesseract pass on a grayscale copy of at most 2000 px. With at least `PAPERLESS_SOURCES_PHOTO_MIN_WORDS` words (default 15) it stays a document, so phone shots of receipts and letters are indexed. The pass uses `PAPERLESS_OCR_LANGUAGE` and stops after `PAPERLESS_SOURCES_PHOTO_OCR_TIMEOUT` seconds (default 60).
 - When in doubt the file is indexed: unreadable images, missing Tesseract, OCR errors and timeouts never lead to an ignored file.
 - A photo is put on the drive's ignore list with reason "heuristic" and is not downloaded again. Re-including it (`DELETE /api/sources/ignored/<id>/`, "Re-include" in the UI) or restoring its document from the trash records a `PhotoCheckExemption`, so the next sync indexes it and the heuristic never ignores it again.
 - Switching the heuristic off does not re-include files it ignored; they stay in the ignore list until re-included.
+
+## Find photos
+
+"Find photos" on the sources page looks for photos among the images that are **already indexed** ([#217](https://github.com/lauff/paperless-ngx/issues/217), `src/sources/photo_search.py`). It works for all active sources and does not depend on the photo heuristic being switched on. The search only suggests; nothing is ignored until an admin confirms it.
+
+| Group                     | Images                                                                                                                   | Selected at first |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------- |
+| Photos without text       | Photo suspects (same score as in the heuristic) with fewer than `PAPERLESS_SOURCES_PHOTO_MIN_WORDS` words                | all               |
+| Photos with text          | Photo suspects with more words, e.g. receipts and letters taken with a phone                                             | none              |
+| Other images without text | No camera data, nothing that speaks for a scan and hardly any text, e.g. from a messenger; also drawings and handwriting | none              |
+
+- **Text:** the words come from the text that Paperless already recognized (of the newest version), so nothing goes through OCR again.
+- **Download:** the camera data is at the start of a file, so usually only the first 256 KB are read, more only if that is not enough. GIF and BMP files have no camera data and are not read. The result is stored, and a later search reads only new and changed images.
+- **Background:** the search runs in short slices and goes on after a restart. "Stop" pauses it, "Start search" continues it. A source that can't be reached or limits the requests is tried again after a few minutes, the others go on meanwhile. Images that can't be read are counted and not suggested.
+- **Ignoring** the selected images does the same as [Ignore files](#ignoring-files): the files stay unchanged in every mode of the source, and the documents go to the trash. The reason in the ignore list is "heuristic".
+- **Do not suggest again:** the images that are not selected can be marked as no photos (a `PhotoCheckExemption`, so the heuristic leaves them alone as well). This is on by default where all images were selected. Images that were re-included or restored from the trash are not suggested either.
+- Admins only; an admin who is not a superuser sees only documents they may delete. Up to 5000 images of a group are listed at once.
 
 ## CMYK images
 

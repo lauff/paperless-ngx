@@ -22,6 +22,7 @@ failing) is treated as a document: when in doubt, index.
 
 from __future__ import annotations
 
+import io
 import logging
 import re
 import shutil
@@ -30,8 +31,12 @@ import tempfile
 from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from django.conf import settings
+
+if TYPE_CHECKING:
+    from typing import BinaryIO
 
 logger = logging.getLogger("paperless.sources.photos")
 
@@ -224,6 +229,53 @@ def count_words(image) -> int | None:
         )
         return None
     return len(_WORD.findall(result.stdout))
+
+
+def words_in(text: str | None) -> int:
+    """Words in the text of a document, counted like those of the OCR check."""
+    return len(_WORD.findall(text or ""))
+
+
+#: How much of a file is read to get at its camera data, step by step. They are
+#: at the start of a JPEG; other formats may need the whole file.
+_HEADER_STEPS = (256 * 1024, 2 * 1024 * 1024, 100 * 1024 * 1024)
+#: Formats without camera data.
+_WITHOUT_EXIF = frozenset({".gif", ".bmp"})
+
+
+class UnreadableImage(Exception):
+    pass
+
+
+def signals_of_stream(name: str, stream: BinaryIO) -> tuple[int, list[str]]:
+    """:func:`image_signals` of an image, reading only as much as needed."""
+    from PIL import Image
+
+    if Path(name).suffix.lower() in _WITHOUT_EXIF:
+        return 0, []
+    _register_heif()
+    data = b""
+    error: Exception | None = None
+    for limit in _HEADER_STEPS:
+        complete = False
+        while len(data) < limit:
+            chunk = stream.read(limit - len(data))
+            if not chunk:
+                complete = True
+                break
+            data += chunk
+        try:
+            with Image.open(io.BytesIO(data)) as image:
+                if image.format == "PNG" and "Raw profile type exif" not in image.info:
+                    # Pillow would decode the whole image to look for more
+                    image.info.setdefault("exif", b"")
+                return image_signals(image)
+        except Exception as exc:  # incomplete or broken
+            error = exc
+        if complete:
+            break
+    msg = f"{type(error).__name__}: {error}"
+    raise UnreadableImage(msg) from error
 
 
 def check_image(path: Path) -> PhotoVerdict:
