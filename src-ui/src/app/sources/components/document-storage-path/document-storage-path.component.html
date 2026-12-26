@@ -1,0 +1,27 @@
+@if (state(); as state) {
+  <div class="row mb-3 mt-n2 document-storage-path">
+    <div class="col-md-9 offset-md-3 small text-muted">
+      @if (unsaved()) {
+        <span class="path-unsaved" i18n="@@sources.document.unsaved">Fixed as soon as you save: the rules no longer change it.</span>
+      } @else if (state.mode === 'automatic') {
+        <span class="path-automatic" i18n="@@sources.document.automatic">Automatic: follows the rules of the storage paths.</span>
+        @if (nextPath() && state.waiting) {
+          <div class="path-next" i18n="@@sources.document.afterInbox">Assigned when the inbox tag is removed: {{ nextPath() }}</div>
+        } @else if (nextPath()) {
+          <div class="path-next" i18n="@@sources.document.next">Assigned with the next change: {{ nextPath() }}</div>
+        }
+      } @else {
+        <span class="path-fixed" i18n="@@sources.document.fixed">Fixed: the rules do not change it.</span>
+      }
+      @if (canChange() && !unsaved()) {
+        <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline switch-mode" [disabled]="busy()" (click)="setMode(state.mode === 'automatic' ? 'fixed' : 'automatic')">
+          @if (state.mode === 'automatic') {
+            <ng-container i18n="@@sources.document.fix">Fix</ng-container>
+          } @else {
+            <ng-container i18n="@@sources.document.setAutomatic">Set to automatic</ng-container>
+          }
+        </button>
+      }
+    </div>
+  </div>
+}

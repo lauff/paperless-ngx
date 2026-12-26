@@ -122,6 +122,15 @@ describe('SourcesSelectionService', () => {
     expect(load).toHaveBeenCalledWith({ documents: [1] })
   })
 
+  it('opens the dialog that sets documents back to automatic', () => {
+    const load = jest.fn()
+    jest
+      .spyOn(TestBed.inject(NgbModal), 'open')
+      .mockReturnValue({ componentInstance: { load } } as any)
+    service.openChecksDialog({ documents: [1] })
+    expect(load).toHaveBeenCalledWith({ documents: [1] }, true)
+  })
+
   it('ignores an answer for an outdated selection', () => {
     const first = new Subject<IndexedDocuments>()
     indexedDocuments.mockReturnValueOnce(first)

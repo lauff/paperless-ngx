@@ -1,0 +1,37 @@
+<div class="modal-header">
+  <h4 class="modal-title" i18n="@@sources.order.title">Order of the storage paths</h4>
+  <button type="button" class="btn-close" aria-label="Close" i18n-aria-label="@@sources.close" (click)="activeModal.dismiss()"></button>
+</div>
+<div class="modal-body">
+  <p class="small text-muted" i18n="@@sources.order.hint">If several storage paths fit a document, it gets the first one in this list. Of the learned ones, Paperless picks the most likely one before that.</p>
+  @if (targets(); as targets) {
+    <ul class="list-group" cdkDropList (cdkDropListDropped)="drop($event)">
+      @for (target of targets; track target.id; let i = $index, first = $first, last = $last) {
+        <li class="list-group-item d-flex align-items-center gap-2 order-entry" cdkDrag [cdkDragDisabled]="busy()">
+          <pngx-bs-icon name="grip-vertical" style="cursor: grab"></pngx-bs-icon>
+          <div class="flex-grow-1 text-break" [class.opacity-50]="!target.rule.enabled">
+            <div class="entry-name">{{ target.name }}</div>
+            <div class="small text-muted entry-rule">{{ summary(target.rule) }}</div>
+            @if (unreachable().has(target.id)) {
+              <div class="small text-warning-emphasis entry-unreachable" i18n="@@sources.order.unreachable">Never assigned automatically: a rule above matches every document.</div>
+            }
+          </div>
+          <div class="btn-group btn-group-sm">
+            <button type="button" class="btn btn-outline-secondary move-up" [disabled]="first || busy()" (click)="move(i, i - 1)" title="Move up" i18n-title="@@sources.order.up"><pngx-bs-icon name="chevron-up"></pngx-bs-icon></button>
+            <button type="button" class="btn btn-outline-secondary move-down" [disabled]="last || busy()" (click)="move(i, i + 1)" title="Move down" i18n-title="@@sources.order.down"><pngx-bs-icon name="chevron-down"></pngx-bs-icon></button>
+          </div>
+        </li>
+      } @empty {
+        <li class="list-group-item text-muted" i18n="@@sources.order.none">There are no storage paths.</li>
+      }
+    </ul>
+  } @else if (error()) {
+    <div class="alert alert-danger mb-0 load-failed" i18n="@@sources.order.loadFailed">The storage paths could not be loaded.</div>
+  } @else {
+    <span class="spinner-border spinner-border-sm" role="status"></span>
+  }
+</div>
+<div class="modal-footer">
+  <button type="button" class="btn btn-outline-secondary" (click)="activeModal.dismiss()" i18n="@@sources.cancel">Cancel</button>
+  <button type="button" class="btn btn-primary save-order" [disabled]="busy() || !changed()" (click)="save()" i18n="@@sources.save">Save</button>
+</div>

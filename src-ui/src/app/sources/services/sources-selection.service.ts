@@ -6,6 +6,7 @@ import { FilenameDatesDialogComponent } from '../components/filename-dates-dialo
 import { StorageMovesDialogComponent } from '../components/storage-moves-dialog/storage-moves-dialog.component'
 import { IndexedDocuments } from '../data/sources'
 import { SourcesService } from './sources.service'
+import { StoragePathRulesService } from './storage-path-rules.service'
 
 /** Larger explicit selections are left to the backend check */
 export const MAX_CHECKED_SELECTION = 10000
@@ -35,11 +36,13 @@ interface SelectionState {
 export class SourcesSelectionService {
   private readonly sourcesService = inject(SourcesService)
   private readonly modalService = inject(NgbModal)
+  private readonly storagePathRules = inject(StoragePathRulesService)
   private readonly state = signal<SelectionState | null>(null)
   private requestedKey: string | null = null
   /** Whether to offer "Move to storage path"; known once the menu was opened */
   readonly canMove = signal(false)
   readonly moveLabel = $localize`:@@sources.moves.menu:Move to storage path`
+  readonly checksLabel = $localize`:@@sources.checks.title:Assign storage paths automatically`
   readonly datesLabel = $localize`:@@sources.dates.menu:Date created from file name`
 
   blocks(
@@ -96,6 +99,11 @@ export class SourcesSelectionService {
       scrollable: true,
     })
     modal.componentInstance.load(selection)
+  }
+
+  /** Sets documents back to automatic, with a preview (#214). */
+  openChecksDialog(selection: DocumentSelectionQuery) {
+    this.storagePathRules.openChecksDialog(selection, true)
   }
 
   /** "Date created from file name": shows the changes, and asks (#212). */

@@ -596,9 +596,8 @@ class TestRuleApi:
                     "filter": {
                         "title": condition,
                         "content": None,
-                        "tags": {"any": []},
                         "created": {"from": "2024-01-01", "to": None},
-                        "custom_fields": "[]",
+                        "custom_fields": None,
                     },
                 },
             },
@@ -626,6 +625,11 @@ class TestRuleApi:
             {"created": {"from": "2024-02-01", "to": "2024-01-01"}},
             {"custom_fields": '[4711, "exact", 1]'},
             {"custom_fields": "nonsense"},
+            {"custom_fields": ""},
+            {"custom_fields": "[]"},
+            {"tags": {}},
+            {"tags": {"any": []}},
+            {"created": {"from": None}},
         ],
     )
     def test_invalid(

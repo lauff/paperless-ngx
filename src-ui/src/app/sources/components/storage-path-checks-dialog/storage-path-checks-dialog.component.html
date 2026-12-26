@@ -1,0 +1,67 @@
+<div class="modal-header">
+  <h4 class="modal-title" i18n="@@sources.checks.title">Assign storage paths automatically</h4>
+  <button type="button" class="btn-close" aria-label="Close" i18n-aria-label="@@sources.close" (click)="activeModal.dismiss()"></button>
+</div>
+<div class="modal-body">
+  <div class="form-check mb-3">
+    <input id="includeFixed" type="checkbox" class="form-check-input include-fixed" [checked]="includeFixed()" [disabled]="busy() || (!plan() && !error())" (change)="setIncludeFixed($any($event.target).checked)">
+    <label class="form-check-label" for="includeFixed" i18n="@@sources.checks.includeFixed">Set fixed documents back to automatic. Their storage path was set by hand or by a workflow, or is from before the update.</label>
+  </div>
+  @if (plan(); as plan) {
+    @if (plan.changes.length) {
+      <p class="mb-2 checks-count" i18n="@@sources.checks.count">Documents that get another storage path: {{ plan.changes.length }}.</p>
+      <p class="small text-muted mb-2" i18n="@@sources.checks.moves">Their files are moved if the source allows it.</p>
+      @if (waiting()) {
+        <div class="alert alert-info py-2 checks-waiting" i18n="@@sources.checks.waiting">Of these, with an inbox tag: {{ waiting() }}. They get the storage path when the tag is removed.</div>
+      }
+      <ul class="list-group mb-3">
+        @for (change of shown(); track change.document) {
+          <li class="list-group-item small text-break path-change">
+            <span class="fw-semibold">{{ change.title }}</span>
+            <div class="paths">
+              @if (change.old_name) {
+                {{ change.old_name }}
+              } @else {
+                <span class="fst-italic" i18n="@@sources.checks.noPath">No storage path</span>
+              }
+              → {{ change.new_name }}
+              @if (change.assigned_by === 'learned') {
+                <span class="badge text-bg-secondary ms-1" i18n="@@sources.rule.learned">Learned</span>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+      @if (shown().length < plan.changes.length) {
+        <button type="button" class="btn btn-sm btn-link mb-3 more-changes" (click)="showMore()" i18n="@@sources.moves.more">Show more</button>
+      }
+    } @else {
+      <p class="no-changes" i18n="@@sources.checks.none">No document gets another storage path.</p>
+    }
+    @if (plan.set_automatic.length) {
+      <p class="small text-muted mb-1 set-automatic" i18n="@@sources.checks.setAutomatic">Set back to automatic: {{ plan.set_automatic.length }}</p>
+    }
+    @if (plan.fixed) {
+      <p class="small text-muted mb-1 stay-fixed" i18n="@@sources.checks.fixed">Fixed, not checked: {{ plan.fixed }}</p>
+    }
+    @if (plan.unchanged) {
+      <p class="small text-muted mb-1 unchanged" i18n="@@sources.checks.unchanged">Keep their storage path: {{ plan.unchanged }}</p>
+    }
+    @if (plan.not_permitted) {
+      <p class="small text-muted mb-1 not-permitted" i18n="@@sources.dates.notPermitted">You may not change these documents: {{ plan.not_permitted }}</p>
+    }
+  } @else if (error(); as error) {
+    <div class="alert alert-danger mb-0 preview-failed">{{ error }}</div>
+  } @else {
+    <div class="d-flex align-items-center gap-2">
+      <span class="spinner-border spinner-border-sm" role="status"></span>
+      <ng-container i18n="@@sources.checks.loading">Checking the rules…</ng-container>
+    </div>
+  }
+</div>
+<div class="modal-footer">
+  <button type="button" class="btn btn-outline-secondary" (click)="activeModal.dismiss()" i18n="@@sources.cancel">Cancel</button>
+  <button type="button" class="btn btn-primary start-checks" [disabled]="busy() || nothingToDo()" (click)="start()">
+    <pngx-bs-icon name="folder" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.checks.start">Assign</ng-container>
+  </button>
+</div>

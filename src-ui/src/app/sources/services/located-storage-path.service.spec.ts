@@ -7,6 +7,7 @@ import { TestBed } from '@angular/core/testing'
 import { environment } from 'src/environments/environment'
 import { LocatedStoragePathService } from './located-storage-path.service'
 import { StorageLocationsService } from './storage-locations.service'
+import { StoragePathRulesService } from './storage-path-rules.service'
 
 const base = environment.apiBaseUrl
 const path = { id: 5, name: 'Invoices', path: 'Invoices/{{ title }}' } as any
@@ -79,6 +80,40 @@ describe('LocatedStoragePathService', () => {
     http.expectOne(`${base}storage_paths/`).flush(path)
     flushTargets()
     http.verify()
+  })
+
+  it('saves the rule, and never the fields derived from it', () => {
+    const offer = jest.spyOn(TestBed.inject(StoragePathRulesService), 'offerCheck')
+    const old = { matching_algorithm: 6, match: '', is_insensitive: true }
+    const rule = { enabled: false }
+    service.update({ ...path, ...old, assignment_rule: rule }).subscribe()
+    const change = http.expectOne(`${base}sources/storage-paths/5/`)
+    expect(change.request.body).toEqual({ rule })
+    change.flush({})
+    const update = http.expectOne(`${base}storage_paths/5/`)
+    expect(update.request.body).toEqual(path)
+    update.flush(path)
+    flushTargets([
+      { id: 5, rule: { enabled: false, filter: {} } },
+      { id: 6 },
+    ])
+    expect(locations.rule(5)).toBe('Not automatically')
+    expect(locations.rule(6)).toBe('')
+    expect(offer).toHaveBeenCalledTimes(1)
+
+    // unchanged
+    service.update({ ...path, ...old, assignment_rule: {} }).subscribe()
+    const unchanged = http.expectOne(`${base}storage_paths/5/`)
+    expect(unchanged.request.body).toEqual(path)
+    unchanged.flush(path)
+    flushTargets()
+    // no access to the rule
+    service.update({ ...path, ...old, assignment_rule: null }).subscribe()
+    const upstream = http.expectOne(`${base}storage_paths/5/`)
+    expect(upstream.request.body).toEqual({ ...path, ...old })
+    upstream.flush(path)
+    flushTargets()
+    expect(offer).toHaveBeenCalledTimes(1)
   })
 
   it('sets the location of a new storage path', () => {

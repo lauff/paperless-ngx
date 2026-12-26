@@ -25,10 +25,6 @@ if TYPE_CHECKING:
     from sources.storage_assignment import Preview
 
 
-def _without_empty(values: dict[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in values.items() if value not in (None, [], "")}
-
-
 class TextConditionSerializer(serializers.Serializer):
     algorithm = serializers.ChoiceField(
         choices=[
@@ -75,18 +71,28 @@ class ObjectConditionSerializer(serializers.Serializer):
 
 
 class TagConditionSerializer(serializers.Serializer):
+    """Several of them have to match all."""
+
     any = serializers.ListField(
         child=serializers.IntegerField(min_value=1),
         required=False,
+        allow_empty=False,
     )
     all = serializers.ListField(
         child=serializers.IntegerField(min_value=1),
         required=False,
+        allow_empty=False,
     )
     none = serializers.ListField(
         child=serializers.IntegerField(min_value=1),
         required=False,
+        allow_empty=False,
     )
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if not attrs:
+            raise serializers.ValidationError({"any": _("Select at least one.")})
+        return attrs
 
 
 class DateConditionSerializer(serializers.Serializer):
@@ -103,11 +109,16 @@ class DateConditionSerializer(serializers.Serializer):
             raise serializers.ValidationError(
                 {"to": _("Must not be before the start.")},
             )
+        if not first and not last:
+            raise serializers.ValidationError({"from": _("Enter a date.")})
         return {key: value.isoformat() for key, value in attrs.items() if value}
 
 
 class StoragePathFilterSerializer(serializers.Serializer):
-    """All conditions have to match; those that are left out are not checked."""
+    """All conditions have to match; those that are left out are not checked.
+
+    Incomplete ones are errors: without them the filter would match more.
+    """
 
     content = TextConditionSerializer(required=False, allow_null=True)
     title = TextConditionSerializer(required=False, allow_null=True)
@@ -129,25 +140,20 @@ class StoragePathFilterSerializer(serializers.Serializer):
     )
 
     def validate_custom_fields(self, value: str | None) -> str | None:
-        if not value:
+        if value is None:
             return None
-        try:
-            if not json.loads(value):
-                return None
-        except ValueError:
-            pass  # reported by the parser
+        if not value.strip():
+            raise serializers.ValidationError(_("Complete the condition."))
         CustomFieldQueryParser("custom_fields").parse(value)
         return value
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         # Stored as JSON, so without the types of DRF
-        attrs = json.loads(json.dumps(attrs))
-        cleaned = {
-            name: _without_empty(value) if name in ("tags", "created") else value
-            for name, value in attrs.items()
-            if value
+        return {
+            name: value
+            for name, value in json.loads(json.dumps(attrs)).items()
+            if value is not None
         }
-        return {name: value for name, value in cleaned.items() if value}
 
 
 class StoragePathRuleSerializer(serializers.Serializer):
