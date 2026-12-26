@@ -8,11 +8,7 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap'
 import { BootstrapIconComponent } from 'src/app/components/common/bootstrap-icon/bootstrap-icon.component'
 import { ToastService } from 'src/app/services/toast.service'
 import { StoragePathTarget } from '../../data/storage-location'
-import {
-  inOrder,
-  ruleSummary,
-  unreachable,
-} from '../../data/storage-path-rule'
+import { inOrder, ruleSummary, unreachable } from '../../data/storage-path-rule'
 import { SourcesService } from '../../services/sources.service'
 import { StorageLocationsService } from '../../services/storage-locations.service'
 import { StoragePathRulesService } from '../../services/storage-path-rules.service'

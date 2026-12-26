@@ -44,6 +44,8 @@ Each storage path has a **storage location** (German UI: "Ablageort"), selected 
 
 Changing the storage location of a storage path is a change of all its documents.
 
+Which documents get a storage path automatically is described in [STORAGE_PATHS.md](STORAGE_PATHS.md).
+
 - Example: path `Invoices/{{ correspondent }}/{{ created_year }}/{{ title }}` with the location "Business" puts `Invoice 42.pdf` into `/Invoices/ACME/2026/` of that source.
 - A source can be selected by admins, its owner and users who may change it. Only they can afterwards change the path or the location of such a storage path, also through `/api/storage_paths/` (`403`): the path decides where files are written.
 - `/api/storage_paths/` is otherwise unchanged. Storage paths created by an app have the location "Current location".

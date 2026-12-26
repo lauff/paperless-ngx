@@ -37,6 +37,7 @@ In addition to the features of upstream paperless-ngx. Only operations that woul
 
 - **Four modes per source:** Read Only (default), Upload Only, Move-Rename, Move-Rename-Delete ([Mode of a source](_fork/FILE_OPERATIONS.md#mode-of-a-source)).
 - **Storage paths for sources:** save uploads to a source, and rename and move files when a document changes, also between sources ([Storage location](_fork/FILE_OPERATIONS.md#storage-location-of-a-storage-path)); sort existing documents on request, with a preview ([Move to storage path](_fork/FILE_OPERATIONS.md#move-to-storage-path)).
+- **Rules for storage paths:** assign them always or as learned, for documents that match a filter (text, title, file name, tags, correspondent, date, custom fields …), in an order you choose; a storage path set by hand stays ([STORAGE_PATHS.md](_fork/STORAGE_PATHS.md)).
 - **Delete and restore** files together with their documents, using the recycle bin or a trash folder ([Deleting](_fork/FILE_OPERATIONS.md#deleting)).
 
 **Documents**

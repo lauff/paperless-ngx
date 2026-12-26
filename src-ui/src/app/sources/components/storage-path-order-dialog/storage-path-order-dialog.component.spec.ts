@@ -111,16 +111,19 @@ describe('StoragePathOrderDialogComponent', () => {
     expect(all('.load-failed')).toHaveLength(1)
   })
 
-  it.each([true, false])('is opened by a button (permitted: %s)', (permitted) => {
-    jest
-      .spyOn(TestBed.inject(PermissionsService), 'currentUserCan')
-      .mockReturnValue(permitted)
-    const open = jest
-      .spyOn(TestBed.inject(NgbModal), 'open')
-      .mockReturnValue(null)
-    const button = TestBed.createComponent(StoragePathOrderButtonComponent)
-    button.detectChanges()
-    button.nativeElement.querySelector('.storage-path-order')?.click()
-    expect(open).toHaveBeenCalledTimes(permitted ? 1 : 0)
-  })
+  it.each([true, false])(
+    'is opened by a button (permitted: %s)',
+    (permitted) => {
+      jest
+        .spyOn(TestBed.inject(PermissionsService), 'currentUserCan')
+        .mockReturnValue(permitted)
+      const open = jest
+        .spyOn(TestBed.inject(NgbModal), 'open')
+        .mockReturnValue(null)
+      const button = TestBed.createComponent(StoragePathOrderButtonComponent)
+      button.detectChanges()
+      button.nativeElement.querySelector('.storage-path-order')?.click()
+      expect(open).toHaveBeenCalledTimes(permitted ? 1 : 0)
+    }
+  )
 })

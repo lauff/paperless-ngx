@@ -83,7 +83,10 @@ describe('LocatedStoragePathService', () => {
   })
 
   it('saves the rule, and never the fields derived from it', () => {
-    const offer = jest.spyOn(TestBed.inject(StoragePathRulesService), 'offerCheck')
+    const offer = jest.spyOn(
+      TestBed.inject(StoragePathRulesService),
+      'offerCheck'
+    )
     const old = { matching_algorithm: 6, match: '', is_insensitive: true }
     const rule = { enabled: false }
     service.update({ ...path, ...old, assignment_rule: rule }).subscribe()
@@ -93,10 +96,7 @@ describe('LocatedStoragePathService', () => {
     const update = http.expectOne(`${base}storage_paths/5/`)
     expect(update.request.body).toEqual(path)
     update.flush(path)
-    flushTargets([
-      { id: 5, rule: { enabled: false, filter: {} } },
-      { id: 6 },
-    ])
+    flushTargets([{ id: 5, rule: { enabled: false, filter: {} } }, { id: 6 }])
     expect(locations.rule(5)).toBe('Not automatically')
     expect(locations.rule(6)).toBe('')
     expect(offer).toHaveBeenCalledTimes(1)

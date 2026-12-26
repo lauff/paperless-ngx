@@ -30,7 +30,10 @@ describe('StoragePathRuleComponent', () => {
     )
   const last = () => changed.mock.calls.at(-1)[0]
 
-  function create(rule: Partial<StoragePathRule> | null, others: object[] = []) {
+  function create(
+    rule: Partial<StoragePathRule> | null,
+    others: object[] = []
+  ) {
     const target = rule && {
       id: 5,
       rule: {
@@ -143,9 +146,7 @@ describe('StoragePathRuleComponent', () => {
       document_types: [{ id: 2, name: 'Invoice' }],
       owners: [{ id: 3, name: 'jane' }],
     })
-    query<HTMLButtonElement>(
-      '[data-kind="content"] .remove-condition'
-    ).click()
+    query<HTMLButtonElement>('[data-kind="content"] .remove-condition').click()
     fixture.detectChanges()
     expect(last()).toEqual({
       enabled: true,
@@ -230,9 +231,17 @@ describe('StoragePathRuleComponent', () => {
     })
     fixture.detectChanges()
     expect(element().querySelectorAll('.condition-incomplete').length).toBe(3)
+    expect(query('.rule-error')).toBeNull()
+    for (const kind of ['owners', 'created']) component.remove(kind as any)
+    set('.condition-text', '(', 'input')
+    fixture.componentRef.setInput('errors', {
+      rule: { filter: { title: { text: ['Invalid.'], x: 'Invalid.' } } },
+    })
+    fixture.detectChanges()
+    expect(query('.condition-incomplete')).toBeNull()
     expect(
       [...element().querySelectorAll('.rule-error')].map((e) => e.textContent)
-    ).toEqual(['May not be blank.', 'Select at least one.'])
+    ).toEqual(['Invalid.'])
   })
 
   it('warns if a rule above matches every document', () => {

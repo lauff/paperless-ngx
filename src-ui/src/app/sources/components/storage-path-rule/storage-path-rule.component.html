@@ -43,10 +43,10 @@
                 <option value="empty" [selected]="line.value.match === 'empty'" i18n="@@sources.rule.empty">is not set</option>
               </select>
               @if (line.value.match !== 'empty') {
-                <pngx-input-select class="condition-items" [items]="items()[line.kind]" [multiple]="true" [allowNull]="true" [disabled]="disabled()" [ngModel]="line.value.ids" (ngModelChange)="patchValue(line, { ids: $event ?? [] })"></pngx-input-select>
+                <pngx-input-select class="condition-items" [items]="items()[line.kind]" [multiple]="true" [allowNull]="true" [disabled]="disabled()" [ngModel]="line.value.ids" [ngModelOptions]="{ standalone: true }" (ngModelChange)="patchValue(line, { ids: $event ?? [] })"></pngx-input-select>
               }
             } @else if (isTags(line.kind)) {
-              <pngx-input-tags class="condition-items" [title]="null" [allowCreate]="false" [preserveHierarchy]="false" [disabled]="disabled()" [ngModel]="line.value" (ngModelChange)="setValue(line.kind, $event ?? [])"></pngx-input-tags>
+              <pngx-input-tags class="condition-items" [title]="null" [allowCreate]="false" [preserveHierarchy]="false" [disabled]="disabled()" [ngModel]="line.value" [ngModelOptions]="{ standalone: true }" (ngModelChange)="setValue(line.kind, $event ?? [])"></pngx-input-tags>
             } @else if (line.kind === 'created') {
               <div class="row g-2">
                 <label class="col-sm-6 small"><ng-container i18n="@@sources.rule.from">From</ng-container>
@@ -94,7 +94,7 @@
         <div class="alert alert-warning py-2 mt-2 mb-0 rule-unreachable" i18n="@@sources.rule.unreachable">This storage path is never assigned automatically: a rule above it in the order matches every document.</div>
       }
     }
-    @for (error of errorTexts(); track error) {
+    @for (error of otherErrors(); track error) {
       <div class="text-danger small mt-2 rule-error">{{ error }}</div>
     }
   </div>

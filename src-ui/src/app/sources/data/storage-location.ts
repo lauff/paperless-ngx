@@ -1,4 +1,7 @@
-import type { StoragePathRule, StoragePathRuleChange } from './storage-path-rule'
+import type {
+  StoragePathRule,
+  StoragePathRuleChange,
+} from './storage-path-rule'
 
 // Modes of sources and storage locations of storage paths (#187, _fork/API.md).
 

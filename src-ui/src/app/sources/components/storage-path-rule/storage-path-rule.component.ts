@@ -110,6 +110,10 @@ export class StoragePathRuleComponent implements OnInit, ControlValueAccessor {
     () => this.assignment() === 'always' && !this.conditions().length
   )
   readonly errorTexts = computed(() => texts(this.errors()?.['rule']))
+  /** Incomplete conditions have a note of their own */
+  readonly otherErrors = computed(() =>
+    this.conditions().some(isIncomplete) ? [] : this.errorTexts()
+  )
 
   private changed: (value: StoragePathRuleChange | null) => void = () => {}
   touched: () => void = () => {}

@@ -26,7 +26,9 @@ export class DocumentStoragePathComponent {
 
   readonly documentId = input<number | undefined>(undefined)
   /** The saved values; the state is loaded again with new ones */
-  readonly saved = input<{ storage_path?: number | null } | undefined>(undefined)
+  readonly saved = input<{ storage_path?: number | null } | undefined>(
+    undefined
+  )
   /** What the form shows */
   readonly selected = input<number | null | undefined>(undefined)
   readonly canChange = input(false)

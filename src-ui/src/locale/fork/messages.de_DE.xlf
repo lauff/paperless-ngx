@@ -1600,7 +1600,7 @@
       </trans-unit>
       <trans-unit id="sources.rule.any" datatype="html">
         <source>is one of</source>
-        <target state="translated">ist eines von</target>
+        <target state="translated">ist eins der folgenden</target>
       </trans-unit>
       <trans-unit id="sources.rule.assignment" datatype="html">
         <source>Assignment</source>
@@ -1632,7 +1632,7 @@
       </trans-unit>
       <trans-unit id="sources.rule.customFields" datatype="html">
         <source>Custom fields</source>
-        <target state="translated">Benutzerdefinierte Felder</target>
+        <target state="translated">Zusatzfelder</target>
       </trans-unit>
       <trans-unit id="sources.rule.documentType" datatype="html">
         <source>Document type</source>
@@ -1684,7 +1684,7 @@
       </trans-unit>
       <trans-unit id="sources.rule.none" datatype="html">
         <source>is none of</source>
-        <target state="translated">ist keines von</target>
+        <target state="translated">ist keins der folgenden</target>
       </trans-unit>
       <trans-unit id="sources.rule.off" datatype="html">
         <source>Not automatically</source>
