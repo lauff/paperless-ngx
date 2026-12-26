@@ -149,6 +149,11 @@ def request_full_resync(drive: SourceDrive) -> None:
     _resync_marker(drive).touch()
 
 
+def full_resync_requested(drive: SourceDrive) -> bool:
+    """Whether the next run is a full listing that was asked for."""
+    return _resync_marker(drive).exists()
+
+
 class SyncRunner:
     def __init__(self, drive: SourceDrive) -> None:
         self.drive = drive

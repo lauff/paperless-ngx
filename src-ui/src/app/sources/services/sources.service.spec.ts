@@ -286,6 +286,17 @@ describe('SourcesService', () => {
     start.flush({ count: 1 })
   })
 
+  it('previews and ignores files of documents', () => {
+    service.previewIgnoreFiles({ documents: [3] }).subscribe()
+    const preview = http.expectOne(`${base}ignore-files/preview/`)
+    expect(preview.request.body).toEqual({ documents: [3] })
+    preview.flush({})
+    service.ignoreFiles([3]).subscribe()
+    const start = http.expectOne(`${base}ignore-files/`)
+    expect(start.request.body).toEqual({ documents: [3] })
+    start.flush({ count: 1 })
+  })
+
   it('orders storage paths and applies their rules', () => {
     service.orderStoragePaths([2, 1]).subscribe()
     const order = http.expectOne(`${base}storage-paths/order/`)

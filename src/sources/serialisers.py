@@ -12,6 +12,7 @@ import posixpath
 from typing import TYPE_CHECKING
 from typing import Any
 
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import transaction
 from django.utils.text import slugify
@@ -26,6 +27,7 @@ from documents.serialisers import StoragePathSerializer
 from sources import conf
 from sources import deletion
 from sources import filename_dates
+from sources import ignoring
 from sources import naming
 from sources import ownership
 from sources import problems
@@ -1368,6 +1370,33 @@ class FilenameDatesResultSerializer(serializers.Serializer):
     count = serializers.IntegerField(help_text="Documents with a new date.")
 
 
+class IgnoreFilesPlanSerializer(serializers.Serializer):
+    documents = serializers.ListField(
+        child=serializers.IntegerField(),
+        help_text="Documents that go to the trash; their files are ignored.",
+    )
+    not_in_source = serializers.IntegerField(
+        help_text="Documents without a file in a source: they are left out.",
+    )
+    busy = serializers.IntegerField(
+        help_text="Documents whose file is being moved or read right now: "
+        "they are left out.",
+    )
+    not_permitted = serializers.IntegerField(
+        help_text="Documents that the user may not delete: they are left out.",
+    )
+    trash_days = serializers.SerializerMethodField(
+        help_text="Days until the trash is emptied (PAPERLESS_EMPTY_TRASH_DELAY).",
+    )
+
+    def get_trash_days(self, plan: ignoring.Plan) -> int:
+        return settings.EMPTY_TRASH_DELAY
+
+
+class IgnoreFilesResultSerializer(serializers.Serializer):
+    count = serializers.IntegerField(help_text="Documents whose files are ignored.")
+
+
 class FileChangeDecisionSerializer(serializers.Serializer):
     """Either single documents or everything that is waiting."""
 
@@ -1547,4 +1576,7 @@ class IndexedDocumentsSerializer(serializers.Serializer):
     )
     can_move_files = serializers.BooleanField(
         help_text='Whether "Move to storage path" can have any effect.',
+    )
+    can_ignore_files = serializers.BooleanField(
+        help_text="Whether there are sources with files that could be ignored.",
     )

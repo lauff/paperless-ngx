@@ -482,6 +482,18 @@ export interface FilenameDatesPlan {
   limit: number
 }
 
+/** What ignoring the files of selected documents means (#216) */
+export interface IgnoreFilesPlan {
+  /** They go to the trash, their files are ignored */
+  documents: number[]
+  not_in_source: number
+  /** Being moved or read right now */
+  busy: number
+  not_permitted: number
+  /** Until the trash is emptied */
+  trash_days: number
+}
+
 export type FileChangeSelection = { documents: number[] } | { all: true }
 
 export interface DocumentSources {
@@ -511,6 +523,8 @@ export interface IndexedDocuments {
   sources_delete_files?: boolean
   /** Whether "Move to storage path" can have any effect */
   can_move_files?: boolean
+  /** There are sources, so "Ignore files" makes sense */
+  can_ignore_files?: boolean
 }
 
 export interface Paginated<T> {

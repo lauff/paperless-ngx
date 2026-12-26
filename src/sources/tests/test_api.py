@@ -1740,15 +1740,22 @@ class TestIgnored:
         ) == [(drive.pk, "id-7")]
         assert queued.call_count == 1
 
-    def test_reinclude_manual_item_adds_no_exemption(
+    @pytest.mark.parametrize(("path", "exempt"), [("/a.pdf", False), ("/a.JPG", True)])
+    def test_reinclude_manual_item_exempts_only_images(
         self,
         admin_client: APIClient,
         account: SourceAccount,
         queued: mock.MagicMock,
+        path: str,
+        exempt: bool,  # noqa: FBT001
     ) -> None:
-        item = IgnoredItemFactory(drive=make_drive(account), reason="manual")
+        item = IgnoredItemFactory(
+            drive=make_drive(account),
+            reason="manual",
+            path=path,
+        )
         assert admin_client.delete(f"{API}/ignored/{item.pk}/").status_code == 204
-        assert not PhotoCheckExemption.objects.exists()
+        assert PhotoCheckExemption.objects.exists() is exempt
 
     def test_duplicate_rejected(
         self,

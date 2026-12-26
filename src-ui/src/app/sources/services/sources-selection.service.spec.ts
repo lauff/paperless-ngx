@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing'
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { of, Subject, throwError } from 'rxjs'
 import { FilenameDatesDialogComponent } from '../components/filename-dates-dialog/filename-dates-dialog.component'
+import { IgnoreFilesDialogComponent } from '../components/ignore-files-dialog/ignore-files-dialog.component'
 import { StorageMovesDialogComponent } from '../components/storage-moves-dialog/storage-moves-dialog.component'
 import { IndexedDocuments } from '../data/sources'
 import {
@@ -117,6 +118,26 @@ describe('SourcesSelectionService', () => {
     service.openDatesDialog({ documents: [1] })
     expect(open).toHaveBeenCalledWith(
       FilenameDatesDialogComponent,
+      expect.anything()
+    )
+    expect(load).toHaveBeenCalledWith({ documents: [1] })
+  })
+
+  it('offers "Ignore files" if there are sources', () => {
+    expect(service.canIgnore()).toBe(false)
+    indexedDocuments.mockReturnValue(
+      of({ indexed: [], blocked_operations: [], can_ignore_files: true })
+    )
+    service.check(true, new Set([1]))
+    expect(service.canIgnore()).toBe(true)
+
+    const load = jest.fn()
+    const open = jest
+      .spyOn(TestBed.inject(NgbModal), 'open')
+      .mockReturnValue({ componentInstance: { load } } as any)
+    service.openIgnoreDialog({ documents: [1] })
+    expect(open).toHaveBeenCalledWith(
+      IgnoreFilesDialogComponent,
       expect.anything()
     )
     expect(load).toHaveBeenCalledWith({ documents: [1] })

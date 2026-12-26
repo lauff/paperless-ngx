@@ -57,6 +57,7 @@ from documents.utils import compute_checksum
 from sources import backlog
 from sources import conf
 from sources import fileops
+from sources import ignoring
 from sources import moves
 from sources.access import BORROWED_DIR
 from sources.adapters import ChangeType
@@ -177,6 +178,13 @@ class IndexingHandler(EventHandler):
         if event.type == ChangeType.DELETED:
             backlog.discard(self.drive, item.external_id, item.path)
             return self._remove(location) if location else "skipped"
+        if (
+            location is not None
+            and item.external_id not in self.ignored
+            and ignoring.ignored_file(location) is not None
+        ):
+            # Ignored since this run began (#216): do not bring it back.
+            self.ignored.add(item.external_id)
         reason = self.filter_reason(item)
         if reason:
             backlog.discard(self.drive, item.external_id, item.path)

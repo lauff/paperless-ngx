@@ -63,6 +63,7 @@ from sources import conf
 from sources import deletion
 from sources import filename_dates
 from sources import fileops
+from sources import ignoring
 from sources import merging
 from sources import ownership
 from sources import problems
@@ -115,6 +116,8 @@ from sources.serialisers import FilenameDatesResultSerializer
 from sources.serialisers import FileOperationStateSerializer
 from sources.serialisers import FolderEntrySerializer
 from sources.serialisers import IgnoredItemSerializer
+from sources.serialisers import IgnoreFilesPlanSerializer
+from sources.serialisers import IgnoreFilesResultSerializer
 from sources.serialisers import IndexedDocumentsRequestSerializer
 from sources.serialisers import IndexedDocumentsSerializer
 from sources.serialisers import OwnAccountSerializer
@@ -145,10 +148,12 @@ from sources.storage_rule_fields import StoragePathCheckRequestSerializer
 from sources.storage_rule_fields import StoragePathCheckResultSerializer
 from sources.storage_rule_fields import StoragePathOrderSerializer
 from sources.tasks import apply_permissions
+from sources.tasks import ignore_files
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from django.contrib.auth.models import User
     from django.db.models import QuerySet
     from rest_framework.request import Request
 
@@ -1366,6 +1371,19 @@ class FileChangeViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
 class ChangeDocumentsMixin(DocumentSelectionMixin):
     """Selected documents, with the same selection as upstream's bulk operations."""
 
+    #: Needed for the request at all.
+    required_permission = "documents.change_document"
+
+    def _changeable(
+        self,
+        user: User,
+        documents: QuerySet[Document],
+    ) -> QuerySet[Document]:
+        """Those of ``documents`` on which the user may do this."""
+        return documents.filter(
+            pk__in=permitted_document_ids(user, perm="change_document"),
+        )
+
     def _selected_documents(
         self,
         request: Request,
@@ -1376,7 +1394,7 @@ class ChangeDocumentsMixin(DocumentSelectionMixin):
         """IDs of those the user may see and of those they may change, and the
         validated request."""
         user = request.user
-        if not user.has_perm("documents.change_document"):
+        if not user.has_perm(self.required_permission):
             raise PermissionDenied
         serializer = serializer_class(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -1389,9 +1407,7 @@ class ChangeDocumentsMixin(DocumentSelectionMixin):
         changeable = ids
         if not user_is_unrestricted(user):
             ids = ids.filter(pk__in=permitted_document_ids(user))
-            changeable = ids.filter(
-                pk__in=permitted_document_ids(user, perm="change_document"),
-            )
+            changeable = self._changeable(user, ids)
         if ids.count() > sorting.MAX_DOCUMENTS:
             raise ValidationError(
                 {
@@ -1511,6 +1527,76 @@ class FilenameDatesPreviewView(ChangeDocumentsMixin, APIView):
         ids, changeable, _data = self._selected_documents(request)
         plan = filename_dates.plan(ids, changeable=changeable)
         return Response(FilenameDatesPlanSerializer(plan).data)
+
+
+class DeleteDocumentsMixin(ChangeDocumentsMixin):
+    """The same rights as for upstream's bulk operation "delete"."""
+
+    required_permission = "documents.delete_document"
+
+    def _changeable(
+        self,
+        user: User,
+        documents: QuerySet[Document],
+    ) -> QuerySet[Document]:
+        if not user.has_perm("documents.change_document"):
+            return documents.none()
+        return (
+            super()
+            ._changeable(user, documents)
+            .filter(
+                Q(owner=user) | Q(owner__isnull=True),
+            )
+        )
+
+
+@extend_schema_view(
+    post=extend_schema(
+        operation_id="sources_ignore_files",
+        request=DocumentSelectionSerializer,
+        responses=IgnoreFilesResultSerializer,
+    ),
+)
+class IgnoreFilesView(DeleteDocumentsMixin, APIView):
+    """Take documents out of the index and ignore their files (#216).
+
+    The files stay as they are, in every mode of their source; the documents go
+    to the trash in the background. ``POST ignore-files/preview/`` only says what
+    would happen.
+    """
+
+    permission_classes = (IsAuthenticated,)
+
+    def _plan(self, request: Request) -> ignoring.Plan:
+        ids, deletable, _data = self._selected_documents(request)
+        return ignoring.plan(ids, deletable=deletable)
+
+    def post(self, request: Request) -> Response:
+        if splitting.in_the_way():
+            raise Conflict(
+                detail={
+                    "detail": _("Documents with several files are being split."),
+                    "code": "splitting",
+                },
+            )
+        documents = self._plan(request).documents
+        if documents:
+            transaction.on_commit(lambda: ignore_files.delay(documents))
+        return Response(IgnoreFilesResultSerializer({"count": len(documents)}).data)
+
+
+@extend_schema_view(
+    post=extend_schema(
+        operation_id="sources_ignore_files_preview",
+        request=DocumentSelectionSerializer,
+        responses=IgnoreFilesPlanSerializer,
+    ),
+)
+class IgnoreFilesPreviewView(IgnoreFilesView):
+    """What ignoring the files of documents would do."""
+
+    def post(self, request: Request) -> Response:
+        return Response(IgnoreFilesPlanSerializer(self._plan(request)).data)
 
 
 class FileDeletionViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
@@ -1850,6 +1936,7 @@ class IndexedDocumentsView(APIView):
                         mode=SourceDrive.Mode.MOVE_RENAME_DELETE,
                     ).exists(),
                     "can_move_files": sorting.available(),
+                    "can_ignore_files": SourceDrive.objects.exists(),
                 },
             ).data,
         )
