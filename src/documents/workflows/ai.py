@@ -24,6 +24,7 @@ from paperless_ai.matching import resolve_correspondent_ids
 from paperless_ai.matching import resolve_document_type_ids
 from paperless_ai.matching import resolve_storage_path_ids
 from paperless_ai.matching import resolve_tag_ids
+from sources.storage_assignment import fix as fix_storage_path  # FORK(sources)
 
 logger = logging.getLogger("paperless.workflows.ai")
 
@@ -228,6 +229,7 @@ def apply_ai_suggestions_to_document(
         )
         if storage_path:
             document.storage_path = storage_path
+            fix_storage_path(document)  # FORK(sources): rules keep out of it (#214)
             updated_fields.append("storage_path")
 
     if should_set(AISuggestionField.CREATED):

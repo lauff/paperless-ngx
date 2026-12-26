@@ -11,6 +11,8 @@ from sources.models import PendingItem
 from sources.models import PhotoCheckExemption
 from sources.models import SourceAccount
 from sources.models import SourceDrive
+from sources.models import StoragePathAssignment
+from sources.models import StoragePathRule
 from sources.models import StoragePathTarget
 from sources.models import SyncState
 from sources.models import WorkflowTriggerSourceFilter
@@ -92,6 +94,27 @@ class PhotoCheckExemptionAdmin(admin.ModelAdmin):
 class StoragePathTargetAdmin(admin.ModelAdmin):
     list_display = ("storage_path", "location", "drive", "review")
     list_filter = ("location", "review")
+
+
+@admin.register(StoragePathRule)
+class StoragePathRuleAdmin(admin.ModelAdmin):
+    """Read-only: the matching fields of the storage path are derived from it."""
+
+    list_display = ("storage_path", "enabled", "position", "assignment")
+    list_filter = ("enabled", "assignment")
+
+    def has_add_permission(self, request) -> bool:
+        return False
+
+    def has_change_permission(self, request, obj=None) -> bool:
+        return False
+
+
+@admin.register(StoragePathAssignment)
+class StoragePathAssignmentAdmin(admin.ModelAdmin):
+    list_display = ("document", "automatic", "storage_path", "assigned_by")
+    list_filter = ("automatic", "assigned_by")
+    raw_id_fields = ("document",)
 
 
 @admin.register(WorkflowTriggerSourceFilter)

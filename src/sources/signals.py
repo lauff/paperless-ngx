@@ -20,7 +20,9 @@ from django.dispatch import receiver
 from django_softdelete.signals import post_restore
 from django_softdelete.signals import post_soft_delete
 
+from documents.models import CustomFieldInstance
 from documents.models import Document
+from documents.models import StoragePath
 from documents.signals import document_consumption_finished
 from sources import conf
 
@@ -173,6 +175,11 @@ def tags_changed(
     from sources import tag_triggers
 
     tag_triggers.tags_changed(instance, action, reverse=reverse, pk_set=pk_set)
+    if action in ("post_add", "post_remove"):
+        for document_id in pk_set or () if reverse else (instance.pk,):
+            _check_storage_path(document_id)
+    elif action == "post_clear" and not reverse:
+        _check_storage_path(instance.pk)
 
 
 @receiver(
@@ -335,3 +342,72 @@ def forget_permissions(sender: Any, instance: Any, **kwargs: Any) -> None:
     from sources.ownership import remove_grants
 
     remove_grants(instance)
+
+
+# --- rules of the storage paths (#214) ---------------------------------------
+
+
+@receiver(post_save, sender=StoragePath, dispatch_uid="sources_storage_path_saved")
+def storage_path_saved(
+    sender: Any,
+    instance: Any,
+    *,
+    raw: bool = False,
+    **kwargs: Any,
+) -> None:
+    """Upstream's matching fields may have been changed (form, app, script)."""
+    if not raw:
+        from sources import storage_rules
+
+        storage_rules.columns_written(instance)
+
+
+@receiver(pre_delete, sender=StoragePath, dispatch_uid="sources_storage_path_deleted")
+def storage_path_deleted(sender: Any, instance: Any, **kwargs: Any) -> None:
+    from sources import storage_assignment
+
+    storage_assignment.storage_path_removed(instance)
+
+
+@receiver(post_save, sender=Document, dispatch_uid="sources_check_document")
+def document_saved(
+    sender: Any,
+    instance: Any,
+    *,
+    raw: bool = False,
+    **kwargs: Any,
+) -> None:
+    if not raw:
+        _check_storage_path(instance.pk)
+
+
+@receiver(
+    post_save,
+    sender=CustomFieldInstance,
+    dispatch_uid="sources_check_custom_field_saved",
+)
+@receiver(
+    post_delete,
+    sender=CustomFieldInstance,
+    dispatch_uid="sources_check_custom_field_deleted",
+)
+@receiver(
+    post_soft_delete,
+    sender=CustomFieldInstance,
+    dispatch_uid="sources_check_custom_field_removed",
+)
+def custom_field_changed(
+    sender: Any,
+    instance: Any,
+    *,
+    raw: bool = False,
+    **kwargs: Any,
+) -> None:
+    if not raw:
+        _check_storage_path(instance.document_id)
+
+
+def _check_storage_path(document_id: int) -> None:
+    from sources import storage_assignment
+
+    storage_assignment.document_changed(document_id)

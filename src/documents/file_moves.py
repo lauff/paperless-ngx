@@ -42,9 +42,11 @@ from documents.models import Document
 from documents.utils import compute_checksum
 from sources.fileops import document_changed  # FORK(sources)
 from sources.protection import ensure_not_in_source  # FORK(sources)
+from sources.storage_assignment import check as check_paths  # FORK(sources): #214
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+    from collections.abc import Callable  # FORK(sources)
     from collections.abc import Iterator
 
 logger = logging.getLogger("paperless.handlers")
@@ -74,6 +76,7 @@ class FileMoveCollector:
 
     def __init__(self) -> None:
         self._pending: set[int] = set()
+        self.changed: set[int] = set()  # FORK(sources): storage path rules (#214)
         self._lock = threading.Lock()
         self.closed = False
 
@@ -184,8 +187,31 @@ def _flush_after_commit(pks: list[int]) -> None:
         _flush(pks)
 
 
+# FORK(sources): begin, storage path rules (#214)
+def note_changed_document(pk: int) -> bool:
+    """Check the storage path when the scope ends. False if there is no scope."""
+    collector = _active_collector.get()
+    if collector is None or collector.closed:
+        return False
+    collector.changed.add(pk)
+    return True
+
+
+def after_commit(function: Callable[[], object]) -> None:
+    if in_user_transaction():
+        transaction.on_commit(function)
+    else:
+        function()
+
+
+# FORK(sources): end
+
+
 def _close_and_flush(collector: FileMoveCollector) -> None:
-    _flush_after_commit(collector.close())
+    pks = collector.close()  # FORK(sources): begin, the new path first (#214)
+    if collector.changed:
+        after_commit(lambda: check_paths(collector.changed))
+    _flush_after_commit(pks)  # FORK(sources): end
 
 
 @contextmanager
@@ -479,6 +505,7 @@ async def adefer_file_moves() -> AsyncIterator[None]:
         yield
     finally:
         _active_collector.reset(token)
-        pks = collector.close()
-        if pks:
-            await sync_to_async(_flush_after_commit, thread_sensitive=True)(pks)
+        if collector._pending or collector.changed:  # FORK(sources): begin, #214
+            await sync_to_async(_close_and_flush, thread_sensitive=True)(collector)
+        else:
+            collector.close()  # FORK(sources): end

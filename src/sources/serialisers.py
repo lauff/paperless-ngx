@@ -7,6 +7,7 @@ stay consistent with what the sync expects.
 
 from __future__ import annotations
 
+import functools
 import posixpath
 from typing import TYPE_CHECKING
 from typing import Any
@@ -31,6 +32,7 @@ from sources import problems
 from sources import services
 from sources import sorting
 from sources import storage_paths
+from sources import storage_rules
 from sources import targets
 from sources.adapters import normalize_path
 from sources.exceptions import UnknownAdapter
@@ -47,6 +49,7 @@ from sources.models import StoragePathTarget
 from sources.models import SyncState
 from sources.pathrules import InvalidRule
 from sources.registry import registry
+from sources.storage_rule_fields import StoragePathRuleSerializer
 
 if TYPE_CHECKING:
     from documents.models import StoragePath
@@ -1441,6 +1444,14 @@ class StoragePathTargetSerializer(serializers.Serializer):
     original_path = serializers.CharField(read_only=True)
     suggested_drive = serializers.IntegerField(read_only=True, allow_null=True)
     suggested_path = serializers.CharField(read_only=True)
+    rule = StoragePathRuleSerializer(
+        required=False,
+        help_text="When it is assigned automatically (#214).",
+    )
+    unreachable = serializers.BooleanField(
+        read_only=True,
+        help_text="The rule is below one that matches every document.",
+    )
 
     def to_representation(self, storage_path: StoragePath) -> dict[str, Any]:
         target = storage_paths.target_of(storage_path) or StoragePathTarget(
@@ -1465,7 +1476,13 @@ class StoragePathTargetSerializer(serializers.Serializer):
             "original_path": target.original_path,
             "suggested_drive": suggestion[0].pk if suggestion else None,
             "suggested_path": suggestion[1] if suggestion else "",
+            "rule": StoragePathRuleSerializer(storage_rules.rule_of(storage_path)).data,
+            "unreachable": storage_path.pk in self._unreachable,
         }
+
+    @functools.cached_property
+    def _unreachable(self) -> set[int]:
+        return storage_rules.unreachable()
 
     def validate_path(self, value: str) -> str:
         # upstream's rules for templates

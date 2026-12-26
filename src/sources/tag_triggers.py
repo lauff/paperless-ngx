@@ -209,6 +209,10 @@ def ignores_tag_changes(function: Callable[P, R]) -> Callable[P, R]:
     return wrapper
 
 
+def is_importing() -> bool:
+    return _ignored.get()
+
+
 def _after_commit(function: Callable[[], Any]) -> None:
     from documents.file_moves import in_user_transaction
 
@@ -418,7 +422,7 @@ def run_tag_workflows(
             # Per document, so that a long bulk edit makes steady progress
             flush_pending_file_moves()
     if affected:
-        _publish(list(affected))
+        publish(list(affected))
 
 
 def _run(candidate: _Candidate, change: TagChange, collector: _Collector) -> bool:
@@ -454,7 +458,7 @@ def _run(candidate: _Candidate, change: TagChange, collector: _Collector) -> boo
     return False
 
 
-def _publish(document_ids: list[int]) -> None:
+def publish(document_ids: list[int]) -> None:
     """Index the documents and tell open browser windows about them."""
     from documents.caching import clear_document_caches
     from documents.models import Document

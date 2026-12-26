@@ -248,6 +248,17 @@ def update_index(document_ids: list[int]) -> None:
         batch.add_or_update_ids(document_ids)
 
 
+# --- rules of the storage paths (#214) -----------------------------------------
+
+
+@shared_task
+def assign_storage_paths(document_ids: list[int]) -> int:
+    """Check documents whose storage path depends on the classifier, or many."""
+    from sources.storage_assignment import check
+
+    return len(check(document_ids))
+
+
 # --- workflow triggers "Tag Assigned" and "Tag Removed" (#207) ----------------
 
 

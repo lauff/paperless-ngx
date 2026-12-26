@@ -15,7 +15,6 @@ from documents.models import Document
 from documents.models import DocumentType
 from documents.models import MatchingModel
 from documents.models import OcrTemplate
-from documents.models import StoragePath
 from documents.models import Tag
 from documents.models import Workflow
 from documents.models import WorkflowTrigger
@@ -136,33 +135,11 @@ def match_tags(document: Document, classifier: DocumentClassifier, user=None):
 
 
 def match_storage_paths(document: Document, classifier: DocumentClassifier, user=None):
-    pred_id = (
-        classifier.predict_storage_path(document.suggestion_content)
-        if classifier
-        else None
-    )
+    # FORK(sources): begin, the rules of the storage paths decide (#214)
+    from sources.storage_rules import Rules
 
-    if user is None and document.owner is not None:
-        user = document.owner
-
-    if user is not None:
-        storage_paths = StoragePath.objects.filter(
-            id__in=permitted_object_ids(user, StoragePath, "view_storagepath"),
-        )
-    else:
-        storage_paths = StoragePath.objects.all()
-
-    return list(
-        filter(
-            lambda o: (
-                matches(o, document)
-                or (
-                    o.pk == pred_id and o.matching_algorithm == MatchingModel.MATCH_AUTO
-                )
-            ),
-            storage_paths,
-        ),
-    )
+    return [rule.storage_path for rule in Rules().applying(document, classifier, user)]
+    # FORK(sources): end
 
 
 def matches(

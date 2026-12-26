@@ -81,6 +81,7 @@ from sources.consumer import is_index_only  # FORK(sources)
 from sources.consumer import refine_mime_type  # FORK(sources)
 from sources.filename_dates import date_of_new_file  # FORK(sources)
 from sources.protection import ensure_not_in_source  # FORK(sources)
+from sources.storage_assignment import apply_copied_mode  # FORK(sources)
 from sources.tag_triggers import collects_tag_changes  # FORK(sources)
 
 LOGGING_NAME: Final[str] = "paperless.consumer"
@@ -997,6 +998,10 @@ class ConsumerPlugin(
             document.storage_path = StoragePath.objects.get(
                 pk=self.metadata.storage_path_id,
             )
+        apply_copied_mode(  # FORK(sources): automatic or fixed (#214)
+            document,  # FORK(sources)
+            self.metadata.storage_path_automatic,  # FORK(sources)
+        )  # FORK(sources)
 
         if self.metadata.asn is not None:
             document.archive_serial_number = self.metadata.asn
