@@ -14,6 +14,7 @@ documents that exist only there to the trash (``sources.removal``).
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import math
 import secrets
@@ -66,6 +67,7 @@ from sources import fileops
 from sources import ignoring
 from sources import merging
 from sources import ownership
+from sources import photo_search
 from sources import problems
 from sources import removal
 from sources import services
@@ -115,6 +117,8 @@ from sources.serialisers import FilenameDatesRequestSerializer
 from sources.serialisers import FilenameDatesResultSerializer
 from sources.serialisers import FileOperationStateSerializer
 from sources.serialisers import FolderEntrySerializer
+from sources.serialisers import FoundPhotosQuerySerializer
+from sources.serialisers import FoundPhotosSerializer
 from sources.serialisers import IgnoredItemSerializer
 from sources.serialisers import IgnoreFilesPlanSerializer
 from sources.serialisers import IgnoreFilesResultSerializer
@@ -123,6 +127,9 @@ from sources.serialisers import IndexedDocumentsSerializer
 from sources.serialisers import OwnAccountSerializer
 from sources.serialisers import OwnDriveSerializer
 from sources.serialisers import PathRuleSerializer
+from sources.serialisers import PhotoDecisionResultSerializer
+from sources.serialisers import PhotoDecisionSerializer
+from sources.serialisers import PhotoSearchSerializer
 from sources.serialisers import PreviewRequestSerializer
 from sources.serialisers import PreviewSerializer
 from sources.serialisers import ProblemGroupSerializer
@@ -460,6 +467,15 @@ def _being_removed() -> Conflict:
         detail={
             "detail": _("The source is being removed."),
             "code": "removing",
+        },
+    )
+
+
+def splitting_conflict() -> Conflict:
+    return Conflict(
+        detail={
+            "detail": _("Documents with several files are being split."),
+            "code": "splitting",
         },
     )
 
@@ -1573,12 +1589,7 @@ class IgnoreFilesView(DeleteDocumentsMixin, APIView):
 
     def post(self, request: Request) -> Response:
         if splitting.in_the_way():
-            raise Conflict(
-                detail={
-                    "detail": _("Documents with several files are being split."),
-                    "code": "splitting",
-                },
-            )
+            raise splitting_conflict()
         documents = self._plan(request).documents
         if documents:
             transaction.on_commit(lambda: ignore_files.delay(documents))
@@ -1597,6 +1608,123 @@ class IgnoreFilesPreviewView(IgnoreFilesView):
 
     def post(self, request: Request) -> Response:
         return Response(IgnoreFilesPlanSerializer(self._plan(request)).data)
+
+
+class FoundPhotosMixin(DeleteDocumentsMixin):
+    """Suggested photos (#217), limited to documents that the user may delete."""
+
+    permission_classes = (IsSourcesAdmin,)
+
+    def _findings(self, request: Request, group: str) -> QuerySet[DocumentLocation]:
+        user = request.user
+        found = photo_search.findings(group)
+        if user_is_unrestricted(user):
+            return found
+        if not user.has_perm(self.required_permission):
+            return found.none()
+        return found.filter(
+            document__in=self._changeable(user, Document.objects.all()),
+        )
+
+
+class PhotoSearchView(FoundPhotosMixin, APIView):
+    """The search for photos among the indexed images (#217).
+
+    ``POST`` starts it for all active sources, or continues it; ``DELETE`` stops
+    it. It runs in the background and changes nothing.
+    """
+
+    def _state(self, request: Request) -> Response:
+        return Response(
+            PhotoSearchSerializer(
+                {
+                    **dataclasses.asdict(photo_search.progress()),
+                    "found": {
+                        group: self._findings(request, group).count()
+                        for group in photo_search.Group.values
+                    },
+                },
+            ).data,
+        )
+
+    @extend_schema(operation_id="sources_photo_search", responses=PhotoSearchSerializer)
+    def get(self, request: Request) -> Response:
+        return self._state(request)
+
+    @extend_schema(
+        operation_id="sources_photo_search_start",
+        request=None,
+        responses=PhotoSearchSerializer,
+    )
+    def post(self, request: Request) -> Response:
+        if not conf.enabled():
+            raise Conflict(
+                detail={
+                    "detail": _("Syncing sources is switched off."),
+                    "code": "disabled",
+                },
+            )
+        photo_search.start()
+        return self._state(request)
+
+    @extend_schema(
+        operation_id="sources_photo_search_stop",
+        responses={200: PhotoSearchSerializer},
+    )
+    def delete(self, request: Request) -> Response:
+        photo_search.stop()
+        return self._state(request)
+
+
+class FoundPhotosView(FoundPhotosMixin, APIView):
+    """Images that may be photos, and what to do with them (#217)."""
+
+    @extend_schema(
+        operation_id="sources_photos",
+        parameters=[FoundPhotosQuerySerializer],
+        responses=FoundPhotosSerializer,
+    )
+    def get(self, request: Request) -> Response:
+        query = FoundPhotosQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        found = self._findings(request, query.validated_data["group"])
+        return Response(
+            FoundPhotosSerializer(
+                {"count": found.count(), "results": found[: sorting.MAX_DOCUMENTS]},
+            ).data,
+        )
+
+    @extend_schema(
+        operation_id="sources_photos_decide",
+        request=PhotoDecisionSerializer,
+        responses=PhotoDecisionResultSerializer,
+    )
+    def post(self, request: Request) -> Response:
+        if splitting.in_the_way():
+            raise splitting_conflict()
+        serializer = PhotoDecisionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        chosen = serializer.validated_data
+        suggested = {
+            document_id
+            for group in photo_search.Group.values
+            for document_id in self._findings(request, group)
+            .filter(document_id__in=[*chosen["ignore"], *chosen["keep"]])
+            .values_list("document_id", flat=True)
+        }
+        ids = suggested & set(chosen["ignore"])
+        documents = ignoring.plan(ids, deletable=ids).documents
+        kept = photo_search.keep(suggested & set(chosen["keep"]))
+        if documents:
+            # "heuristic": the ignore list says that they were taken for photos
+            transaction.on_commit(
+                lambda: ignore_files.delay(documents, IgnoredItem.Reason.HEURISTIC),
+            )
+        return Response(
+            PhotoDecisionResultSerializer(
+                {"ignored": len(documents), "kept": kept},
+            ).data,
+        )
 
 
 class FileDeletionViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):

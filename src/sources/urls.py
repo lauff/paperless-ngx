@@ -14,12 +14,14 @@ from sources.views import FileDeletionViewSet
 from sources.views import FilenameDatesPreviewView
 from sources.views import FilenameDatesView
 from sources.views import FileOperationRetryView
+from sources.views import FoundPhotosView
 from sources.views import IgnoredItemViewSet
 from sources.views import IgnoreFilesPreviewView
 from sources.views import IgnoreFilesView
 from sources.views import IndexedDocumentsView
 from sources.views import OAuthCallbackView
 from sources.views import PathRuleViewSet
+from sources.views import PhotoSearchView
 from sources.views import SourceAccountViewSet
 from sources.views import SourceDriveViewSet
 from sources.views import SourcesStatusView
@@ -87,6 +89,8 @@ urlpatterns = [
         IgnoreFilesPreviewView.as_view(),
         name="ignore-files-preview",
     ),
+    path("photos/", FoundPhotosView.as_view(), name="photos"),
+    path("photos/search/", PhotoSearchView.as_view(), name="photo-search"),
     path("storage-moves/", StorageMoveView.as_view(), name="storage-moves"),
     path(
         "storage-moves/preview/",
