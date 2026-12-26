@@ -446,6 +446,74 @@
         <source>Close</source>
         <target state="translated">Schließen</target>
       </trans-unit>
+      <trans-unit id="sources.dates.changedLater" datatype="html">
+        <source>This date was changed later.</source>
+        <target state="translated">Dieses Datum wurde später geändert.</target>
+      </trans-unit>
+      <trans-unit id="sources.dates.correct" datatype="html">
+        <source>The date is right already: <x id="INTERPOLATION" equiv-text="{{ plan.correct }}"/></source>
+        <target state="translated">Das Datum stimmt bereits: <x id="INTERPOLATION" equiv-text="{{ plan.correct }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.dates.count" datatype="html">
+        <source>Documents that get the date at the start of their file name: <x id="INTERPOLATION" equiv-text="{{ chosen().length }}"/>.</source>
+        <target state="translated">Dokumente, die das Datum am Anfang ihres Dateinamens bekommen: <x id="INTERPOLATION" equiv-text="{{ chosen().length }}"/>.</target>
+      </trans-unit>
+      <trans-unit id="sources.dates.done" datatype="html">
+        <source>Documents with a corrected date: <x id="count" equiv-text="count"/></source>
+        <target state="translated">Dokumente mit korrigiertem Datum: <x id="count" equiv-text="count"/></target>
+      </trans-unit>
+      <trans-unit id="sources.dates.failed" datatype="html">
+        <source>The dates could not be set.</source>
+        <target state="translated">Die Daten konnten nicht übernommen werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.dates.historyUnknown" datatype="html">
+        <source>The history is switched off, so Paperless can&apos;t tell which dates were changed by hand. Check the list before you continue.</source>
+        <target state="translated">Der Verlauf ist ausgeschaltet. Paperless erkennt deshalb nicht, welche Daten von Hand geändert wurden. Prüfe die Liste, bevor du fortfährst.</target>
+      </trans-unit>
+      <trans-unit id="sources.dates.includeChanged" datatype="html">
+        <source>Also replace dates that were changed later, by hand or by another program: <x id="INTERPOLATION" equiv-text="{{ changedLater() }}"/></source>
+        <target state="translated">Auch Daten ersetzen, die später von Hand oder von einem anderen Programm geändert wurden: <x id="INTERPOLATION" equiv-text="{{ changedLater() }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.dates.loading" datatype="html">
+        <source>Comparing dates and file names…</source>
+        <target state="translated">Daten und Dateinamen werden verglichen …</target>
+      </trans-unit>
+      <trans-unit id="sources.dates.menu" datatype="html">
+        <source>Date created from file name</source>
+        <target state="translated">Ausstellungsdatum aus Dateinamen</target>
+      </trans-unit>
+      <trans-unit id="sources.dates.moves" datatype="html">
+        <source>Files that are renamed or moved in their sources, because their storage path contains the date: <x id="INTERPOLATION" equiv-text="{{ moves() }}"/>.</source>
+        <target state="translated">Dateien, die in ihren Quellen umbenannt oder verschoben werden, weil ihr Speicherpfad das Datum enthält: <x id="INTERPOLATION" equiv-text="{{ moves() }}"/>.</target>
+      </trans-unit>
+      <trans-unit id="sources.dates.newPath" datatype="html">
+        <source>New place of the file:</source>
+        <target state="translated">Neuer Ort der Datei:</target>
+      </trans-unit>
+      <trans-unit id="sources.dates.none" datatype="html">
+        <source>There is no date to correct.</source>
+        <target state="translated">Es gibt kein Datum zu korrigieren.</target>
+      </trans-unit>
+      <trans-unit id="sources.dates.notPermitted" datatype="html">
+        <source>You may not change these documents: <x id="INTERPOLATION" equiv-text="{{ plan.not_permitted }}"/></source>
+        <target state="translated">Diese Dokumente darfst du nicht ändern: <x id="INTERPOLATION" equiv-text="{{ plan.not_permitted }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.dates.start" datatype="html">
+        <source>Set dates</source>
+        <target state="translated">Daten übernehmen</target>
+      </trans-unit>
+      <trans-unit id="sources.dates.title" datatype="html">
+        <source>Take the date created from the file name</source>
+        <target state="translated">Ausstellungsdatum aus dem Dateinamen übernehmen</target>
+      </trans-unit>
+      <trans-unit id="sources.dates.withoutDate" datatype="html">
+        <source>The file name does not start with a valid date (YYYYMMDD): <x id="INTERPOLATION" equiv-text="{{ plan.without_date }}"/></source>
+        <target state="translated">Der Dateiname beginnt nicht mit einem gültigen Datum (JJJJMMTT): <x id="INTERPOLATION" equiv-text="{{ plan.without_date }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.dates.workflows" datatype="html">
+        <source>Workflows for updated documents are started for these documents.</source>
+        <target state="translated">Für diese Dokumente werden Arbeitsabläufe für aktualisierte Dokumente gestartet.</target>
+      </trans-unit>
       <trans-unit id="sources.delete.gone" datatype="html">
         <source>The original file is deleted in its source as well, for good. Restoring the document does not bring it back.</source>
         <target state="translated">Die Originaldatei wird auch in ihrer Quelle gelöscht, und zwar endgültig. Das Wiederherstellen des Dokuments bringt sie nicht zurück.</target>

@@ -18,10 +18,13 @@ from django.utils.translation import gettext_lazy as _
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from documents.serialisers import DocumentSelectionSerializer
 from documents.serialisers import SetPermissionsMixin
 from documents.serialisers import SetPermissionsSerializer
 from documents.serialisers import StoragePathSerializer
+from sources import conf
 from sources import deletion
+from sources import filename_dates
 from sources import naming
 from sources import ownership
 from sources import problems
@@ -1299,6 +1302,67 @@ class StorageMovePlanSerializer(serializers.Serializer):
 class StorageMoveResultSerializer(serializers.Serializer):
     count = serializers.IntegerField(help_text="Files that are going to be moved.")
     needs_confirmation = serializers.BooleanField()
+
+
+class FilenameDateSerializer(serializers.Serializer):
+    """A creation date that would be taken from the file name (#212)."""
+
+    document = serializers.IntegerField(source="document.pk")
+    title = serializers.CharField(source="document.title")
+    file_name = serializers.CharField()
+    old_date = serializers.DateField()
+    new_date = serializers.DateField()
+    changed_later = serializers.BooleanField(
+        help_text="The date was changed after the document was added. Such a "
+        "date is only replaced with include_changed.",
+    )
+    new_path = serializers.CharField(
+        allow_null=True,
+        help_text="Where the file in a source is renamed or moved to because of "
+        "the new date; null if it stays.",
+    )
+
+
+class FilenameDatesPlanSerializer(serializers.Serializer):
+    changes = FilenameDateSerializer(many=True)
+    not_permitted = serializers.IntegerField(
+        help_text="Documents with another date that the user may not change.",
+    )
+    correct = serializers.IntegerField(
+        help_text="Documents that have the date of their file name already.",
+    )
+    without_date = serializers.IntegerField(
+        help_text="Documents whose file name does not start with a valid date.",
+    )
+    history_known = serializers.SerializerMethodField(
+        help_text="false: the audit log is off, so changed_later is always false.",
+    )
+    starts_workflows = serializers.SerializerMethodField(
+        help_text='There are "Document Updated" workflows.',
+    )
+    limit = serializers.SerializerMethodField(
+        help_text="PAPERLESS_SOURCES_CONFIRM_FILE_CHANGES_ABOVE",
+    )
+
+    def get_history_known(self, plan: filename_dates.Plan) -> bool:
+        return filename_dates.history_known()
+
+    def get_starts_workflows(self, plan: filename_dates.Plan) -> bool:
+        return filename_dates.starts_workflows()
+
+    def get_limit(self, plan: filename_dates.Plan) -> int:
+        return conf.confirm_file_changes_above()
+
+
+class FilenameDatesRequestSerializer(DocumentSelectionSerializer):
+    include_changed = serializers.BooleanField(
+        default=False,
+        help_text="Also replace dates that were changed after the document was added.",
+    )
+
+
+class FilenameDatesResultSerializer(serializers.Serializer):
+    count = serializers.IntegerField(help_text="Documents with a new date.")
 
 
 class FileChangeDecisionSerializer(serializers.Serializer):

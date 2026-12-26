@@ -61,6 +61,7 @@ from documents.serialisers import DocumentSelectionSerializer
 from documents.views import DocumentSelectionMixin
 from sources import conf
 from sources import deletion
+from sources import filename_dates
 from sources import fileops
 from sources import merging
 from sources import ownership
@@ -106,6 +107,9 @@ from sources.serialisers import FileChangeSerializer
 from sources.serialisers import FileChangeSummarySerializer
 from sources.serialisers import FileDeletionSerializer
 from sources.serialisers import FileDeletionSummarySerializer
+from sources.serialisers import FilenameDatesPlanSerializer
+from sources.serialisers import FilenameDatesRequestSerializer
+from sources.serialisers import FilenameDatesResultSerializer
 from sources.serialisers import FileOperationStateSerializer
 from sources.serialisers import FolderEntrySerializer
 from sources.serialisers import IgnoredItemSerializer
@@ -1352,35 +1356,22 @@ class FileChangeViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
         return Response({"count": fileops.reject(self._selected(request))})
 
 
-@extend_schema_view(
-    post=extend_schema(
-        operation_id="sources_storage_moves",
-        request=DocumentSelectionSerializer,
-        responses=StorageMoveResultSerializer,
-    ),
-)
-class StorageMoveView(DocumentSelectionMixin, APIView):
-    """Move documents to their storage path (#195).
+class ChangeDocumentsMixin(DocumentSelectionMixin):
+    """Selected documents, with the same selection as upstream's bulk operations."""
 
-    ``POST storage-moves/preview/`` only says what would happen. Takes the same
-    selection as upstream's bulk operations.
-    """
-
-    permission_classes = (IsAuthenticated,)
-    preview = False
-
-    def _plan(self, request: Request) -> sorting.Plan:
+    def _selected_documents(
+        self,
+        request: Request,
+        serializer_class: type[DocumentSelectionSerializer] = (
+            DocumentSelectionSerializer
+        ),
+    ) -> tuple[list[int], list[int], dict[str, Any]]:
+        """IDs of those the user may see and of those they may change, and the
+        validated request."""
         user = request.user
         if not user.has_perm("documents.change_document"):
             raise PermissionDenied
-        if not conf.enabled():
-            raise Conflict(
-                detail={
-                    "detail": _("Syncing sources is switched off."),
-                    "code": "disabled",
-                },
-            )
-        serializer = DocumentSelectionSerializer(data=request.data)
+        serializer = serializer_class(data=request.data)
         serializer.is_valid(raise_exception=True)
         ids = Document.objects.filter(
             pk__in=self._resolve_document_ids(
@@ -1401,10 +1392,42 @@ class StorageMoveView(DocumentSelectionMixin, APIView):
                     % {"count": sorting.MAX_DOCUMENTS},
                 },
             )
-        return sorting.plan(
+        return (
             list(ids.values_list("pk", flat=True)),
-            changeable=changeable.values_list("pk", flat=True),
+            list(changeable.values_list("pk", flat=True)),
+            serializer.validated_data,
         )
+
+
+@extend_schema_view(
+    post=extend_schema(
+        operation_id="sources_storage_moves",
+        request=DocumentSelectionSerializer,
+        responses=StorageMoveResultSerializer,
+    ),
+)
+class StorageMoveView(ChangeDocumentsMixin, APIView):
+    """Move documents to their storage path (#195).
+
+    ``POST storage-moves/preview/`` only says what would happen. Takes the same
+    selection as upstream's bulk operations.
+    """
+
+    permission_classes = (IsAuthenticated,)
+    preview = False
+
+    def _plan(self, request: Request) -> sorting.Plan:
+        if not request.user.has_perm("documents.change_document"):
+            raise PermissionDenied
+        if not conf.enabled():
+            raise Conflict(
+                detail={
+                    "detail": _("Syncing sources is switched off."),
+                    "code": "disabled",
+                },
+            )
+        ids, changeable, _data = self._selected_documents(request)
+        return sorting.plan(ids, changeable=changeable)
 
     def post(self, request: Request) -> Response:
         plan = self._plan(request)
@@ -1431,6 +1454,56 @@ class StorageMovePreviewView(StorageMoveView):
     """What moving documents to their storage path would do."""
 
     preview = True
+
+
+@extend_schema_view(
+    post=extend_schema(
+        operation_id="sources_filename_dates",
+        request=FilenameDatesRequestSerializer,
+        responses=FilenameDatesResultSerializer,
+    ),
+)
+class FilenameDatesView(ChangeDocumentsMixin, APIView):
+    """Set the creation date of documents from their file names (#212).
+
+    ``POST filename-dates/preview/`` only says what would happen.
+    """
+
+    permission_classes = (IsAuthenticated,)
+
+    def post(self, request: Request) -> Response:
+        ids, changeable, data = self._selected_documents(
+            request,
+            FilenameDatesRequestSerializer,
+        )
+        plan = filename_dates.plan(ids, changeable=changeable)
+        count = filename_dates.start(
+            [
+                change
+                for change in plan.changes
+                if data["include_changed"] or not change.changed_later
+            ],
+            user=request.user,
+        )
+        return Response(FilenameDatesResultSerializer({"count": count}).data)
+
+
+@extend_schema_view(
+    post=extend_schema(
+        operation_id="sources_filename_dates_preview",
+        request=DocumentSelectionSerializer,
+        responses=FilenameDatesPlanSerializer,
+    ),
+)
+class FilenameDatesPreviewView(ChangeDocumentsMixin, APIView):
+    """Which creation dates differ from the file names."""
+
+    permission_classes = (IsAuthenticated,)
+
+    def post(self, request: Request) -> Response:
+        ids, changeable, _data = self._selected_documents(request)
+        plan = filename_dates.plan(ids, changeable=changeable)
+        return Response(FilenameDatesPlanSerializer(plan).data)
 
 
 class FileDeletionViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):

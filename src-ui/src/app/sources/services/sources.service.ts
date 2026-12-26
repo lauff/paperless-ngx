@@ -14,6 +14,7 @@ import {
   FileChangeSummary,
   FileDeletion,
   FileDeletionSummary,
+  FilenameDatesPlan,
   FileOperation,
   FolderEntry,
   IgnoredItem,
@@ -454,6 +455,26 @@ export class SourcesService {
   moveToStoragePath(documents: number[]): Observable<StorageMoveResult> {
     return this.http.post<StorageMoveResult>(this.url('storage-moves/'), {
       documents,
+    })
+  }
+
+  /** Which creation dates differ from the file names. */
+  previewFilenameDates(
+    selection: DocumentSelectionQuery
+  ): Observable<FilenameDatesPlan> {
+    return this.http.post<FilenameDatesPlan>(
+      this.url('filename-dates/preview/'),
+      selection
+    )
+  }
+
+  setFilenameDates(
+    documents: number[],
+    include_changed: boolean
+  ): Observable<{ count: number }> {
+    return this.http.post<{ count: number }>(this.url('filename-dates/'), {
+      documents,
+      include_changed,
     })
   }
 

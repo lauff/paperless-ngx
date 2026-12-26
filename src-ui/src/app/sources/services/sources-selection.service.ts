@@ -2,6 +2,7 @@ import { Injectable, inject, signal } from '@angular/core'
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { ConfirmDialogComponent } from 'src/app/components/common/confirm-dialog/confirm-dialog.component'
 import { DocumentSelectionQuery } from 'src/app/services/rest/document.service'
+import { FilenameDatesDialogComponent } from '../components/filename-dates-dialog/filename-dates-dialog.component'
 import { StorageMovesDialogComponent } from '../components/storage-moves-dialog/storage-moves-dialog.component'
 import { IndexedDocuments } from '../data/sources'
 import { SourcesService } from './sources.service'
@@ -39,6 +40,7 @@ export class SourcesSelectionService {
   /** Whether to offer "Move to storage path"; known once the menu was opened */
   readonly canMove = signal(false)
   readonly moveLabel = $localize`:@@sources.moves.menu:Move to storage path`
+  readonly datesLabel = $localize`:@@sources.dates.menu:Date created from file name`
 
   blocks(
     selected: Set<number> | undefined,
@@ -89,6 +91,16 @@ export class SourcesSelectionService {
   /** "Move to storage path": shows what would happen, and asks (#195). */
   openMoveDialog(selection: DocumentSelectionQuery) {
     const modal = this.modalService.open(StorageMovesDialogComponent, {
+      backdrop: 'static',
+      size: 'xl',
+      scrollable: true,
+    })
+    modal.componentInstance.load(selection)
+  }
+
+  /** "Date created from file name": shows the changes, and asks (#212). */
+  openDatesDialog(selection: DocumentSelectionQuery) {
+    const modal = this.modalService.open(FilenameDatesDialogComponent, {
       backdrop: 'static',
       size: 'xl',
       scrollable: true,

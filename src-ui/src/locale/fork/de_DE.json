@@ -404,5 +404,22 @@
   "sources.moves.start": "Dateien verschieben",
   "sources.moves.confirm": "Dateien, die verschoben werden sollen: {count}. Ein Administrator muss das auf der Quellen-Seite bestätigen.",
   "sources.moves.started": "Dateien, die verschoben werden: {count}",
-  "sources.moves.failed": "Die Dateien konnten nicht verschoben werden."
+  "sources.moves.failed": "Die Dateien konnten nicht verschoben werden.",
+  "sources.dates.menu": "Ausstellungsdatum aus Dateinamen",
+  "sources.dates.title": "Ausstellungsdatum aus dem Dateinamen übernehmen",
+  "sources.dates.count": "Dokumente, die das Datum am Anfang ihres Dateinamens bekommen: {INTERPOLATION}.",
+  "sources.dates.includeChanged": "Auch Daten ersetzen, die später von Hand oder von einem anderen Programm geändert wurden: {INTERPOLATION}",
+  "sources.dates.historyUnknown": "Der Verlauf ist ausgeschaltet. Paperless erkennt deshalb nicht, welche Daten von Hand geändert wurden. Prüfe die Liste, bevor du fortfährst.",
+  "sources.dates.moves": "Dateien, die in ihren Quellen umbenannt oder verschoben werden, weil ihr Speicherpfad das Datum enthält: {INTERPOLATION}.",
+  "sources.dates.workflows": "Für diese Dokumente werden Arbeitsabläufe für aktualisierte Dokumente gestartet.",
+  "sources.dates.changedLater": "Dieses Datum wurde später geändert.",
+  "sources.dates.newPath": "Neuer Ort der Datei:",
+  "sources.dates.none": "Es gibt kein Datum zu korrigieren.",
+  "sources.dates.correct": "Das Datum stimmt bereits: {INTERPOLATION}",
+  "sources.dates.withoutDate": "Der Dateiname beginnt nicht mit einem gültigen Datum (JJJJMMTT): {INTERPOLATION}",
+  "sources.dates.notPermitted": "Diese Dokumente darfst du nicht ändern: {INTERPOLATION}",
+  "sources.dates.loading": "Daten und Dateinamen werden verglichen …",
+  "sources.dates.start": "Daten übernehmen",
+  "sources.dates.done": "Dokumente mit korrigiertem Datum: {count}",
+  "sources.dates.failed": "Die Daten konnten nicht übernommen werden."
 }

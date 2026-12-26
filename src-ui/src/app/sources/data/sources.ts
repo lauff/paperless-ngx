@@ -456,6 +456,32 @@ export interface StorageMoveResult {
   needs_confirmation: boolean
 }
 
+/** A creation date that would be taken from the file name (#212) */
+export interface FilenameDate {
+  document: number
+  title: string
+  file_name: string
+  old_date: string
+  new_date: string
+  /** Changed after the document was added: only replaced on request */
+  changed_later: boolean
+  /** Where the file in a source goes because of the date; null: it stays */
+  new_path: string | null
+}
+
+export interface FilenameDatesPlan {
+  changes: FilenameDate[]
+  not_permitted: number
+  /** Documents that have the date of their file name already */
+  correct: number
+  without_date: number
+  /** false: without the audit log, changed_later is always false */
+  history_known: boolean
+  starts_workflows: boolean
+  /** More moved files than this need a confirmation; 0: none do */
+  limit: number
+}
+
 export type FileChangeSelection = { documents: number[] } | { all: true }
 
 export interface DocumentSources {
