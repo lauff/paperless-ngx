@@ -70,6 +70,7 @@ from documents.workflows.utils import get_workflows_for_trigger
 from paperless.config import AIConfig
 from sources.consumer import is_index_only  # FORK(sources)
 from sources.protection import ensure_not_in_source  # FORK(sources)
+from sources.storage_assignment import assign_now  # FORK(sources)
 from sources.tag_triggers import chain_arguments  # FORK(sources)
 from sources.tag_triggers import collects_tag_changes  # FORK(sources)
 from sources.tag_triggers import record_removal  # FORK(sources)
@@ -309,8 +310,7 @@ def set_storage_path(
         logging_group: Optional logging group for structured log output.
         classifier: The trained classifier. If None, only rule-based matching runs.
         replace: If True, overwrite an existing storage path assignment.
-        use_first: If True, pick the first match when multiple paths match.
-            If False, skip assignment when multiple match.
+        use_first: Not used. FORK(sources): the order of the rules decides (#214)
         dry_run: If True, compute and return the selection without saving.
         **kwargs: Absorbed for Django signal compatibility (e.g. sender, signal).
 
@@ -318,37 +318,15 @@ def set_storage_path(
         The storage path that was (or would be) assigned, or None if no match
         was found or assignment was skipped.
     """
-    if document.storage_path and not replace:
-        return None
-
-    potential_storage_paths = matching.match_storage_paths(document, classifier)
-    potential_count = len(potential_storage_paths)
-    selected = potential_storage_paths[0] if potential_storage_paths else None
-
-    if potential_count > 1:
-        if use_first:
-            logger.info(
-                f"Detected {potential_count} potential storage paths, "
-                f"so we've opted for {selected}",
-                extra={"group": logging_group},
-            )
-        else:
-            logger.info(
-                f"Detected {potential_count} potential storage paths, "
-                f"not assigning any storage directory",
-                extra={"group": logging_group},
-            )
-            return None
-
-    if (selected or replace) and not dry_run:
-        logger.info(
-            f"Assigning storage path {selected} to {document}",
-            extra={"group": logging_group},
-        )
-        document.storage_path = selected
-        document.save(update_fields=("storage_path",))
-
-    return selected
+    # FORK(sources): begin, the rules of the storage paths decide (#214)
+    return assign_now(
+        document,
+        classifier=classifier,
+        replace=replace,
+        dry_run=dry_run,
+        logging_group=logging_group,
+    )
+    # FORK(sources): end
 
 
 # see empty_trash in documents/tasks.py for signal handling

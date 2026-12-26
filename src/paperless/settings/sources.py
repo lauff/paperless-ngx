@@ -27,6 +27,7 @@ __all__ = [
     "SOURCES_CACHE_MAX_MB",
     "SOURCES_CACHE_TTL_SECONDS",
     "SOURCES_CONSUME_CONCURRENCY",
+    "SOURCES_DATE_FROM_FILENAME",
     "SOURCES_ENABLED",
     "SOURCES_ENUM_NAME_OVERRIDES",
     "SOURCES_IGNORE_DELETED",
@@ -75,6 +76,14 @@ SOURCES_CACHE_TTL_SECONDS: int = get_int_from_env(
 # ignore list of their drives, so the next sync does not index them again.
 SOURCES_IGNORE_DELETED: bool = get_bool_from_env(
     "PAPERLESS_SOURCES_IGNORE_DELETED",
+    "true",
+)
+
+# A new file whose name starts with YYYYMMDD gets this as its creation date,
+# before the metadata and the text of the file (#212). Applies to all new
+# documents, also uploads and with PAPERLESS_SOURCES_ENABLED=false.
+SOURCES_DATE_FROM_FILENAME: bool = get_bool_from_env(
+    "PAPERLESS_SOURCES_DATE_FROM_FILENAME",
     "true",
 )
 
@@ -293,6 +302,7 @@ SOURCES_ENUM_NAME_OVERRIDES: dict[str, str] = {
     "SourceDriveModeEnum": "sources.models.SourceDrive.Mode",
     "StorageLocationEnum": "sources.models.StoragePathTarget.Location",
     "StorageLocationReviewEnum": "sources.models.StoragePathTarget.Review",
+    "StorageRuleAssignmentEnum": "sources.models.StoragePathRule.Assignment",
     # Upstream enum that shares the field name "reason"; pinned to its upstream name.
     "ReasonEnum": "paperless.settings.sources._zone_ocr_skip_reasons",
     # The same for "mode" (OCR mode).

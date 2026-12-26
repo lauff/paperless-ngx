@@ -44,6 +44,8 @@ Each storage path has a **storage location** (German UI: "Ablageort"), selected 
 
 Changing the storage location of a storage path is a change of all its documents.
 
+Which documents get a storage path automatically is described in [STORAGE_PATHS.md](STORAGE_PATHS.md).
+
 - Example: path `Invoices/{{ correspondent }}/{{ created_year }}/{{ title }}` with the location "Business" puts `Invoice 42.pdf` into `/Invoices/ACME/2026/` of that source.
 - A source can be selected by admins, its owner and users who may change it. Only they can afterwards change the path or the location of such a storage path, also through `/api/storage_paths/` (`403`): the path decides where files are written.
 - `/api/storage_paths/` is otherwise unchanged. Storage paths created by an app have the location "Current location".
@@ -74,6 +76,8 @@ Documents that were indexed before their source got a move mode stay where they 
 - The preview uses paperless' index and does not ask the sources. If something changes in between, or a name is taken, the usual rules apply: numbers are added, changed files are synced first.
 - Afterwards these are ordinary operations: documents with an inbox tag wait, and [large changes](#large-changes) need a confirmation.
 - At most 5000 documents at once. The entry is only there if a source allows moving, or a storage path leads into a source.
+
+Correcting [creation dates from file names](INDEXING.md#correcting-existing-documents) also moves files: those whose storage path uses the date.
 
 ## Settings
 

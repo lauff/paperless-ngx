@@ -272,6 +272,46 @@ describe('SourcesService', () => {
     retry.flush({})
   })
 
+  it('previews and sets dates from file names', () => {
+    service.previewFilenameDates({ documents: [3] }).subscribe()
+    const preview = http.expectOne(`${base}filename-dates/preview/`)
+    expect(preview.request.body).toEqual({ documents: [3] })
+    preview.flush({})
+    service.setFilenameDates([3], true).subscribe()
+    const start = http.expectOne(`${base}filename-dates/`)
+    expect(start.request.body).toEqual({
+      documents: [3],
+      include_changed: true,
+    })
+    start.flush({ count: 1 })
+  })
+
+  it('orders storage paths and applies their rules', () => {
+    service.orderStoragePaths([2, 1]).subscribe()
+    const order = http.expectOne(`${base}storage-paths/order/`)
+    expect(order.request.body).toEqual({ storage_paths: [2, 1] })
+    order.flush(null)
+    service.documentStoragePath(3).subscribe()
+    const state = http.expectOne(`${base}documents/3/storage-path/`)
+    expect(state.request.method).toBe('GET')
+    state.flush({})
+    service.setDocumentStoragePathMode(3, 'fixed').subscribe()
+    const mode = http.expectOne(`${base}documents/3/storage-path/`)
+    expect(mode.request.body).toEqual({ mode: 'fixed' })
+    mode.flush({})
+    service.previewStoragePathChecks({ documents: [3] }, true).subscribe()
+    const preview = http.expectOne(`${base}storage-path-checks/preview/`)
+    expect(preview.request.body).toEqual({
+      documents: [3],
+      include_fixed: true,
+    })
+    preview.flush({})
+    service.checkStoragePaths([3], false).subscribe()
+    const start = http.expectOne(`${base}storage-path-checks/`)
+    expect(start.request.body).toEqual({ documents: [3], include_fixed: false })
+    start.flush({ count: 1 })
+  })
+
   it('previews and starts moving files to their storage path', () => {
     service.previewStorageMoves({ all: true, filters: {} }).subscribe()
     const preview = http.expectOne(`${base}storage-moves/preview/`)

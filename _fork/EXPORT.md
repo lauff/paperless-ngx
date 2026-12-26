@@ -14,6 +14,7 @@ the two commands (marked `# FORK(sources)`).
 | Source accounts                                              | Yes, **without credentials**                                                                                     |
 | Owner and permissions of accounts and drives                 | Yes, including whether they are confirmed and inherited                                                          |
 | Drives, path rules, ignored files, photo check exemptions    | Yes. Drives from an export made before the modes existed become Read Only                                        |
+| Rules of storage paths, automatic or fixed documents         | Yes                                                                                                              |
 | Storage locations of storage paths                           | Yes                                                                                                              |
 | Document locations (drive, external ID, path, hashes, state) | Yes, also those of trashed documents                                                                             |
 | Files of deleted documents (where they went)                 | Yes                                                                                                              |

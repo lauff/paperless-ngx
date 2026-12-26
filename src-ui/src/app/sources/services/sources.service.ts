@@ -14,6 +14,7 @@ import {
   FileChangeSummary,
   FileDeletion,
   FileDeletionSummary,
+  FilenameDatesPlan,
   FileOperation,
   FolderEntry,
   IgnoredItem,
@@ -43,6 +44,10 @@ import {
   StoragePathTargetUpdate,
   StoragePathTargets,
 } from '../data/storage-location'
+import {
+  DocumentStoragePath,
+  StoragePathCheckPlan,
+} from '../data/storage-path-rule'
 
 /** Client of the fork's /api/sources/ endpoints. */
 @Injectable({ providedIn: 'root' })
@@ -311,6 +316,52 @@ export class SourcesService {
     return this.http.post<RuleTestResult>(this.url('rules/test/'), body)
   }
 
+  // --- rules of the storage paths (#214) ---
+
+  /** IDs of storage paths; the first rule that applies wins. */
+  orderStoragePaths(storagePaths: number[]): Observable<void> {
+    return this.http.post<void>(this.url('storage-paths/order/'), {
+      storage_paths: storagePaths,
+    })
+  }
+
+  documentStoragePath(documentId: number): Observable<DocumentStoragePath> {
+    return this.http.get<DocumentStoragePath>(
+      this.url(`documents/${documentId}/storage-path/`)
+    )
+  }
+
+  setDocumentStoragePathMode(
+    documentId: number,
+    mode: DocumentStoragePath['mode']
+  ): Observable<DocumentStoragePath> {
+    return this.http.post<DocumentStoragePath>(
+      this.url(`documents/${documentId}/storage-path/`),
+      { mode }
+    )
+  }
+
+  /** What checking the rules for these documents would do. */
+  previewStoragePathChecks(
+    selection: DocumentSelectionQuery,
+    includeFixed: boolean
+  ): Observable<StoragePathCheckPlan> {
+    return this.http.post<StoragePathCheckPlan>(
+      this.url('storage-path-checks/preview/'),
+      { ...selection, include_fixed: includeFixed }
+    )
+  }
+
+  checkStoragePaths(
+    documents: number[],
+    includeFixed: boolean
+  ): Observable<{ count: number }> {
+    return this.http.post<{ count: number }>(this.url('storage-path-checks/'), {
+      documents,
+      include_fixed: includeFixed,
+    })
+  }
+
   // --- storage locations of storage paths ---
 
   storagePathTargets(): Observable<StoragePathTargets> {
@@ -454,6 +505,26 @@ export class SourcesService {
   moveToStoragePath(documents: number[]): Observable<StorageMoveResult> {
     return this.http.post<StorageMoveResult>(this.url('storage-moves/'), {
       documents,
+    })
+  }
+
+  /** Which creation dates differ from the file names. */
+  previewFilenameDates(
+    selection: DocumentSelectionQuery
+  ): Observable<FilenameDatesPlan> {
+    return this.http.post<FilenameDatesPlan>(
+      this.url('filename-dates/preview/'),
+      selection
+    )
+  }
+
+  setFilenameDates(
+    documents: number[],
+    include_changed: boolean
+  ): Observable<{ count: number }> {
+    return this.http.post<{ count: number }>(this.url('filename-dates/'), {
+      documents,
+      include_changed,
     })
   }
 

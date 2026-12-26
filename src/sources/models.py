@@ -931,6 +931,88 @@ class TagTrigger(models.Model):
         return f"Tags of workflow trigger {self.trigger_id}"
 
 
+class StoragePathRule(models.Model):
+    """When a storage path is assigned automatically (#214).
+
+    Kept outside upstream's ``StoragePath``, whose matching fields are derived
+    from this row, see :mod:`sources.storage_rules`. Every storage path has one.
+    """
+
+    class Assignment(models.TextChoices):
+        #: Whenever the filter matches.
+        ALWAYS = "always", _("Always")
+        #: The most probable of all learned ones whose filter matches.
+        LEARNED = "learned", _("Learned")
+
+    storage_path = models.OneToOneField(
+        "documents.StoragePath",
+        on_delete=models.CASCADE,
+        related_name="assignment_rule",
+        verbose_name=_("storage path"),
+    )
+    enabled = models.BooleanField(_("assign automatically"), default=False)
+    # The first rule that applies wins. Kept while the rule is switched off.
+    position = models.PositiveIntegerField(_("position"), default=0)
+    assignment = models.CharField(
+        _("assignment"),
+        max_length=16,
+        choices=Assignment.choices,
+        default=Assignment.ALWAYS,
+    )
+    # Only the conditions that are set. IDs instead of relations: deleting the
+    # last correspondent of a condition must not make the rule match everything.
+    filter = models.JSONField(_("filter"), default=dict, blank=True)
+
+    class Meta:
+        verbose_name = _("rule of a storage path")
+        verbose_name_plural = _("rules of storage paths")
+        ordering = ("position", "pk")
+
+    def __str__(self) -> str:
+        return f"Rule of storage path {self.storage_path_id}"
+
+
+class StoragePathAssignment(models.Model):
+    """Whether the storage path of a document follows the rules (#214).
+
+    See :mod:`sources.storage_assignment`. A document without a row has none yet:
+    it is fixed if it has a storage path, otherwise automatic.
+    """
+
+    document = models.OneToOneField(
+        "documents.Document",
+        on_delete=models.CASCADE,
+        related_name="storage_path_assignment",
+        verbose_name=_("document"),
+    )
+    automatic = models.BooleanField(_("automatic"), default=True)
+    # The storage path when this row was written. If the document has another
+    # one, somebody else set it: the document is fixed from then on.
+    storage_path = models.ForeignKey(
+        "documents.StoragePath",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name=_("storage path"),
+    )
+    # The kind of rule that assigned it; empty if none did.
+    assigned_by = models.CharField(
+        _("assigned by"),
+        max_length=16,
+        choices=StoragePathRule.Assignment.choices,
+        blank=True,
+    )
+
+    class Meta:
+        verbose_name = _("storage path assignment")
+        verbose_name_plural = _("storage path assignments")
+
+    def __str__(self) -> str:
+        mode = "automatic" if self.automatic else "fixed"
+        return f"Storage path of document {self.document_id}: {mode}"
+
+
 class SplitProgress(models.Model):
     """Progress of splitting documents that stand for several files (#188).
 

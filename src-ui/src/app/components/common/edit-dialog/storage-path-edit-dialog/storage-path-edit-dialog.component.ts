@@ -32,6 +32,7 @@ import { StoragePathService } from 'src/app/services/rest/storage-path.service'
 import { UserService } from 'src/app/services/rest/user.service'
 import { SettingsService } from 'src/app/services/settings.service'
 import { StorageLocationComponent } from 'src/app/sources/components/storage-location/storage-location.component' // FORK(sources)
+import { StoragePathRuleComponent } from 'src/app/sources/components/storage-path-rule/storage-path-rule.component' // FORK(sources)
 import { LocatedStoragePathService } from 'src/app/sources/services/located-storage-path.service' // FORK(sources)
 import { CheckComponent } from '../../input/check/check.component'
 import { PermissionsFormComponent } from '../../input/permissions/permissions-form/permissions-form.component'
@@ -57,6 +58,7 @@ import { TextAreaComponent } from '../../input/textarea/textarea.component'
     NgbAccordionModule,
     NgSelectComponent,
     StorageLocationComponent, // FORK(sources)
+    StoragePathRuleComponent, // FORK(sources)
   ],
 })
 export class StoragePathEditDialogComponent
@@ -94,6 +96,7 @@ export class StoragePathEditDialogComponent
       name: new FormControl(''),
       path: new FormControl(''),
       storage_location: new FormControl(null), // FORK(sources)
+      assignment_rule: new FormControl(null), // FORK(sources)
       matching_algorithm: new FormControl(DEFAULT_MATCHING_ALGORITHM),
       match: new FormControl(''),
       is_insensitive: new FormControl(true),

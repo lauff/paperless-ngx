@@ -35,6 +35,14 @@ import { ManagementListComponent } from '../management-list.component'
   ],
 })
 export class StoragePathListComponent extends ManagementListComponent<StoragePath> {
+  // FORK(sources): begin, the rule says more than the matching fields
+  private readonly locations = inject(StorageLocationsService)
+
+  override getMatching(object: StoragePath) {
+    return this.locations.rule(object.id) || super.getMatching(object)
+  }
+  // FORK(sources): end
+
   constructor() {
     super()
     this.service = inject(StoragePathService)
@@ -44,7 +52,7 @@ export class StoragePathListComponent extends ManagementListComponent<StoragePat
     this.typeNamePlural = $localize`storage paths`
     this.permissionType = PermissionType.StoragePath
     // FORK(sources): begin, where the files go
-    const locations = inject(StorageLocationsService)
+    const locations = this.locations
     locations.load()
     // FORK(sources): end
     this.extraColumns = [

@@ -1991,6 +1991,7 @@ class TestOpenApi:
             "PathRuleKindEnum",
             "IgnoredItemReasonEnum",
             "DocumentLocationStatusEnum",
+            "StorageRuleAssignmentEnum",
             "ReasonEnum",
         ):
             assert name in schemas, name

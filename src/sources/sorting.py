@@ -116,7 +116,7 @@ def plan(document_ids: Iterable[int], *, changeable: Iterable[int]) -> Plan:
             result.refused.append(Stay(document, path, BUSY))
             continue
         try:
-            target = _target(document, location, rules)
+            target = target_of(document, location, rules)
         except TargetError as exc:
             result.refused.append(Stay(document, path, str(exc)))
             continue
@@ -177,7 +177,7 @@ def _documents(ids: Iterable[int]) -> list[Document]:
     )
 
 
-def _target(
+def target_of(
     document: Document,
     location: DocumentLocation | None,
     rules: functools._lru_cache_wrapper[RuleSet],

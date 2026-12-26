@@ -17,9 +17,11 @@ from documents.barcodes import BarcodePlugin
 from documents.consumer import ConsumerError
 from documents.consumer import ConsumerPlugin
 from documents.data_models import ConsumableDocument
+from documents.data_models import DocumentMetadataOverrides
 from documents.data_models import DocumentSource
 from documents.double_sided import CollatePlugin
 from documents.models import Document
+from paperless.parsers.tesseract import RasterisedDocumentParser
 from sources.consumer import IndexOnlyError
 from sources.consumer import LocationSpec
 from sources.consumer import attach_location
@@ -522,6 +524,62 @@ class TestIndexOnlyConsumption:
         assert document.source_path.is_file()
         assert not DocumentLocation.objects.exists()
         assert not copy.exists()
+
+
+@pytest.mark.django_db
+class TestDateFromFileName:
+    """A date in front of the file name is the creation date (#212)."""
+
+    @pytest.fixture(autouse=True)
+    def _parser_date(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Like an Office file or e-mail: its metadata has a date."""
+        monkeypatch.setattr(
+            RasterisedDocumentParser,
+            "get_date",
+            lambda _: datetime.datetime(2020, 1, 1, tzinfo=datetime.UTC),
+        )
+
+    @pytest.mark.parametrize(
+        ("name", "enabled", "expected"),
+        [
+            ("20241226_Bill.pdf", True, datetime.date(2024, 12, 26)),
+            ("20241226_Bill.pdf", False, datetime.date(2020, 1, 1)),
+            ("20241399_Bill.pdf", True, datetime.date(2020, 1, 1)),
+        ],
+    )
+    @pytest.mark.parametrize("indexed", [True, False])
+    def test_before_the_date_of_the_parser(
+        self,
+        paperless_dirs: PaperlessDirs,
+        settings: Settings,
+        drive,
+        simple_digital_pdf_file: Path,
+        name: str,
+        expected: datetime.date,
+        *,
+        enabled: bool,
+        indexed: bool,
+    ) -> None:
+        settings.SOURCES_DATE_FROM_FILENAME = enabled
+        copy = borrow(simple_digital_pdf_file, paperless_dirs.scratch_dir, name)
+        consume(copy, spec_for(drive, f"/{name}", external_id="1") if indexed else None)
+        assert Document.objects.get().created == expected
+
+    def test_given_date_wins(
+        self,
+        paperless_dirs: PaperlessDirs,
+        simple_digital_pdf_file: Path,
+    ) -> None:
+        copy = borrow(
+            simple_digital_pdf_file,
+            paperless_dirs.scratch_dir,
+            "20241226_Bill.pdf",
+        )
+        tasks.consume_file(
+            ConsumableDocument(source=DocumentSource.ApiUpload, original_file=copy),
+            DocumentMetadataOverrides(created=datetime.date(2022, 2, 2)),
+        )
+        assert Document.objects.get().created == datetime.date(2022, 2, 2)
 
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"

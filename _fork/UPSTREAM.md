@@ -131,22 +131,22 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `.github/workflows/ci-static-analysis.yml` | 5 | Push runs only on `dev`; skip documentation-only changes |
 | `.github/workflows/codeql-analysis.yml` | 5 | Push runs only on `dev`; skip documentation-only changes |
 | `README.md` | 1 | Fork preface and feature overview at the top, one block above the unchanged upstream text |
-| `src/documents/consumer.py` | 15 | Index-only: do not store the original (begin/end block), create the `DocumentLocation`, no check for duplicates because every file in a source is a document of its own (#188), a generic detected type of an indexed file falls back to its extension; safety net: never delete an input file inside a source folder; tag triggers start after the document is stored (`collects_tag_changes`, #207) |
+| `src/documents/consumer.py` | 23 | Index-only: do not store the original (begin/end block), create the `DocumentLocation`, no check for duplicates because every file in a source is a document of its own (#188), a generic detected type of an indexed file falls back to its extension; safety net: never delete an input file inside a source folder; tag triggers start after the document is stored (`collects_tag_changes`, #207); a date in front of the file name comes before the date of the parser (`date_of_new_file`, #212); documents made from others keep automatic or fixed (`apply_copied_mode`, #214) |
 | `src/paperless/parsers/tesseract.py` | 4 | CMYK images are parsed from a temporary RGB copy (`sources.cmyk`), OCRmyPDF rejects them (#158) |
-| `src/documents/data_models.py` | 2 | `ConsumableDocument.source_location` for index-only consumption |
+| `src/documents/data_models.py` | 7 | `ConsumableDocument.source_location` for index-only consumption; whether the copied storage path was automatic (`storage_path_automatic`, #214) |
 | `src/documents/tasks.py` | 16 | Validate index-only requests, skip barcode splitting and collation; reprocess reads the original via `local_original`; tag triggers: parent tags of a moved tag, AI suggestions continue the chain (#207) |
 | `src/documents/bulk_edit.py` | 11 | Deleting documents also deletes their files if the source allows it (`deletes_files`, #194); tag triggers: report tags that are written directly (`record_added`, `record_removal`, #207) |
 | `src/documents/bulk_operations.py` | 2 | Tag triggers start after the whole bulk edit (`collects_tag_changes`, #207) |
-| `src/documents/views.py` | 25 | Deleting a document also deletes its file if the source allows it (`deletes_files`, #194); metadata, email and download/preview read originals of indexed documents from their source (`local_original`, `open_original`, `original_size`, `Content-Length`); page/file operations on indexed documents are rejected (`reject_file_operations`); changes to storage paths that lead into a source need access to it (`check_path_change`, #187); OCR zone replacement and "Remove all whitespace" (#162); tag triggers start after an edit (`collects_tag_changes`, #207) |
+| `src/documents/views.py` | 27 | Deleting a document also deletes its file if the source allows it (`deletes_files`, #194); metadata, email and download/preview read originals of indexed documents from their source (`local_original`, `open_original`, `original_size`, `Content-Length`); page/file operations on indexed documents are rejected (`reject_file_operations`); changes to storage paths that lead into a source need access to it (`check_path_change`, #187); OCR zone replacement and "Remove all whitespace" (#162); tag triggers start after an edit (`collects_tag_changes`, #207); date suggestions include the file name, also of indexed documents (`suggested_dates`, #212) |
 | `src/documents/bulk_download.py` | 4 | Bulk download reads originals via `local_original` |
 | `src/documents/management/commands/document_thumbnails.py` | 5 | Thumbnail regeneration reads originals via `local_original`, releases them per document |
 | `src/documents/workflows/actions.py` | 9 | Email and webhook actions attach the original of indexed documents; the trash action also deletes the file if the source allows it (`deletes_files`, #194); emails of tag triggers attach the original (#207) |
 | `src/paperless_testing/migrations.py` | 2 | Test infrastructure: migration tests recreate the `ApplicationConfiguration` singleton after their flush, so later tests on the same worker find it (#145) |
 | `src/documents/zone_ocr.py` | 8 | Zone OCR falls back to the original of indexed documents; OCR zone replacement and "Remove all whitespace" (#162) |
 | `src/documents/sanity_checker.py` | 4 | Check the source locations of indexed documents instead of a stored original; location/trash consistency |
-| `src/documents/signals/handlers.py` | 17 | Do not move a (non-existent) original to `EMPTY_TRASH_DIR` for indexed documents; never move or delete a file inside a source folder (safety net); task list entries of indexed files show the name of the original (#185); tag triggers: `run_workflows` collects tag changes, report tags removed by the retagger, chain of AI suggestions (#207) |
+| `src/documents/signals/handlers.py` | 21 | Do not move a (non-existent) original to `EMPTY_TRASH_DIR` for indexed documents; never move or delete a file inside a source folder (safety net); task list entries of indexed files show the name of the original (#185); tag triggers: `run_workflows` collects tag changes, report tags removed by the retagger, chain of AI suggestions (#207); storage paths are assigned by their rules (`set_storage_path`, #214) |
 | `src/documents/file_handling.py` | 3 | Safety net: never create or remove directories inside a source folder |
-| `src/documents/file_moves.py` | 4 | Every change of a document may change the target of its file in a source (#191); safety net: this code never moves files from or into a source folder |
+| `src/documents/file_moves.py` | 13 | Every change of a document may change the target of its file in a source (#191); safety net: this code never moves files from or into a source folder; the scope also collects changed documents and checks the rules of the storage paths before it moves files (#214) |
 | `.github/workflows/issue-bot.yml` | 1 | Skip upstream issue bot |
 | `.github/workflows/pr-bot.yml` | 2 | Skip anti-slop auto-close and PR bot |
 | `.github/workflows/project-actions.yml` | 1 | Skip release-drafter labeling |
@@ -154,15 +154,15 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src-ui/src/app/app-routing.module.ts` | 2 | Route `/sources` (import + spread of `SOURCES_ROUTES`) |
 | `src-ui/src/app/components/app-frame/app-frame.component.html` | 2 | Sidebar entry "Sources" for admins and owners of a source (begin/end comments) |
 | `src-ui/src/app/components/app-frame/app-frame.component.ts` | 4 | Sidebar shows the fork version (import, `versionString`); who gets the "Sources" entry (import, service) |
-| `src-ui/src/app/components/document-detail/document-detail.component.ts` | 5 | Import the embedded locations component; source state service (import, inject); delete dialog notes what happens to the original in the source |
-| `src-ui/src/app/components/document-detail/document-detail.component.html` | 5 | Embed `pngx-sources-document-locations` in the details tab; disable PDF editor and remove password for indexed documents (two begin/end blocks) |
+| `src-ui/src/app/components/document-detail/document-detail.component.ts` | 7 | Import the embedded locations component; source state service (import, inject); delete dialog notes what happens to the original in the source; state of the storage path (import, component, #214) |
+| `src-ui/src/app/components/document-detail/document-detail.component.html` | 6 | Embed `pngx-sources-document-locations` in the details tab; disable PDF editor and remove password for indexed documents (two begin/end blocks); state of the storage path (`pngx-sources-document-storage-path`, #214) |
 | `src-ui/angular.json` | 0 | Load the fork's German strings (`src/locale/fork/messages.de_DE.xlf`) next to upstream's for `de-DE`; JSON has no comments |
 | `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.ts` | 4 | Selection check service (import, inject); `getSelectionQuery` is not private, because the template opens "Move to storage path" with it (#195); delete dialog notes which files in the sources are deleted as well (#194) |
 | `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.spec.ts` | 2 | Test: the delete dialog asks about files in the sources (#194) |
-| `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.html` | 3 | Check the selection when the actions menu opens; disable rotate, merge and merge as versions for indexed documents, offer "Move to storage path" (begin/end block) |
+| `src-ui/src/app/components/document-list/bulk-editor/bulk-editor.component.html` | 3 | Check the selection when the actions menu opens; disable rotate, merge and merge as versions for indexed documents, offer "Move to storage path" and "Date created from file name" (begin/end block); "Assign storage paths automatically" (#214) |
 | `src/documents/filters.py` | 2 | Source filters on `/api/documents/` (`SourceDocumentFilterSet` as base class, #142) |
 | `src/documents/serialisers.py` | 27 | Saved views accept the fork's source filter rule types (`add_source_rule_types`, no model change); OCR zone replacement and "Remove all whitespace" (#162); workflow triggers accept a source and a source path (`sources.workflows`, #206); tag triggers (`TagTriggerFields`, `save_trigger_tags`, #207) |
-| `src/documents/matching.py` | 7 | Workflow triggers limited to a source and a source path (`matches_source_filter`, #206); tag triggers (`tag_trigger_matches`, #207) |
+| `src/documents/matching.py` | 9 | Workflow triggers limited to a source and a source path (`matches_source_filter`, #206); tag triggers (`tag_trigger_matches`, #207); storage paths are suggested by their rules (`match_storage_paths`, #214) |
 | `src-ui/src/app/data/workflow-trigger.ts` | 5 | Source and source path of a trigger (#206); types and tags of the tag triggers (#207) |
 | `src-ui/src/app/components/common/edit-dialog/workflow-edit-dialog/workflow-edit-dialog.component.ts` | 14 | Source and source path of a trigger (imports, component, form controls, not sent for other trigger types, #206); tag triggers (imports, types, component, form control, #207) |
 | `src-ui/src/app/components/common/edit-dialog/workflow-edit-dialog/workflow-edit-dialog.component.html` | 4 | Source and source path of a trigger (`pngx-sources-workflow-trigger-filter`, #206); tag triggers (`pngx-sources-workflow-trigger-tags`, same filters as Document Added, #207) |
@@ -175,9 +175,9 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src-ui/src/app/components/manage/ocr-templates/ocr-template-editor/ocr-template-editor.component.html` | 2 | OCR zone replacement and "Remove all whitespace" (#162) |
 | `src-ui/src/app/components/manage/ocr-templates/ocr-template-editor/ocr-template-editor.component.spec.ts` | 2 | Tests: OCR zone replacement and "Remove all whitespace" (#162) |
 | `src-ui/src/app/components/manage/ocr-templates/ocr-template-editor/ocr-template-editor.component.ts` | 4 | OCR zone replacement and "Remove all whitespace" (#162) |
-| `src-ui/src/app/components/common/edit-dialog/storage-path-edit-dialog/storage-path-edit-dialog.component.html` | 1 | Storage location field (`pngx-sources-storage-location`) |
-| `src-ui/src/app/components/common/edit-dialog/storage-path-edit-dialog/storage-path-edit-dialog.component.ts` | 5 | Storage location field (imports, component, form control); save through `LocatedStoragePathService` |
-| `src-ui/src/app/components/manage/document-attributes/management-list/storage-path-list/storage-path-list.component.ts` | 5 | Column with the storage location (import, two begin/end blocks) |
+| `src-ui/src/app/components/common/edit-dialog/storage-path-edit-dialog/storage-path-edit-dialog.component.html` | 4 | Storage location field (`pngx-sources-storage-location`); rule of the storage path instead of the matching fields (`pngx-sources-storage-path-rule`, #214) |
+| `src-ui/src/app/components/common/edit-dialog/storage-path-edit-dialog/storage-path-edit-dialog.component.ts` | 8 | Storage location field (imports, component, form control); save through `LocatedStoragePathService`; rule of the storage path (import, component, form control, #214) |
+| `src-ui/src/app/components/manage/document-attributes/management-list/storage-path-list/storage-path-list.component.ts` | 7 | Column with the storage location (import, two begin/end blocks); the rule in the column "Matching" (`getMatching`, #214) |
 | `src-ui/src/app/data/ocr-template.ts` | 3 | OCR zone replacement and "Remove all whitespace" (#162) |
 | `src/documents/migrations/0032_ocrtemplatezone_validation_replacement_and_more.py` | 1 | Migration for the OCR zone replacement and "Remove all whitespace" (#162); see [below](#changes-offered-to-upstream) if upstream releases another `0032` |
 | `src/documents/models.py` | 3 | OCR zone replacement and "Remove all whitespace" (#162) |
@@ -186,7 +186,12 @@ Every other difference to upstream is listed here with its number of `FORK(sourc
 | `src/documents/tests/test_management_exporter.py` | 1 | Tests: independent of the tests that ran before |
 | `src/paperless/tests/settings/test_db_cache.py` | 2 | Tests: unload the read cache afterwards |
 | `src/documents/tests/test_regex.py` | 3 | Tests: OCR zone replacement and "Remove all whitespace" (#162) |
-| `src/documents/tests/test_zone_ocr.py` | 6 | Tests: OCR zone replacement and "Remove all whitespace" (#162) |
+| `src/documents/tests/test_zone_ocr.py` | 7 | Tests: OCR zone replacement and "Remove all whitespace" (#162); checking the storage path rules is one more callback (#214) |
+| `src/documents/workflows/ai.py` | 2 | A storage path set by an AI action is fixed (#214) |
+| `src/documents/workflows/mutations.py` | 2 | A storage path set by a workflow is fixed (#214) |
+| `src/documents/tests/test_management_retagger.py` | 3 | Tests: the retagger skips fixed documents, the order of the rules decides (#214) |
+| `src-ui/src/app/components/manage/document-attributes/document-attributes.component.html` | 1 | Button for the order of the storage paths (#214) |
+| `src-ui/src/app/components/manage/document-attributes/document-attributes.component.ts` | 2 | Button for the order of the storage paths (import, component, #214) |
 
 <!-- prettier-ignore-end -->
 <!-- fork-changes:end -->

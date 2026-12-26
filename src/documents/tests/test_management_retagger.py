@@ -379,6 +379,14 @@ class TestRetaggerStoragePath(DirectoriesMixin):
         THEN the existing path is replaced by the newly matched path
         """
         sp1, sp2, _ = storage_paths
+        # FORK(sources): begin, rules only replace a path that was not set by hand,
+        # and wait for the inbox tag (#214)
+        from sources.storage_assignment import set_automatic
+
+        for document in _get_docs():
+            set_automatic(document)
+            document.tags.remove(*document.tags.filter(is_inbox_tag=True))
+        # FORK(sources): end
         call_command(
             "document_retagger",
             "--storage_path",
@@ -396,7 +404,8 @@ class TestRetaggerStoragePath(DirectoriesMixin):
         ("use_first_flag", "expects_assignment"),
         [
             pytest.param(["--use-first"], True, id="use_first_assigns_first_match"),
-            pytest.param([], False, id="no_use_first_skips_ambiguous_match"),
+            # FORK(sources): the order of the rules decides (#214)
+            pytest.param([], True, id="no_use_first_skips_ambiguous_match"),
         ],
     )
     def test_use_first_with_multiple_matches(

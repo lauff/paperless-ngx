@@ -22,6 +22,7 @@ import {
   PermissionsService,
   PermissionType,
 } from 'src/app/services/permissions.service'
+import { StoragePathOrderButtonComponent } from 'src/app/sources/components/storage-path-order-button/storage-path-order-button.component' // FORK(sources)
 import { ClearableBadgeComponent } from '../../common/clearable-badge/clearable-badge.component'
 import { PageHeaderComponent } from '../../common/page-header/page-header.component'
 import { CustomFieldsComponent } from './custom-fields/custom-fields.component'
@@ -67,6 +68,7 @@ interface DocumentAttributesSection {
     BootstrapIconComponent,
     IfPermissionsDirective,
     ClearableBadgeComponent,
+    StoragePathOrderButtonComponent, // FORK(sources)
   ],
 })
 export class DocumentAttributesComponent implements OnInit, OnDestroy {

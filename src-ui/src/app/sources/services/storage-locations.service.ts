@@ -4,6 +4,7 @@ import {
   StoragePathTarget,
   locationLabel,
 } from '../data/storage-location'
+import { ruleSummary } from '../data/storage-path-rule'
 import { SourcesService } from './sources.service'
 
 /** Storage locations of all storage paths, for the storage path list. */
@@ -33,6 +34,12 @@ export class StorageLocationsService {
 
   target(id: number): StoragePathTarget | undefined {
     return this.byId().get(id)
+  }
+
+  /** The rule in short; empty without access to it (#214). */
+  rule(id: number): string {
+    const rule = this.loaded() ? this.target(id)?.rule : undefined
+    return rule ? ruleSummary(rule) : ''
   }
 
   label(id: number): string {
