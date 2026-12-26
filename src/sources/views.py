@@ -70,7 +70,9 @@ from sources import removal
 from sources import services
 from sources import sorting
 from sources import splitting
+from sources import storage_assignment
 from sources import storage_paths
+from sources import storage_rules
 from sources.adapters import RemovedTo
 from sources.exceptions import AuthExpired
 from sources.exceptions import ConnectNotSupported
@@ -137,6 +139,11 @@ from sources.serialisers import StoragePathTargetSerializer
 from sources.serialisers import StoragePathTargetsSerializer
 from sources.serialisers import UnsavedPreviewRequestSerializer
 from sources.serialisers import validate_rule_specs
+from sources.storage_rule_fields import DocumentStoragePathSerializer
+from sources.storage_rule_fields import StoragePathCheckPlanSerializer
+from sources.storage_rule_fields import StoragePathCheckRequestSerializer
+from sources.storage_rule_fields import StoragePathCheckResultSerializer
+from sources.storage_rule_fields import StoragePathOrderSerializer
 from sources.tasks import apply_permissions
 
 if TYPE_CHECKING:
@@ -1671,8 +1678,136 @@ class StoragePathView(APIView):
             context={"request": request},
         )
         serializer.is_valid(raise_exception=True)
-        storage_paths.change(storage_path, **serializer.validated_data)
+        values = dict(serializer.validated_data)
+        rule = values.pop("rule", None)
+        with transaction.atomic():
+            if values or rule is None:
+                storage_paths.change(storage_path, **values)
+            if rule:
+                storage_rules.change(storage_path, rule)
         return self._response(request, storage_path)
+
+
+class StoragePathOrderView(APIView):
+    """The order in which the rules of the storage paths are checked (#214)."""
+
+    permission_classes = (IsAuthenticated,)
+
+    @extend_schema(
+        request=StoragePathOrderSerializer,
+        responses={204: None},
+    )
+    def post(self, request: Request) -> Response:
+        user = request.user
+        if not user.has_perm("documents.change_storagepath"):
+            raise PermissionDenied
+        serializer = StoragePathOrderSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        wanted = serializer.validated_data["storage_paths"]
+        paths = StoragePath.objects.filter(pk__in=wanted)
+        # The place of a rule matters for the others, too
+        if not user_is_unrestricted(user) and set(wanted) - set(
+            permitted_object_ids(user, StoragePath, "change_storagepath"),
+        ):
+            raise PermissionDenied
+        for storage_path in paths:
+            storage_paths.check_may_change(user, storage_path)
+        storage_rules.reorder(wanted)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class DocumentStoragePathView(APIView):
+    """Whether the storage path of a document follows the rules (#214).
+
+    ``POST`` sets it back to automatic, or keeps the current storage path.
+    """
+
+    permission_classes = (IsAuthenticated,)
+
+    def _get(self, request: Request, document_id: int, perm: str) -> Document:
+        document = get_object_or_404(
+            Document.objects.select_related("owner", "storage_path"),
+            pk=document_id,
+            root_document__isnull=True,
+        )
+        user = request.user
+        if not has_perms_owner_aware(user, "view_document", document):
+            raise NotFound
+        if not user.has_perm(f"documents.{perm}") or not has_perms_owner_aware(
+            user,
+            perm,
+            document,
+        ):
+            raise PermissionDenied
+        return document
+
+    @extend_schema(responses=DocumentStoragePathSerializer)
+    def get(self, request: Request, document_id: int) -> Response:
+        document = self._get(request, document_id, "view_document")
+        return Response(
+            DocumentStoragePathSerializer(storage_assignment.preview(document)).data,
+        )
+
+    @extend_schema(
+        request=DocumentStoragePathSerializer,
+        responses=DocumentStoragePathSerializer,
+    )
+    def post(self, request: Request, document_id: int) -> Response:
+        document = self._get(request, document_id, "change_document")
+        serializer = DocumentStoragePathSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        if serializer.validated_data["mode"] == "fixed":
+            storage_assignment.fix(document)
+        else:
+            storage_assignment.set_automatic(document)
+            storage_assignment.check([document.pk], in_request=False)
+        return self.get(request, document_id)
+
+
+@extend_schema_view(
+    post=extend_schema(
+        operation_id="sources_storage_path_checks",
+        request=StoragePathCheckRequestSerializer,
+        responses=StoragePathCheckResultSerializer,
+    ),
+)
+class StoragePathCheckView(ChangeDocumentsMixin, APIView):
+    """Check the storage path rules for documents again (#214): after changing the
+    rules, or to set fixed documents back to automatic.
+
+    ``POST storage-path-checks/preview/`` only says what would happen.
+    """
+
+    permission_classes = (IsAuthenticated,)
+
+    def _plan(self, request: Request) -> storage_assignment.Plan:
+        ids, changeable, data = self._selected_documents(
+            request,
+            StoragePathCheckRequestSerializer,
+        )
+        return storage_assignment.plan(
+            ids,
+            changeable=changeable,
+            include_fixed=data["include_fixed"],
+        )
+
+    def post(self, request: Request) -> Response:
+        count = storage_assignment.start(self._plan(request))
+        return Response(StoragePathCheckResultSerializer({"count": count}).data)
+
+
+@extend_schema_view(
+    post=extend_schema(
+        operation_id="sources_storage_path_checks_preview",
+        request=StoragePathCheckRequestSerializer,
+        responses=StoragePathCheckPlanSerializer,
+    ),
+)
+class StoragePathCheckPreviewView(StoragePathCheckView):
+    """Which documents would get another storage path."""
+
+    def post(self, request: Request) -> Response:
+        return Response(StoragePathCheckPlanSerializer(self._plan(request)).data)
 
 
 class IndexedDocumentsView(APIView):

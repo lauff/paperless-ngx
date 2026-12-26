@@ -1,3 +1,8 @@
+import type {
+  StoragePathRule,
+  StoragePathRuleChange,
+} from './storage-path-rule'
+
 // Modes of sources and storage locations of storage paths (#187, _fork/API.md).
 
 /** What Paperless may do with the files; each includes the ones before. */
@@ -40,6 +45,8 @@ export interface StoragePathTarget {
   /** Candidates only: what converting would set */
   suggested_drive: number | null
   suggested_path: string
+  /** When it is assigned automatically (#214) */
+  rule?: StoragePathRule
 }
 
 /** A source the user may select as storage location. */
@@ -60,7 +67,7 @@ export interface StorageLocationChange {
 }
 
 export type StoragePathTargetUpdate = Partial<
-  StorageLocationChange & { path: string }
+  StorageLocationChange & { path: string; rule: StoragePathRuleChange }
 >
 
 export function locationLabel(target: StoragePathTarget | undefined): string {

@@ -7,6 +7,7 @@ from rest_framework.routers import SimpleRouter
 from sources.views import AdapterTypesView
 from sources.views import DeletedFileRetryView
 from sources.views import DocumentSourcesView
+from sources.views import DocumentStoragePathView
 from sources.views import DriveFilterOptionsView
 from sources.views import FileChangeViewSet
 from sources.views import FileDeletionViewSet
@@ -22,6 +23,9 @@ from sources.views import SourceDriveViewSet
 from sources.views import SourcesStatusView
 from sources.views import StorageMovePreviewView
 from sources.views import StorageMoveView
+from sources.views import StoragePathCheckPreviewView
+from sources.views import StoragePathCheckView
+from sources.views import StoragePathOrderView
 from sources.views import StoragePathsView
 from sources.views import StoragePathView
 
@@ -64,6 +68,11 @@ urlpatterns = [
         DeletedFileRetryView.as_view(),
         name="document-deleted-file-retry",
     ),
+    path(
+        "documents/<int:document_id>/storage-path/",
+        DocumentStoragePathView.as_view(),
+        name="document-storage-path",
+    ),
     path("filename-dates/", FilenameDatesView.as_view(), name="filename-dates"),
     path(
         "filename-dates/preview/",
@@ -77,6 +86,21 @@ urlpatterns = [
         name="storage-moves-preview",
     ),
     path("storage-paths/", StoragePathsView.as_view(), name="storage-paths"),
+    path(
+        "storage-paths/order/",
+        StoragePathOrderView.as_view(),
+        name="storage-paths-order",
+    ),
+    path(
+        "storage-path-checks/",
+        StoragePathCheckView.as_view(),
+        name="storage-path-checks",
+    ),
+    path(
+        "storage-path-checks/preview/",
+        StoragePathCheckPreviewView.as_view(),
+        name="storage-path-checks-preview",
+    ),
     path(
         "storage-paths/<int:pk>/",
         StoragePathView.as_view(),

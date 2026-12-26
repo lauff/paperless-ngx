@@ -136,7 +136,13 @@ def names_of_drives(drive_ids: Iterable[int]) -> list[str]:
 
 
 def check_path_change(user: User, serializer: Any) -> None:
-    """For upstream's ``StoragePathViewSet``: protects paths into a source."""
-    path = serializer.validated_data.get("path")
-    if path is not None and path != serializer.instance.path:
+    """For upstream's ``StoragePathViewSet``: protects paths into a source.
+
+    The matching fields decide which files go there (#214).
+    """
+    if any(
+        serializer.validated_data.get(name, getattr(serializer.instance, name))
+        != getattr(serializer.instance, name)
+        for name in ("path", "match", "matching_algorithm", "is_insensitive")
+    ):
         check_may_change(user, serializer.instance)

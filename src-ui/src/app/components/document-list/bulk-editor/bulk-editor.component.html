@@ -104,6 +104,9 @@
               <pngx-bs-icon name="folder" class="me-2"></pngx-bs-icon>{{ sourcesSelection.moveLabel }}
             </button>
           }
+          <button ngbDropdownItem class="assign-storage-paths" (click)="sourcesSelection.openChecksDialog(getSelectionQuery())" [disabled]="!userCanEdit">
+            <pngx-bs-icon name="folder-fill" class="me-2"></pngx-bs-icon>{{ sourcesSelection.checksLabel }}
+          </button>
           <button ngbDropdownItem class="dates-from-file-names" (click)="sourcesSelection.openDatesDialog(getSelectionQuery())" [disabled]="!userCanEdit">
             <pngx-bs-icon name="calendar-event" class="me-2"></pngx-bs-icon>{{ sourcesSelection.datesLabel }}
           </button>

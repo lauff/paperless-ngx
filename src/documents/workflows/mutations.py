@@ -11,6 +11,7 @@ from documents.models import WorkflowAction
 from documents.permissions import PermissionsSpec
 from documents.permissions import set_permissions_for_objects
 from documents.templating.workflows import parse_w_workflow_placeholders
+from sources.storage_assignment import fix as fix_storage_path  # FORK(sources)
 
 logger = logging.getLogger("paperless.workflows.mutations")
 
@@ -40,6 +41,7 @@ def apply_assignment_to_document(
 
     if action.assign_storage_path:
         document.storage_path = action.assign_storage_path
+        fix_storage_path(document)  # FORK(sources): rules keep out of it (#214)
 
     if action.assign_owner:
         document.owner = action.assign_owner

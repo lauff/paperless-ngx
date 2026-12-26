@@ -22,11 +22,13 @@ from documents.settings import EXPORTER_ARCHIVE_NAME
 from documents.settings import EXPORTER_FILE_NAME
 from documents.settings import EXPORTER_THUMBNAIL_NAME
 from paperless_testing.factories import DocumentFactory
+from paperless_testing.factories import StoragePathFactory
 from paperless_testing.factories import UserFactory
 from sources import access
 from sources import export as sources_export
 from sources import ownership
 from sources import splitting
+from sources import storage_assignment
 from sources.export import EXTERNAL_ORIGINAL
 from sources.models import DeletedFile
 from sources.models import DocumentLocation
@@ -35,6 +37,8 @@ from sources.models import PathRule
 from sources.models import PhotoCheckExemption
 from sources.models import SourceAccount
 from sources.models import SourceDrive
+from sources.models import StoragePathAssignment
+from sources.models import StoragePathRule
 from sources.models import SyncState
 from sources.testing.factories import DocumentLocationFactory
 from sources.testing.factories import IgnoredItemFactory
@@ -901,6 +905,40 @@ class TestRoundTrip:
         assert [ownership.stored_permissions(s) for s in sources] == before
         assert [ownership.is_confirmed(s) for s in sources] == [True, True, False]
         assert collection.drive.inherit_permissions is False
+
+    @pytest.mark.parametrize("old_export", [False, True])
+    def test_storage_path_rules_round_trip(
+        self,
+        collection: Collection,
+        export_dir: Path,
+        *,
+        old_export: bool,
+    ) -> None:
+        """#214. An export from before gets what the update would have given it."""
+        path = StoragePathFactory(match="tax", matching_algorithm=1)
+        document, _ = collection.external()
+        Document.objects.filter(pk=document.pk).update(storage_path=path)
+        storage_assignment.fix(Document.objects.get(pk=document.pk))
+        rules = list(StoragePathRule.objects.values())
+        states = list(StoragePathAssignment.objects.values())
+        assert rules[0]["enabled"]
+        assert len(states) == 1
+        if old_export:
+            StoragePathRule.objects.all().delete()
+            StoragePathAssignment.objects.all().delete()
+        export(export_dir)
+        wipe(collection.dirs)
+        path.delete()
+
+        import_(export_dir)
+
+        found_rules = list(StoragePathRule.objects.values())
+        found_states = list(StoragePathAssignment.objects.values())
+        if old_export:
+            for row in (*rules, *found_rules, *states, *found_states):
+                row.pop("id")
+        assert found_rules == rules
+        assert found_states == states
 
     def test_zip_round_trip(
         self,

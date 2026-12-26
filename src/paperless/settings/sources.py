@@ -302,6 +302,7 @@ SOURCES_ENUM_NAME_OVERRIDES: dict[str, str] = {
     "SourceDriveModeEnum": "sources.models.SourceDrive.Mode",
     "StorageLocationEnum": "sources.models.StoragePathTarget.Location",
     "StorageLocationReviewEnum": "sources.models.StoragePathTarget.Review",
+    "StorageRuleAssignmentEnum": "sources.models.StoragePathRule.Assignment",
     # Upstream enum that shares the field name "reason"; pinned to its upstream name.
     "ReasonEnum": "paperless.settings.sources._zone_ocr_skip_reasons",
     # The same for "mode" (OCR mode).

@@ -148,6 +148,7 @@ import { DocumentHistoryComponent } from './document-history/document-history.co
 import { DocumentVersionDropdownComponent } from './document-version-dropdown/document-version-dropdown.component'
 import { MetadataCollapseComponent } from './metadata-collapse/metadata-collapse.component'
 import { DocumentLocationsComponent } from 'src/app/sources/components/document-locations/document-locations.component' // FORK(sources)
+import { DocumentStoragePathComponent } from 'src/app/sources/components/document-storage-path/document-storage-path.component' // FORK(sources)
 import { SourcesDocumentStateService } from 'src/app/sources/services/sources-document-state.service' // FORK(sources)
 
 enum DocumentDetailNavIDs {
@@ -213,6 +214,7 @@ interface IncomingDocumentUpdate {
     PngxPdfViewerComponent,
     DocumentVersionDropdownComponent,
     DocumentLocationsComponent, // FORK(sources)
+    DocumentStoragePathComponent, // FORK(sources)
   ],
 })
 export class DocumentDetailComponent

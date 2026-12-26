@@ -41,6 +41,8 @@ from sources.models import PathRule
 from sources.models import PhotoCheckExemption
 from sources.models import SourceAccount
 from sources.models import SourceDrive
+from sources.models import StoragePathAssignment
+from sources.models import StoragePathRule
 from sources.models import StoragePathTarget
 from sources.models import SyncState
 from sources.models import TagTrigger
@@ -113,6 +115,10 @@ def manifest_querysets() -> dict[str, QuerySet[Any]]:
         "source_ignored_items": IgnoredItem.objects.order_by("pk"),
         "source_photo_exemptions": PhotoCheckExemption.objects.order_by("pk"),
         "source_storage_path_targets": StoragePathTarget.objects.order_by("pk"),
+        "source_storage_path_rules": StoragePathRule.objects.order_by("pk"),
+        "source_storage_path_assignments": (
+            StoragePathAssignment.objects.order_by("pk")
+        ),
         "workflow_tag_triggers": TagTrigger.objects.order_by("pk"),
         "source_workflow_trigger_filters": (
             WorkflowTriggerSourceFilter.objects.order_by("pk")
@@ -139,6 +145,8 @@ EXPORTED_MODELS: Final[frozenset[str]] = frozenset(
         "sources.sourcedrive",
         "sources.syncstate",
         "sources.storagepathtarget",
+        "sources.storagepathrule",
+        "sources.storagepathassignment",
         "sources.workflowtriggersourcefilter",
         "sources.pathrule",
         "sources.ignoreditem",
@@ -265,11 +273,16 @@ def after_import() -> None:
     """Adapt what an export from an older version contains.
 
     Documents that stand for several files (#188) are split in the background
-    (:mod:`sources.splitting`).
+    (:mod:`sources.splitting`). Storage paths and documents from before #214 get
+    what the update would have given them.
     """
+    from sources import storage_assignment
+    from sources import storage_rules
     from sources.filters import convert_all_drives_rules
 
     convert_all_drives_rules()
+    storage_rules.add_missing()
+    storage_assignment.add_missing()
 
 
 def accounts_to_reconnect() -> list[SourceAccount]:

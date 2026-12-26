@@ -47,7 +47,10 @@ Files in a source are changed only by changes of their documents, within the mod
 | `file-deletions/confirm/`, `reject/`, `retry/`, `dismiss/` | POST                     | Like `file-changes/`, see [FILE_OPERATIONS.md](FILE_OPERATIONS.md#deleting).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `documents/{id}/deleted-file/retry/`                       | POST                     | Try again to bring back the file of a restored document.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `storage-paths/`                                           | GET                      | `storage_paths` with their storage location, and `drives` the user may select, see [Storage locations](#storage-locations).                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `storage-paths/{id}/`                                      | GET, PATCH               | Storage location of one storage path; `PATCH {path?, location?, drive?}`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `storage-paths/order/`                                     | POST                     | Order of the storage path rules, `{"storage_paths": [ids]}`, see [Storage path rules](#storage-path-rules).                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `documents/{document_id}/storage-path/`                    | GET, POST                | Whether the storage path of a document is automatic or fixed, see [Storage path rules](#storage-path-rules).                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `storage-path-checks/preview/`, `storage-path-checks/`     | POST                     | Check the rules again for selected documents, see [Storage path rules](#storage-path-rules).                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `storage-paths/{id}/`                                      | GET, PATCH               | Storage location of one storage path; `PATCH {path?, location?, drive?, rule?}`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `agent/pairing-codes/`                                     | POST                     | Windows agent: new pairing code (admin) → `{id, code: "ABCD-EFGH", pair_url, expires}`. Valid 10 minutes, single use; the code is only in this answer and stored hashed.                                                                                                                                                                                                                                                                                                                                                                                       |
 | `agent/pairing-codes/{id}/`                                | GET                      | `{used, device}`: whether the code was used and by which device (the UI waits for this).                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `agent/pair/`                                              | POST                     | Called by the agent, no session: `{code, device_id, device_name, agent_version}` → `201 {device_token, device, ws_url}`. Wrong codes: `400`; more than 5 failures per minute or 20 per hour from one IP: `429` with `Retry-After`.                                                                                                                                                                                                                                                                                                                             |
@@ -88,6 +91,48 @@ Where the files of a storage path go ([FILE_OPERATIONS.md](FILE_OPERATIONS.md#st
 - `location` is `current`, `source` (with `drive`) or `paperless`. Send `path` and `location` together when both change, so that files are never stored by a mix of old and new.
 - A `drive` can only be selected by admins, its owner and users who may change it (`400` otherwise). Changing the path or location of a storage path that points to somebody else's source is refused with `403`, also through `/api/storage_paths/{id}/`.
 - `review` is `converted` or `candidate` for paths that started with a short name before the update. For candidates, admins get `suggested_drive` and `suggested_path`. Any `PATCH`, also an empty one, settles it.
+
+## Storage path rules
+
+When a storage path is assigned automatically ([STORAGE_PATHS.md](STORAGE_PATHS.md)). `storage-paths/` and `storage-paths/{id}/` contain the rule, and `unreachable` if a rule above it matches every document:
+
+```json
+{
+  "rule": {
+    "enabled": true,
+    "position": 2,
+    "assignment": "always",
+    "filter": {
+      "title": { "algorithm": 1, "text": "tax", "insensitive": true },
+      "correspondents": { "match": "any", "ids": [4] },
+      "tags": { "all": [7], "none": [9] },
+      "created": { "from": "2024-01-01" },
+      "custom_fields": "[3, \"exact\", \"house\"]"
+    }
+  },
+  "unreachable": false
+}
+```
+
+- `PATCH storage-paths/{id}/` with `rule` changes the parts that are sent; `filter` is replaced as a whole. It moves nothing.
+- `assignment`: `always` or `learned`.
+- `content`, `title`, `filename`: `algorithm` as `matching_algorithm` 1–5 of a storage path. `correspondents`, `document_types`, `owners`: `match` is `any`, `none` or `empty` (then without `ids`). `tags`: `any`, `all`, `none`. `custom_fields`: like `custom_field_query` on `/api/documents/`. Incomplete conditions are refused (`400`), because the filter would match more without them.
+- `POST storage-paths/order/`: the given storage paths share the places they have now, so others stay where they are. Requires the right to change all of them.
+- `GET documents/{id}/storage-path/`: `mode` (`automatic`, `fixed`), `storage_path`, `assigned_by` (kind of the rule, or empty), `waiting` (has an inbox tag), and what the rules decide on: `result`, `result_name`. `POST {"mode": "automatic"}` lets the rules decide and assigns at once, `{"mode": "fixed"}` keeps the current storage path.
+- `POST storage-path-checks/preview/` takes a selection like upstream's bulk operations, at most 5000 documents, and `include_fixed` (set fixed ones back to automatic). It returns `changes` (`document`, `title`, `old_name`, `new_name`, `assigned_by`, `waiting`), `set_automatic` (IDs) and the numbers `fixed`, `unchanged` and `not_permitted`. `POST storage-path-checks/` does it in the background and returns `{"count"}`.
+
+**`/api/storage_paths/`** is unchanged. `matching_algorithm`, `match` and `is_insensitive` are derived from the rule:
+
+| Rule                                   | `matching_algorithm`      |
+| -------------------------------------- | ------------------------- |
+| switched off                           | 0                         |
+| learned                                | 6                         |
+| always, with a condition on `content`  | 1–5                       |
+| always, without a condition on content | 0, there is no equivalent |
+
+`match` is the text of the condition on the content. Only values that differ from the reported ones change the rule, so sending everything back changes nothing: `0` switches it off, `6` makes it learned and removes the condition on the content, `1`–`5` with a text make it "always" with this condition, without a text they switch it off. Other conditions and the position are never changed here.
+
+A storage path sent to `/api/documents/` that differs from the current one fixes the document.
 
 ## Removing a source with its documents
 

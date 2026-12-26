@@ -903,7 +903,10 @@ class TestSavedZoneExtraction:
             run_zone_extraction(document, templates=[template])
 
         assert all(
-            callback.__qualname__.startswith("request_file_move")
+            callback.__qualname__.startswith(
+                # FORK(sources): checks the storage path rules (#214)
+                ("request_file_move", "document_changed"),
+            )
             for callback in callbacks
         )
 

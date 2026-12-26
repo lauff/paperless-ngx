@@ -1,0 +1,101 @@
+@if (loaded()) {
+  <div class="storage-path-rule mb-3">
+    <div class="form-check form-switch">
+      <input id="ruleEnabled" type="checkbox" role="switch" class="form-check-input rule-enabled" [checked]="enabled()" [disabled]="disabled()" (change)="setEnabled($any($event.target).checked)" (blur)="touched()">
+      <label class="form-check-label" for="ruleEnabled" i18n="@@sources.rule.enabled">Assign automatically</label>
+    </div>
+    @if (!enabled()) {
+      <div class="form-text rule-off" i18n="@@sources.rule.offHint">Only assigned by hand or by a workflow.</div>
+    } @else {
+      <h6 class="mt-3 mb-1" i18n="@@sources.rule.filter">Filter</h6>
+      <div class="form-text mt-0 mb-2">
+        @if (conditions().length) {
+          <ng-container i18n="@@sources.rule.filterHint">Documents that meet all conditions.</ng-container>
+        } @else {
+          <ng-container i18n="@@sources.rule.noFilter">Every document, because there is no condition.</ng-container>
+        }
+      </div>
+      @for (line of conditions(); track line.kind) {
+        <div class="d-flex gap-2 align-items-start border rounded p-2 mb-2 rule-condition" [attr.data-kind]="line.kind" [class.border-danger]="incomplete(line)">
+          <div class="flex-grow-1" style="min-width: 0">
+            <div class="small fw-semibold mb-1">{{ label(line.kind) }}</div>
+            @if (isText(line.kind)) {
+              <div class="row g-2">
+                <div class="col-sm-5">
+                  <select class="form-select form-select-sm condition-algorithm" [attr.aria-label]="label(line.kind)" [disabled]="disabled()" (change)="patchValue(line, { algorithm: +$any($event.target).value })">
+                    @for (algorithm of algorithms; track algorithm.id) {
+                      <option [value]="algorithm.id" [selected]="algorithm.id === line.value.algorithm">{{ algorithm.name }}</option>
+                    }
+                  </select>
+                </div>
+                <div class="col-sm-7">
+                  <input type="text" class="form-control form-control-sm condition-text" maxlength="256" autocomplete="off" [attr.aria-label]="label(line.kind)" [value]="line.value.text" [disabled]="disabled()" (input)="patchValue(line, { text: $any($event.target).value })">
+                </div>
+              </div>
+              <div class="form-check mt-1">
+                <input [id]="'insensitive-' + line.kind" type="checkbox" class="form-check-input condition-insensitive" [checked]="line.value.insensitive" [disabled]="disabled()" (change)="patchValue(line, { insensitive: $any($event.target).checked })">
+                <label class="form-check-label small" [for]="'insensitive-' + line.kind" i18n="@@sources.rule.insensitive">Ignore upper and lower case</label>
+              </div>
+            } @else if (isObject(line.kind)) {
+              <select class="form-select form-select-sm mb-2 condition-match" [attr.aria-label]="label(line.kind)" [disabled]="disabled()" (change)="patchValue(line, { match: $any($event.target).value })">
+                <option value="any" [selected]="line.value.match === 'any'" i18n="@@sources.rule.any">is one of</option>
+                <option value="none" [selected]="line.value.match === 'none'" i18n="@@sources.rule.none">is none of</option>
+                <option value="empty" [selected]="line.value.match === 'empty'" i18n="@@sources.rule.empty">is not set</option>
+              </select>
+              @if (line.value.match !== 'empty') {
+                <pngx-input-select class="condition-items" [items]="items()[line.kind]" [multiple]="true" [allowNull]="true" [disabled]="disabled()" [ngModel]="line.value.ids" [ngModelOptions]="{ standalone: true }" (ngModelChange)="patchValue(line, { ids: $event ?? [] })"></pngx-input-select>
+              }
+            } @else if (isTags(line.kind)) {
+              <pngx-input-tags class="condition-items" [title]="null" [allowCreate]="false" [preserveHierarchy]="false" [disabled]="disabled()" [ngModel]="line.value" [ngModelOptions]="{ standalone: true }" (ngModelChange)="setValue(line.kind, $event ?? [])"></pngx-input-tags>
+            } @else if (line.kind === 'created') {
+              <div class="row g-2">
+                <label class="col-sm-6 small"><ng-container i18n="@@sources.rule.from">From</ng-container>
+                  <input type="date" class="form-control form-control-sm condition-from" [value]="line.value.from ?? ''" [disabled]="disabled()" (change)="patchValue(line, { from: $any($event.target).value || null })">
+                </label>
+                <label class="col-sm-6 small"><ng-container i18n="@@sources.rule.to">To</ng-container>
+                  <input type="date" class="form-control form-control-sm condition-to" [value]="line.value.to ?? ''" [disabled]="disabled()" (change)="patchValue(line, { to: $any($event.target).value || null })">
+                </label>
+              </div>
+            } @else {
+              <pngx-custom-fields-query-dropdown [selectionModel]="line.query" [useDropdown]="false" [disabled]="disabled()"></pngx-custom-fields-query-dropdown>
+            }
+            @if (incomplete(line)) {
+              <div class="text-danger small condition-incomplete" i18n="@@sources.rule.incomplete">Complete or remove this condition.</div>
+            }
+          </div>
+          <button type="button" class="btn btn-sm btn-link text-danger p-0 remove-condition" [disabled]="disabled()" (click)="remove(line.kind)" title="Remove condition" i18n-title="@@sources.rule.remove">
+            <pngx-bs-icon name="x"></pngx-bs-icon>
+          </button>
+        </div>
+      }
+      @if (kindsLeft().length) {
+        <div ngbDropdown class="d-inline-block">
+          <button type="button" class="btn btn-sm btn-outline-primary add-condition" ngbDropdownToggle [disabled]="disabled()" i18n="@@sources.rule.add">Add condition</button>
+          <div ngbDropdownMenu class="shadow">
+            @for (kind of kindsLeft(); track kind.id) {
+              <button type="button" ngbDropdownItem [attr.data-kind]="kind.id" (click)="add(kind.id)">{{ kind.label }}</button>
+            }
+          </div>
+        </div>
+      }
+
+      <h6 class="mt-3 mb-1" i18n="@@sources.rule.assignment">Assignment</h6>
+      <div class="form-check">
+        <input id="ruleAlways" type="radio" name="ruleAssignment" class="form-check-input rule-always" [checked]="assignment() === 'always'" [disabled]="disabled()" (change)="setAssignment('always')">
+        <label class="form-check-label" for="ruleAlways" i18n="@@sources.rule.alwaysLabel">Always, if the filter matches</label>
+      </div>
+      <div class="form-check">
+        <input id="ruleLearned" type="radio" name="ruleAssignment" class="form-check-input rule-learned" [checked]="assignment() === 'learned'" [disabled]="disabled()" (change)="setAssignment('learned')">
+        <label class="form-check-label" for="ruleLearned" i18n="@@sources.rule.learnedLabel">Learned: only if the filter matches and the document resembles those that have this storage path already</label>
+      </div>
+      @if (catchAll()) {
+        <div class="alert alert-warning py-2 mt-2 mb-0 rule-catch-all" i18n="@@sources.rule.catchAll">This rule matches every document. Storage paths below it in the order are never assigned automatically.</div>
+      } @else if (unreachable()) {
+        <div class="alert alert-warning py-2 mt-2 mb-0 rule-unreachable" i18n="@@sources.rule.unreachable">This storage path is never assigned automatically: a rule above it in the order matches every document.</div>
+      }
+    }
+    @for (error of otherErrors(); track error) {
+      <div class="text-danger small mt-2 rule-error">{{ error }}</div>
+    }
+  </div>
+}
