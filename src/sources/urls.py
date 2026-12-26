@@ -15,6 +15,8 @@ from sources.views import FilenameDatesPreviewView
 from sources.views import FilenameDatesView
 from sources.views import FileOperationRetryView
 from sources.views import IgnoredItemViewSet
+from sources.views import IgnoreFilesPreviewView
+from sources.views import IgnoreFilesView
 from sources.views import IndexedDocumentsView
 from sources.views import OAuthCallbackView
 from sources.views import PathRuleViewSet
@@ -78,6 +80,12 @@ urlpatterns = [
         "filename-dates/preview/",
         FilenameDatesPreviewView.as_view(),
         name="filename-dates-preview",
+    ),
+    path("ignore-files/", IgnoreFilesView.as_view(), name="ignore-files"),
+    path(
+        "ignore-files/preview/",
+        IgnoreFilesPreviewView.as_view(),
+        name="ignore-files-preview",
     ),
     path("storage-moves/", StorageMoveView.as_view(), name="storage-moves"),
     path(

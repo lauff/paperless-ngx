@@ -3,6 +3,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap'
 import { ConfirmDialogComponent } from 'src/app/components/common/confirm-dialog/confirm-dialog.component'
 import { DocumentSelectionQuery } from 'src/app/services/rest/document.service'
 import { FilenameDatesDialogComponent } from '../components/filename-dates-dialog/filename-dates-dialog.component'
+import { IgnoreFilesDialogComponent } from '../components/ignore-files-dialog/ignore-files-dialog.component'
 import { StorageMovesDialogComponent } from '../components/storage-moves-dialog/storage-moves-dialog.component'
 import { IndexedDocuments } from '../data/sources'
 import { SourcesService } from './sources.service'
@@ -41,6 +42,9 @@ export class SourcesSelectionService {
   private requestedKey: string | null = null
   /** Whether to offer "Move to storage path"; known once the menu was opened */
   readonly canMove = signal(false)
+  /** Whether to offer "Ignore files"; like ``canMove`` */
+  readonly canIgnore = signal(false)
+  readonly ignoreLabel = $localize`:@@sources.ignoreFiles.menu:Ignore files`
   readonly moveLabel = $localize`:@@sources.moves.menu:Move to storage path`
   readonly checksLabel = $localize`:@@sources.checks.title:Assign storage paths automatically`
   readonly datesLabel = $localize`:@@sources.dates.menu:Date created from file name`
@@ -116,6 +120,14 @@ export class SourcesSelectionService {
     modal.componentInstance.load(selection)
   }
 
+  /** "Ignore files": says what happens to the documents, and asks (#216). */
+  openIgnoreDialog(selection: DocumentSelectionQuery) {
+    const modal = this.modalService.open(IgnoreFilesDialogComponent, {
+      backdrop: 'static',
+    })
+    modal.componentInstance.load(selection)
+  }
+
   /**
    * Adds to the dialog for deleting ``selected`` what happens to files in the
    * sources (#194). Its buttons wait for the answer.
@@ -162,6 +174,7 @@ export class SourcesSelectionService {
       next: (result) => {
         if (this.requestedKey !== key) return // selection changed meanwhile
         this.canMove.set(result.can_move_files ?? false)
+        this.canIgnore.set(result.can_ignore_files ?? false)
         this.state.set({
           key,
           hasIndexed: result.indexed.length > 0,

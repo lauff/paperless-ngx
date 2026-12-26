@@ -718,6 +718,42 @@
         <source>Source</source>
         <target state="translated">Quelle</target>
       </trans-unit>
+      <trans-unit id="sources.ignoreFiles.busy" datatype="html">
+        <source>Left out, because the file is being moved or read right now: <x id="INTERPOLATION" equiv-text="{{ plan.busy }}"/>. Try again later.</source>
+        <target state="translated">Ausgelassen, weil die Datei gerade verschoben oder gelesen wird: <x id="INTERPOLATION" equiv-text="{{ plan.busy }}"/>. Versuche es später noch einmal.</target>
+      </trans-unit>
+      <trans-unit id="sources.ignoreFiles.count" datatype="html">
+        <source>Files that are no longer indexed: <x id="INTERPOLATION" equiv-text="{{ plan.documents.length }}"/></source>
+        <target state="translated">Dateien, die nicht mehr indiziert werden: <x id="INTERPOLATION" equiv-text="{{ plan.documents.length }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.ignoreFiles.documentsGo" datatype="html">
+        <source>The documents go to the Paperless trash with their tags, fields and notes. You can restore them from there completely for <x id="INTERPOLATION" equiv-text="{{ plan.trash_days }}"/> days, and their files are then indexed again. After that, tags, fields and notes are lost; a file that you re-include in the rules of its source becomes a new document.</source>
+        <target state="translated">Die Dokumente kommen mit ihren Tags, Feldern und Notizen in den Papierkorb von Paperless. Von dort lassen sie sich <x id="INTERPOLATION" equiv-text="{{ plan.trash_days }}"/> Tage lang vollständig wiederherstellen, ihre Dateien werden dann auch wieder indiziert. Danach gehen Tags, Felder und Notizen verloren; eine Datei, die du in den Regeln ihrer Quelle wieder aufnimmst, wird dann ein neues Dokument.</target>
+      </trans-unit>
+      <trans-unit id="sources.ignoreFiles.done" datatype="html">
+        <source>Files that are ignored from now on: <x id="count" equiv-text="count"/>. Their documents are moved to the trash.</source>
+        <target state="translated">Dateien, die ab jetzt ignoriert werden: <x id="count" equiv-text="count"/>. Ihre Dokumente kommen in den Papierkorb.</target>
+      </trans-unit>
+      <trans-unit id="sources.ignoreFiles.filesStay" datatype="html">
+        <source>The files stay in their sources, unchanged. Paperless does not delete or move them, not even when the trash is emptied.</source>
+        <target state="translated">Die Dateien bleiben unverändert in ihren Quellen. Paperless löscht oder verschiebt sie nicht, auch nicht, wenn der Papierkorb geleert wird.</target>
+      </trans-unit>
+      <trans-unit id="sources.ignoreFiles.menu" datatype="html">
+        <source>Ignore files</source>
+        <target state="translated">Dateien ignorieren</target>
+      </trans-unit>
+      <trans-unit id="sources.ignoreFiles.none" datatype="html">
+        <source>None of these files can be ignored.</source>
+        <target state="translated">Keine dieser Dateien kann ignoriert werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.ignoreFiles.notInSource" datatype="html">
+        <source>Left out, because the original is stored in Paperless and not in a source: <x id="INTERPOLATION" equiv-text="{{ plan.not_in_source }}"/></source>
+        <target state="translated">Ausgelassen, weil das Original in Paperless liegt und nicht in einer Quelle: <x id="INTERPOLATION" equiv-text="{{ plan.not_in_source }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.ignoreFiles.notPermitted" datatype="html">
+        <source>Left out, because you may not delete the document: <x id="INTERPOLATION" equiv-text="{{ plan.not_permitted }}"/></source>
+        <target state="translated">Ausgelassen, weil du das Dokument nicht löschen darfst: <x id="INTERPOLATION" equiv-text="{{ plan.not_permitted }}"/></target>
+      </trans-unit>
       <trans-unit id="sources.ignored.deleted" datatype="html">
         <source>deleted</source>
         <target state="translated">Dokument gelöscht</target>

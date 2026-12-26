@@ -86,8 +86,10 @@ def file_of_deleted_document(sender: Any, instance: Any, **kwargs: Any) -> None:
 )
 def file_of_restored_document(sender: Any, instance: Any, **kwargs: Any) -> None:
     from sources import deletion
+    from sources import ignoring
 
     deletion.document_restored(instance)
+    ignoring.document_restored(instance)
 
 
 @receiver(

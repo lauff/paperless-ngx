@@ -30,6 +30,7 @@ In addition to the features of upstream paperless-ngx. Only operations that woul
 - **Index in place:** documents from local folders, network shares, OneDrive, SharePoint and Windows PCs, without a copy of the originals ([INDEXING.md](_fork/INDEXING.md), [GRAPH.md](_fork/GRAPH.md), [WINDOWS_AGENT.md](_fork/WINDOWS_AGENT.md)).
 - **Follows your changes:** new, edited, moved and deleted files are picked up automatically; a moved file keeps its document with all its metadata ([Moved files](_fork/INDEXING.md#moved-files)).
 - **Include and exclude rules** per source for paths, patterns and file types ([PATH_RULES.md](_fork/PATH_RULES.md)), and an optional check that keeps photos out ([Photo heuristic](_fork/INDEXING.md#photo-heuristic-optional)).
+- **Ignore many files at once** from the document list, without deleting them; their documents can be restored from the trash ([Ignoring files](_fork/INDEXING.md#ignoring-files)).
 - **Robust indexing of large collections:** continues after a restart, shows progress and lists failed files by cause, with retry and ignore ([Backlog](_fork/INDEXING.md#backlog)).
 - **Owner and permissions** per source, passed on to its documents ([Owner and permissions](_fork/INDEXING.md#owner-and-permissions)).
 

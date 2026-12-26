@@ -487,5 +487,14 @@
   "sources.document.fixed": "Fest: Die Regeln ändern ihn nicht.",
   "sources.document.fix": "Festlegen",
   "sources.document.setAutomatic": "Auf automatisch stellen",
-  "sources.document.modeFailed": "Das konnte nicht geändert werden."
+  "sources.document.modeFailed": "Das konnte nicht geändert werden.",
+  "sources.ignoreFiles.menu": "Dateien ignorieren",
+  "sources.ignoreFiles.count": "Dateien, die nicht mehr indiziert werden: {INTERPOLATION}",
+  "sources.ignoreFiles.filesStay": "Die Dateien bleiben unverändert in ihren Quellen. Paperless löscht oder verschiebt sie nicht, auch nicht, wenn der Papierkorb geleert wird.",
+  "sources.ignoreFiles.documentsGo": "Die Dokumente kommen mit ihren Tags, Feldern und Notizen in den Papierkorb von Paperless. Von dort lassen sie sich {INTERPOLATION} Tage lang vollständig wiederherstellen, ihre Dateien werden dann auch wieder indiziert. Danach gehen Tags, Felder und Notizen verloren; eine Datei, die du in den Regeln ihrer Quelle wieder aufnimmst, wird dann ein neues Dokument.",
+  "sources.ignoreFiles.none": "Keine dieser Dateien kann ignoriert werden.",
+  "sources.ignoreFiles.notInSource": "Ausgelassen, weil das Original in Paperless liegt und nicht in einer Quelle: {INTERPOLATION}",
+  "sources.ignoreFiles.busy": "Ausgelassen, weil die Datei gerade verschoben oder gelesen wird: {INTERPOLATION}. Versuche es später noch einmal.",
+  "sources.ignoreFiles.notPermitted": "Ausgelassen, weil du das Dokument nicht löschen darfst: {INTERPOLATION}",
+  "sources.ignoreFiles.done": "Dateien, die ab jetzt ignoriert werden: {count}. Ihre Dokumente kommen in den Papierkorb."
 }

@@ -217,6 +217,17 @@ def discard_document(document_id: int) -> None:
     empty_trash(doc_ids=[document_id])
 
 
+# --- ignoring files of documents (#216) ----------------------------------------
+
+
+@shared_task
+def ignore_files(document_ids: list[int], reason: str = "manual") -> int:
+    """Take documents out of the index and ignore their files from now on."""
+    from sources import ignoring
+
+    return ignoring.ignore(document_ids, reason=reason)
+
+
 # --- owner and permissions (#179) ---------------------------------------------
 
 

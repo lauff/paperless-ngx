@@ -154,10 +154,12 @@ def queue_sync(drive: SourceDrive) -> str | None:
 def reinclude(item: IgnoredItem) -> None:
     """Remove ``item`` from the ignore list.
 
-    A file the photo heuristic ignored (#36) is exempted from the heuristic,
-    so the next sync indexes it instead of ignoring it again.
+    An image is exempted from the photo heuristic (#36), whatever it was ignored
+    for: the user wants it, so the next sync must not ignore it again.
     """
-    if item.reason == IgnoredItem.Reason.HEURISTIC:
+    from sources.photos import is_image
+
+    if item.reason == IgnoredItem.Reason.HEURISTIC or is_image(item.path):
         PhotoCheckExemption.objects.get_or_create(
             drive_id=item.drive_id,
             external_id=item.external_id,
