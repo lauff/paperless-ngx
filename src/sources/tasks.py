@@ -56,6 +56,7 @@ def sync_all_drives() -> int:
         sync_drive.delay(drive_id)
     _resume_removals()
     _resume_splitting()
+    _resume_photo_search()
     # Picks up the backlog after a restart (and stale claims).
     feed_backlog.delay()
     return len(ids)
@@ -215,6 +216,40 @@ def discard_document(document_id: int) -> None:
     with keeps_files():
         delete([document_id])  # search index, client notification
     empty_trash(doc_ids=[document_id])
+
+
+# --- ignoring files of documents (#216) ----------------------------------------
+
+
+@shared_task
+def ignore_files(document_ids: list[int], reason: str = "manual") -> int:
+    """Take documents out of the index and ignore their files from now on."""
+    from sources import ignoring
+
+    return ignoring.ignore(document_ids, reason=reason)
+
+
+# --- photos among the indexed images (#217) ------------------------------------
+
+
+@shared_task
+def search_photos() -> str:
+    """Continue the searches for photos. Only one of these tasks works at a time."""
+    if not conf.enabled():
+        return "disabled"
+    from sources import photo_search
+
+    result = photo_search.run()
+    if result == photo_search.CONTINUE:
+        search_photos.delay()
+    return result
+
+
+def _resume_photo_search() -> None:
+    from sources import photo_search
+
+    if photo_search.due().exists():
+        search_photos.delay()
 
 
 # --- owner and permissions (#179) ---------------------------------------------

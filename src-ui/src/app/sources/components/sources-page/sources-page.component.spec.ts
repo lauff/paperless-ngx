@@ -24,6 +24,7 @@ import { SourcesService } from '../../services/sources.service'
 import { WindowsAgentService } from '../../services/windows-agent.service'
 import { AddSourceDialogComponent } from '../add-source-dialog/add-source-dialog.component'
 import { DriveRulesDialogComponent } from '../drive-rules-dialog/drive-rules-dialog.component'
+import { PhotoSearchDialogComponent } from '../photo-search-dialog/photo-search-dialog.component'
 import { ProblemsDialogComponent } from '../problems-dialog/problems-dialog.component'
 import { RemoveSourceDialogComponent } from '../remove-source-dialog/remove-source-dialog.component'
 import { WindowsAgentsComponent } from '../windows-agents/windows-agents.component'
@@ -993,6 +994,22 @@ describe('SourcesPageComponent', () => {
       expect(service.listDrives).toHaveBeenCalledTimes(1)
       hidden.next()
       expect(service.listDrives).toHaveBeenCalledTimes(2)
+    })
+
+    it('opens the search for photos', () => {
+      create()
+      const hidden = new Subject<void>()
+      const open = jest
+        .spyOn(TestBed.inject(NgbModal), 'open')
+        .mockReturnValue({ hidden } as any)
+      const calls = (service.listDrives as jest.Mock).mock.calls.length
+      fixture.debugElement.query(By.css('.find-photos')).nativeElement.click()
+      expect(open).toHaveBeenCalledWith(
+        PhotoSearchDialogComponent,
+        expect.anything()
+      )
+      hidden.next()
+      expect(service.listDrives).toHaveBeenCalledTimes(calls + 1)
     })
 
     it('refreshes the drives only while a backlog is running', () => {

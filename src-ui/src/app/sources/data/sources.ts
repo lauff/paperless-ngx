@@ -482,6 +482,42 @@ export interface FilenameDatesPlan {
   limit: number
 }
 
+/** What ignoring the files of selected documents means (#216) */
+export interface IgnoreFilesPlan {
+  /** They go to the trash, their files are ignored */
+  documents: number[]
+  not_in_source: number
+  /** Being moved or read right now */
+  busy: number
+  not_permitted: number
+  /** Until the trash is emptied */
+  trash_days: number
+}
+
+/** Photo without text; photo with text; image without camera data and text */
+export type PhotoGroup = 'photo' | 'text' | 'other'
+
+/** The search for photos among the indexed images (#217) */
+export interface PhotoSearch {
+  running: boolean
+  checked: number
+  remaining: number
+  failed: number
+  /** Names of the sources that can't be reached right now */
+  waiting: string[]
+  started_at: string | null
+  finished_at: string | null
+  found: Record<PhotoGroup, number>
+}
+
+export interface FoundPhoto {
+  document: number
+  title: string
+  drive_name: string
+  path: string
+  words: number
+}
+
 export type FileChangeSelection = { documents: number[] } | { all: true }
 
 export interface DocumentSources {
@@ -511,6 +547,8 @@ export interface IndexedDocuments {
   sources_delete_files?: boolean
   /** Whether "Move to storage path" can have any effect */
   can_move_files?: boolean
+  /** There are sources, so "Ignore files" makes sense */
+  can_ignore_files?: boolean
 }
 
 export interface Paginated<T> {

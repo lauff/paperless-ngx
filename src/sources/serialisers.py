@@ -12,6 +12,7 @@ import posixpath
 from typing import TYPE_CHECKING
 from typing import Any
 
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import transaction
 from django.utils.text import slugify
@@ -26,8 +27,10 @@ from documents.serialisers import StoragePathSerializer
 from sources import conf
 from sources import deletion
 from sources import filename_dates
+from sources import ignoring
 from sources import naming
 from sources import ownership
+from sources import photo_search
 from sources import problems
 from sources import services
 from sources import sorting
@@ -1368,6 +1371,107 @@ class FilenameDatesResultSerializer(serializers.Serializer):
     count = serializers.IntegerField(help_text="Documents with a new date.")
 
 
+class IgnoreFilesPlanSerializer(serializers.Serializer):
+    documents = serializers.ListField(
+        child=serializers.IntegerField(),
+        help_text="Documents that go to the trash; their files are ignored.",
+    )
+    not_in_source = serializers.IntegerField(
+        help_text="Documents without a file in a source: they are left out.",
+    )
+    busy = serializers.IntegerField(
+        help_text="Documents whose file is being moved or read right now: "
+        "they are left out.",
+    )
+    not_permitted = serializers.IntegerField(
+        help_text="Documents that the user may not delete: they are left out.",
+    )
+    trash_days = serializers.SerializerMethodField(
+        help_text="Days until the trash is emptied (PAPERLESS_EMPTY_TRASH_DELAY).",
+    )
+
+    def get_trash_days(self, plan: ignoring.Plan) -> int:
+        return settings.EMPTY_TRASH_DELAY
+
+
+class IgnoreFilesResultSerializer(serializers.Serializer):
+    count = serializers.IntegerField(help_text="Documents whose files are ignored.")
+
+
+class PhotoSearchSerializer(serializers.Serializer):
+    running = serializers.BooleanField()
+    checked = serializers.IntegerField(help_text="Images read by this search.")
+    remaining = serializers.IntegerField(help_text="Images still to be read.")
+    failed = serializers.IntegerField(help_text="Images that could not be read.")
+    waiting = serializers.ListField(
+        child=serializers.CharField(),
+        help_text="Names of the sources that can't be reached right now.",
+    )
+    started_at = serializers.DateTimeField(allow_null=True)
+    finished_at = serializers.DateTimeField(allow_null=True)
+    found = serializers.DictField(
+        child=serializers.IntegerField(),
+        help_text="Number of suggested images by group: photo, text and other.",
+    )
+
+
+class FoundPhotoSerializer(serializers.Serializer):
+    document = serializers.IntegerField(source="document_id")
+    title = serializers.CharField(source="document.title")
+    drive_name = serializers.CharField(source="drive.name")
+    path = serializers.CharField()
+    words = serializers.IntegerField(source="photo_check.words")
+
+
+class FoundPhotosQuerySerializer(serializers.Serializer):
+    group = serializers.CharField(
+        default=photo_search.Group.PHOTO.value,
+        help_text="photo: taken with a camera, without text; text: with text; "
+        "other: without camera data and without text.",
+    )
+
+    def validate_group(self, group: str) -> str:
+        if group not in photo_search.Group.values:
+            raise serializers.ValidationError(_("Unknown group."))
+        return group
+
+
+class FoundPhotosSerializer(serializers.Serializer):
+    count = serializers.IntegerField(help_text="All images of the group.")
+    results = FoundPhotoSerializer(
+        many=True,
+        help_text="The first 5000 of them.",
+    )
+
+
+class PhotoDecisionSerializer(serializers.Serializer):
+    """Documents of suggested images; others are left alone."""
+
+    ignore = serializers.ListField(
+        child=serializers.IntegerField(),
+        default=list,
+        max_length=sorting.MAX_DOCUMENTS,
+        help_text="Their files are ignored, the documents go to the trash.",
+    )
+    keep = serializers.ListField(
+        child=serializers.IntegerField(),
+        default=list,
+        max_length=sorting.MAX_DOCUMENTS,
+        help_text="Never suggested again.",
+    )
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if set(attrs["ignore"]) & set(attrs["keep"]):
+            msg = _("A document can't be ignored and kept.")
+            raise serializers.ValidationError(msg)
+        return attrs
+
+
+class PhotoDecisionResultSerializer(serializers.Serializer):
+    ignored = serializers.IntegerField()
+    kept = serializers.IntegerField()
+
+
 class FileChangeDecisionSerializer(serializers.Serializer):
     """Either single documents or everything that is waiting."""
 
@@ -1547,4 +1651,7 @@ class IndexedDocumentsSerializer(serializers.Serializer):
     )
     can_move_files = serializers.BooleanField(
         help_text='Whether "Move to storage path" can have any effect.',
+    )
+    can_ignore_files = serializers.BooleanField(
+        help_text="Whether there are sources with files that could be ignored.",
     )

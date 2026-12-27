@@ -470,6 +470,68 @@ class PhotoCheckExemption(models.Model):
         return f"{self.drive.short_name}:{self.external_id}"
 
 
+class PhotoSearch(models.Model):
+    """Search for photos among the indexed images of a drive (#217).
+
+    One row per drive, for the latest search. It works through the locations by
+    their ID, so it continues at ``position`` after a restart.
+    """
+
+    drive = models.OneToOneField(
+        SourceDrive,
+        on_delete=models.CASCADE,
+        related_name="photo_search",
+        verbose_name=_("drive"),
+    )
+    started_at = models.DateTimeField(_("started"))
+    finished_at = models.DateTimeField(_("finished"), null=True, blank=True)
+    # The last location that was looked at.
+    position = models.PositiveBigIntegerField(_("position"), default=0)
+    checked = models.PositiveIntegerField(_("checked images"), default=0)
+    # Images that could not be read, e.g. damaged ones.
+    failed = models.PositiveIntegerField(_("unreadable images"), default=0)
+    # The source can't be reached or asked for a pause.
+    not_before = models.DateTimeField(_("not before"), null=True, blank=True)
+
+    class Meta:
+        verbose_name = _("photo search")
+        verbose_name_plural = _("photo searches")
+
+    def __str__(self) -> str:
+        return f"Photo search in {self.drive}"
+
+
+class PhotoCheck(models.Model):
+    """What the photo search found out about an indexed image (#217).
+
+    Valid while the file has the same content, so it is read only once.
+    """
+
+    location = models.OneToOneField(
+        DocumentLocation,
+        on_delete=models.CASCADE,
+        related_name="photo_check",
+        verbose_name=_("document location"),
+    )
+    # The content that was checked, as in the location.
+    sha256 = models.CharField(_("SHA-256"), max_length=64, blank=True)
+    source_hash = models.CharField(_("source hash"), max_length=128, blank=True)
+    ctag = models.CharField(_("cTag"), max_length=256, blank=True)
+    # See sources.photos: from SUSPECT_SCORE on it looks like a photo.
+    score = models.SmallIntegerField(_("score"))
+    signals = models.JSONField(_("signals"), default=list)
+    # In the text of the document.
+    words = models.PositiveIntegerField(_("words"))
+    checked_at = models.DateTimeField(_("checked"), auto_now=True)
+
+    class Meta:
+        verbose_name = _("photo check")
+        verbose_name_plural = _("photo checks")
+
+    def __str__(self) -> str:
+        return f"{self.location}: score {self.score}, {self.words} words"
+
+
 class FileOperation(SoftDeleteModel):
     """What happens to the file of a document in a source (#191).
 

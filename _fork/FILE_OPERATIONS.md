@@ -167,7 +167,7 @@ Within a source a move is one atomic step. Two folders of the same OneDrive or o
 
 With **Move-Rename-Delete**, the file is deleted right away when its document goes to paperless' trash. In all other modes it stays, as described in [INDEXING.md](INDEXING.md).
 
-- **Only on purpose:** in the UI, through the API, by bulk edit or by a workflow. Path rules, removing a source, a missing file and merging identical files are something else and never delete a file this way. Documents that were already in the trash when the mode was switched on keep their files.
+- **Only on purpose:** in the UI, through the API, by bulk edit or by a workflow. [Ignoring files](INDEXING.md#ignoring-files), path rules, removing a source, a missing file and merging identical files are something else and never delete a file this way. Documents that were already in the trash when the mode was switched on keep their files.
 - **Only the indexed file:** if it was changed since, it stays, and the Sources page lists it with the reason. Copies elsewhere are documents of their own.
 - If the source is offline or the file is open, the document is in the trash at once and the file is deleted later. Restoring the document before that cancels it; emptying the trash does not.
 - More than `PAPERLESS_SOURCES_CONFIRM_FILE_CHANGES_ABOVE` files at once wait for a confirmation on the Sources page, like other [large changes](#large-changes). Rejecting keeps the files; the documents stay in the trash.

@@ -94,6 +94,8 @@ NOT_EXPORTED_MODELS: Final[dict[str, str]] = {
         "progress of a one-time change; an import with documents that stand for "
         "several files starts it again"
     ),
+    "sources.photosearch": "progress of a search; it can be started again",
+    "sources.photocheck": "result of a search; the next one finds it out again",
     "sources.pendingitem": (
         "transient work queue; rebuilt by the next sync, which re-queues every "
         "file without a location"

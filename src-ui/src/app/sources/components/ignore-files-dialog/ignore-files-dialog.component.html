@@ -1,0 +1,34 @@
+<div class="modal-header">
+  <h4 class="modal-title" i18n="@@sources.ignoreFiles.menu">Ignore files</h4>
+  <button type="button" class="btn-close" aria-label="Close" i18n-aria-label="@@sources.close" (click)="activeModal.dismiss()"></button>
+</div>
+<div class="modal-body">
+  @if (plan(); as plan) {
+    @if (plan.documents.length) {
+      <p class="fw-semibold ignore-count" i18n="@@sources.ignoreFiles.count">Files that are no longer indexed: {{ plan.documents.length }}</p>
+      <p class="files-stay" i18n="@@sources.ignoreFiles.filesStay">The files stay in their sources, unchanged. Paperless does not delete or move them, not even when the trash is emptied.</p>
+      <p class="documents-go" i18n="@@sources.ignoreFiles.documentsGo">The documents go to the Paperless trash with their tags, fields and notes. You can restore them from there completely for {{ plan.trash_days }} days, and their files are then indexed again. After that, tags, fields and notes are lost; a file that you re-include in the rules of its source becomes a new document.</p>
+    } @else {
+      <p class="nothing-to-ignore" i18n="@@sources.ignoreFiles.none">None of these files can be ignored.</p>
+    }
+    @if (plan.not_in_source) {
+      <p class="small text-muted mb-1 not-in-source" i18n="@@sources.ignoreFiles.notInSource">Left out, because the original is stored in Paperless and not in a source: {{ plan.not_in_source }}</p>
+    }
+    @if (plan.busy) {
+      <p class="small text-muted mb-1 files-busy" i18n="@@sources.ignoreFiles.busy">Left out, because the file is being moved or read right now: {{ plan.busy }}. Try again later.</p>
+    }
+    @if (plan.not_permitted) {
+      <p class="small text-muted mb-1 not-permitted" i18n="@@sources.ignoreFiles.notPermitted">Left out, because you may not delete the document: {{ plan.not_permitted }}</p>
+    }
+  } @else if (error()) {
+    <div class="alert alert-danger mb-0 preview-failed" i18n="@@sources.moves.previewFailed">The preview could not be loaded.</div>
+  } @else {
+    <span class="spinner-border spinner-border-sm" role="status"></span>
+  }
+</div>
+<div class="modal-footer">
+  <button type="button" class="btn btn-outline-secondary" (click)="activeModal.dismiss()" i18n="@@sources.cancel">Cancel</button>
+  <button type="button" class="btn btn-primary start-ignoring" [disabled]="busy() || !plan()?.documents.length" (click)="start()">
+    <pngx-bs-icon name="eye-slash" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.ignoreFiles.menu">Ignore files</ng-container>
+  </button>
+</div>

@@ -286,6 +286,33 @@ describe('SourcesService', () => {
     start.flush({ count: 1 })
   })
 
+  it('previews and ignores files of documents', () => {
+    service.previewIgnoreFiles({ documents: [3] }).subscribe()
+    const preview = http.expectOne(`${base}ignore-files/preview/`)
+    expect(preview.request.body).toEqual({ documents: [3] })
+    preview.flush({})
+    service.ignoreFiles([3]).subscribe()
+    const start = http.expectOne(`${base}ignore-files/`)
+    expect(start.request.body).toEqual({ documents: [3] })
+    start.flush({ count: 1 })
+  })
+
+  it('searches for photos and decides on them', () => {
+    const search = `${base}photos/search/`
+    service.photoSearch().subscribe()
+    http.expectOne({ url: search, method: 'GET' }).flush({})
+    service.startPhotoSearch().subscribe()
+    http.expectOne({ url: search, method: 'POST' }).flush({})
+    service.stopPhotoSearch().subscribe()
+    http.expectOne({ url: search, method: 'DELETE' }).flush({})
+    service.foundPhotos('text').subscribe()
+    http.expectOne(`${base}photos/?group=text`).flush({})
+    service.decideOnPhotos([1], [2]).subscribe()
+    const decide = http.expectOne(`${base}photos/`)
+    expect(decide.request.body).toEqual({ ignore: [1], keep: [2] })
+    decide.flush({ ignored: 1, kept: 1 })
+  })
+
   it('orders storage paths and applies their rules', () => {
     service.orderStoragePaths([2, 1]).subscribe()
     const order = http.expectOne(`${base}storage-paths/order/`)

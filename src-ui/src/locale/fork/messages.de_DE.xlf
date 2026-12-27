@@ -718,6 +718,138 @@
         <source>Source</source>
         <target state="translated">Quelle</target>
       </trans-unit>
+      <trans-unit id="sources.findPhotos.all" datatype="html">
+        <source>Select all</source>
+        <target state="translated">Alle auswählen</target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.decide" datatype="html">
+        <source>Ignore selected (<x id="INTERPOLATION" equiv-text="{{ selected().length }}"/>)</source>
+        <target state="translated">Ausgewählte ignorieren (<x id="INTERPOLATION" equiv-text="{{ selected().length }}"/>)</target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.failed" datatype="html">
+        <source>The search for photos could not be started or stopped.</source>
+        <target state="translated">Die Suche nach Fotos konnte nicht gestartet oder angehalten werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.finished" datatype="html">
+        <source>The last search has ended. Images checked: <x id="INTERPOLATION" equiv-text="{{ search.checked }}"/>. Images that were checked before are not read again.</source>
+        <target state="translated">Die letzte Suche ist beendet. Geprüfte Bilder: <x id="INTERPOLATION" equiv-text="{{ search.checked }}"/>. Bereits geprüfte Bilder werden nicht noch einmal gelesen.</target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.groupOther" datatype="html">
+        <source>Other images without text</source>
+        <target state="translated">Andere Bilder ohne Text</target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.groupPhoto" datatype="html">
+        <source>Photos without text</source>
+        <target state="translated">Fotos ohne Text</target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.groupText" datatype="html">
+        <source>Photos with text</source>
+        <target state="translated">Fotos mit Text</target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.help" datatype="html">
+        <source>Checks the images that are already indexed, by their camera data and the recognized text. Usually only the start of a file is read. Nothing is ignored until you confirm it below.</source>
+        <target state="translated">Prüft die bereits indizierten Bilder anhand ihrer Kameradaten und des erkannten Texts. Meist wird nur der Anfang einer Datei gelesen. Ignoriert wird erst etwas, wenn du es unten bestätigst.</target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.keepOthers" datatype="html">
+        <source>Do not suggest the images that are not selected again: <x id="INTERPOLATION" equiv-text="{{ others() }}"/></source>
+        <target state="translated">Nicht ausgewählte Bilder nicht mehr vorschlagen: <x id="INTERPOLATION" equiv-text="{{ others() }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.limited" datatype="html">
+        <source>These are the first <x id="INTERPOLATION" equiv-text="{{ photos.length }}"/> images of <x id="INTERPOLATION_1" equiv-text="{{ count() }}"/>. The others follow afterwards.</source>
+        <target state="translated">Das sind die ersten <x id="INTERPOLATION" equiv-text="{{ photos.length }}"/> von <x id="INTERPOLATION_1" equiv-text="{{ count() }}"/> Bildern. Die übrigen folgen danach.</target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.loadFailed" datatype="html">
+        <source>The results could not be loaded.</source>
+        <target state="translated">Die Ergebnisse konnten nicht geladen werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.loadNew" datatype="html">
+        <source>Show new results</source>
+        <target state="translated">Neue Ergebnisse anzeigen</target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.menu" datatype="html">
+        <source>Find photos</source>
+        <target state="translated">Fotos suchen</target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.none" datatype="html">
+        <source>No images found here.</source>
+        <target state="translated">Hier wurden keine Bilder gefunden.</target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.noneSelected" datatype="html">
+        <source>Select none</source>
+        <target state="translated">Keine auswählen</target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.notShown" datatype="html">
+        <source>Selected, but further down and not shown yet: <x id="INTERPOLATION" equiv-text="{{ selectedNotShown() }}"/></source>
+        <target state="translated">Ausgewählt, aber weiter unten und noch nicht angezeigt: <x id="INTERPOLATION" equiv-text="{{ selectedNotShown() }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.note" datatype="html">
+        <source>Ignored files stay in their sources, unchanged. Their documents go to the Paperless trash and can be restored from there.</source>
+        <target state="translated">Ignorierte Dateien bleiben unverändert in ihren Quellen. Ihre Dokumente kommen in den Papierkorb von Paperless und lassen sich von dort wiederherstellen.</target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.otherHint" datatype="html">
+        <source>No camera data and hardly any text, e.g. pictures from a messenger, but also drawings and handwriting. Nothing is selected.</source>
+        <target state="translated">Ohne Kameradaten und fast ohne Text, z. B. Bilder aus einem Messenger, aber auch Zeichnungen und Handschriften. Es ist nichts ausgewählt.</target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.running" datatype="html">
+        <source>Images checked: <x id="INTERPOLATION" equiv-text="{{ search.checked }}"/>, still to check: <x id="INTERPOLATION_1" equiv-text="{{ search.remaining }}"/>. You can close this window, the search goes on.</source>
+        <target state="translated">Geprüfte Bilder: <x id="INTERPOLATION" equiv-text="{{ search.checked }}"/>, noch zu prüfen: <x id="INTERPOLATION_1" equiv-text="{{ search.remaining }}"/>. Du kannst dieses Fenster schließen, die Suche läuft weiter.</target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.start" datatype="html">
+        <source>Start search</source>
+        <target state="translated">Suche starten</target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.stop" datatype="html">
+        <source>Stop</source>
+        <target state="translated">Anhalten</target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.textHint" datatype="html">
+        <source>Taken with a camera, but with recognized text. These may be receipts or letters, so nothing is selected.</source>
+        <target state="translated">Mit einer Kamera aufgenommen, aber mit erkanntem Text. Das können Belege oder Briefe sein, deshalb ist nichts ausgewählt.</target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.unreadable" datatype="html">
+        <source>Images that could not be read: <x id="INTERPOLATION" equiv-text="{{ search.failed }}"/></source>
+        <target state="translated">Bilder, die nicht gelesen werden konnten: <x id="INTERPOLATION" equiv-text="{{ search.failed }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.findPhotos.waiting" datatype="html">
+        <source>Not reachable right now: <x id="INTERPOLATION" equiv-text="{{ search.waiting.join(&apos;, &apos;) }}"/>. The search continues there later.</source>
+        <target state="translated">Zurzeit nicht erreichbar: <x id="INTERPOLATION" equiv-text="{{ search.waiting.join(&apos;, &apos;) }}"/>. Die Suche geht dort später weiter.</target>
+      </trans-unit>
+      <trans-unit id="sources.ignoreFiles.busy" datatype="html">
+        <source>Left out, because the file is being moved or read right now: <x id="INTERPOLATION" equiv-text="{{ plan.busy }}"/>. Try again later.</source>
+        <target state="translated">Ausgelassen, weil die Datei gerade verschoben oder gelesen wird: <x id="INTERPOLATION" equiv-text="{{ plan.busy }}"/>. Versuche es später noch einmal.</target>
+      </trans-unit>
+      <trans-unit id="sources.ignoreFiles.count" datatype="html">
+        <source>Files that are no longer indexed: <x id="INTERPOLATION" equiv-text="{{ plan.documents.length }}"/></source>
+        <target state="translated">Dateien, die nicht mehr indiziert werden: <x id="INTERPOLATION" equiv-text="{{ plan.documents.length }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.ignoreFiles.documentsGo" datatype="html">
+        <source>The documents go to the Paperless trash with their tags, fields and notes. You can restore them from there completely for <x id="INTERPOLATION" equiv-text="{{ plan.trash_days }}"/> days, and their files are then indexed again. After that, tags, fields and notes are lost; a file that you re-include in the rules of its source becomes a new document.</source>
+        <target state="translated">Die Dokumente kommen mit ihren Tags, Feldern und Notizen in den Papierkorb von Paperless. Von dort lassen sie sich <x id="INTERPOLATION" equiv-text="{{ plan.trash_days }}"/> Tage lang vollständig wiederherstellen, ihre Dateien werden dann auch wieder indiziert. Danach gehen Tags, Felder und Notizen verloren; eine Datei, die du in den Regeln ihrer Quelle wieder aufnimmst, wird dann ein neues Dokument.</target>
+      </trans-unit>
+      <trans-unit id="sources.ignoreFiles.done" datatype="html">
+        <source>Files that are ignored from now on: <x id="count" equiv-text="count"/>. Their documents are moved to the trash.</source>
+        <target state="translated">Dateien, die ab jetzt ignoriert werden: <x id="count" equiv-text="count"/>. Ihre Dokumente kommen in den Papierkorb.</target>
+      </trans-unit>
+      <trans-unit id="sources.ignoreFiles.filesStay" datatype="html">
+        <source>The files stay in their sources, unchanged. Paperless does not delete or move them, not even when the trash is emptied.</source>
+        <target state="translated">Die Dateien bleiben unverändert in ihren Quellen. Paperless löscht oder verschiebt sie nicht, auch nicht, wenn der Papierkorb geleert wird.</target>
+      </trans-unit>
+      <trans-unit id="sources.ignoreFiles.menu" datatype="html">
+        <source>Ignore files</source>
+        <target state="translated">Dateien ignorieren</target>
+      </trans-unit>
+      <trans-unit id="sources.ignoreFiles.none" datatype="html">
+        <source>None of these files can be ignored.</source>
+        <target state="translated">Keine dieser Dateien kann ignoriert werden.</target>
+      </trans-unit>
+      <trans-unit id="sources.ignoreFiles.notInSource" datatype="html">
+        <source>Left out, because the original is stored in Paperless and not in a source: <x id="INTERPOLATION" equiv-text="{{ plan.not_in_source }}"/></source>
+        <target state="translated">Ausgelassen, weil das Original in Paperless liegt und nicht in einer Quelle: <x id="INTERPOLATION" equiv-text="{{ plan.not_in_source }}"/></target>
+      </trans-unit>
+      <trans-unit id="sources.ignoreFiles.notPermitted" datatype="html">
+        <source>Left out, because you may not delete the document: <x id="INTERPOLATION" equiv-text="{{ plan.not_permitted }}"/></source>
+        <target state="translated">Ausgelassen, weil du das Dokument nicht löschen darfst: <x id="INTERPOLATION" equiv-text="{{ plan.not_permitted }}"/></target>
+      </trans-unit>
       <trans-unit id="sources.ignored.deleted" datatype="html">
         <source>deleted</source>
         <target state="translated">Dokument gelöscht</target>

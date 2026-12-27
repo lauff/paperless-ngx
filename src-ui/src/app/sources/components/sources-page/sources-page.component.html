@@ -4,6 +4,11 @@
   info="Folders and drives whose documents are indexed in place. The mode of a source decides what Paperless may do with the files there."
   i18n-info="@@sources.page.info"
   [loading]="loading()">
+  @if (drives().length) {
+    <button type="button" class="btn btn-sm btn-outline-primary find-photos" (click)="findPhotos()">
+      <pngx-bs-icon name="search" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.findPhotos.menu">Find photos</ng-container>
+    </button>
+  }
   <button type="button" class="btn btn-sm btn-primary add-source" (click)="addSource()">
     <pngx-bs-icon name="plus-circle" class="me-1"></pngx-bs-icon><ng-container i18n="@@sources.page.addSource">Add source</ng-container>
   </button>

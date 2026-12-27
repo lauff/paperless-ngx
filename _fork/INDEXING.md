@@ -65,16 +65,54 @@ Until #188, files with the same content shared one document. After the update, `
 
 It can't be undone, so make a [backup](DEPLOYMENT.md) before the update.
 
+## Ignoring files
+
+An ignored file is not indexed, although the path rules include it. The ignore list of a source is under "Rules → Ignored files" on the Sources page. It works by ID, so a file stays ignored when it is renamed or moved within its source.
+
+- **A single file:** "Ignore" next to its path in the document detail (admins). The document leaves the index with the next sync, which is a full listing.
+- **Many files:** "Actions → Ignore files" in the document list, for any selection including "All" with filters, at most 5000 documents at once ([#216](https://github.com/lauff/paperless-ngx/issues/216), `src/sources/ignoring.py`). A dialog first says how many files are ignored and how many documents are left out. The documents leave the index right away, without a listing of the source.
+
+**The files stay as they are**, in every [mode of the source](FILE_OPERATIONS.md#mode-of-a-source), also with Move-Rename-Delete and also when the trash is emptied later. That is the difference to deleting the documents, which deletes the files too in that mode.
+
+**The documents** go to the Paperless trash with their tags, fields and notes. To bring them back:
+
+| When                                                  | How                                                                                     | Result                                                      |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| In the trash (`PAPERLESS_EMPTY_TRASH_DELAY`, 30 days) | Restore the document from the trash, or "Re-include" the file in the list of its source | The document with everything, and its file is indexed again |
+| After the trash was emptied                           | "Re-include" the file                                                                   | A new document; tags, fields and notes are lost             |
+
+- **Left out** are documents whose original is stored in Paperless, whose file is being moved or read as a new version at that moment, and those the user may not delete.
+- **Rights:** the same as for deleting the documents (right to change and delete documents; own documents or those without an owner). Re-including on the Sources page requires an admin, restoring from the trash does not.
+- An identical copy of an ignored file is a file of its own and is indexed, unless the photo heuristic recognizes it.
+- A re-included image is never ignored by the photo heuristic.
+
 ## Photo heuristic (optional)
 
 Photos are meant to be kept out with path rules (e.g. exclude `Camera Roll/`). For photos that still sit in document folders, a drive can switch on the photo heuristic (`photo_heuristic`, off by default; in the UI under "Ignored files" of the source). Code: `src/sources/photos.py`.
 
-- It checks only **new** images (`.jpg`, `.png`, `.tif`, `.heic`, …) after the check for [moved files](#moved-files), on the copy the [backlog](#backlog) downloads, never on the file in the source. Files that are already indexed stay, also when the heuristic is switched on later.
+- It checks only **new** images (`.jpg`, `.png`, `.tif`, `.heic`, …) after the check for [moved files](#moved-files), on the copy the [backlog](#backlog) downloads, never on the file in the source. Files that are already indexed stay, also when the heuristic is switched on later; [Find photos](#find-photos) looks for them.
 - Image signals give a score: camera make/model, exposure data, GPS and a typical camera aspect ratio (4:3, 3:2, 16:9 with at least 2 megapixels) count for a photo; scanner or scan-app names, scan resolutions (150 dpi and more), grayscale/bilevel images and paper aspect ratios (A series, Letter, Legal) count against it.
 - Only a photo suspect (score 2 or more, in practice: camera EXIF) gets a quick Tesseract pass on a grayscale copy of at most 2000 px. With at least `PAPERLESS_SOURCES_PHOTO_MIN_WORDS` words (default 15) it stays a document, so phone shots of receipts and letters are indexed. The pass uses `PAPERLESS_OCR_LANGUAGE` and stops after `PAPERLESS_SOURCES_PHOTO_OCR_TIMEOUT` seconds (default 60).
 - When in doubt the file is indexed: unreadable images, missing Tesseract, OCR errors and timeouts never lead to an ignored file.
-- A photo is put on the drive's ignore list with reason "heuristic" and is not downloaded again. Re-including it (`DELETE /api/sources/ignored/<id>/`, "Re-include" in the UI) records a `PhotoCheckExemption`, so the next sync indexes it and the heuristic never ignores it again.
+- A photo is put on the drive's ignore list with reason "heuristic" and is not downloaded again. Re-including it (`DELETE /api/sources/ignored/<id>/`, "Re-include" in the UI) or restoring its document from the trash records a `PhotoCheckExemption`, so the next sync indexes it and the heuristic never ignores it again.
 - Switching the heuristic off does not re-include files it ignored; they stay in the ignore list until re-included.
+
+## Find photos
+
+"Find photos" on the sources page looks for photos among the images that are **already indexed** ([#217](https://github.com/lauff/paperless-ngx/issues/217), `src/sources/photo_search.py`). It works for all active sources and does not depend on the photo heuristic being switched on. The search only suggests; nothing is ignored until an admin confirms it.
+
+| Group                     | Images                                                                                                                   | Selected at first |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------- |
+| Photos without text       | Photo suspects (same score as in the heuristic) with fewer than `PAPERLESS_SOURCES_PHOTO_MIN_WORDS` words                | all               |
+| Photos with text          | Photo suspects with more words, e.g. receipts and letters taken with a phone                                             | none              |
+| Other images without text | No camera data, nothing that speaks for a scan and hardly any text, e.g. from a messenger; also drawings and handwriting | none              |
+
+- **Text:** the words come from the text that Paperless already recognized (of the newest version), so nothing goes through OCR again.
+- **Download:** the camera data is at the start of a file, so usually only the first 256 KB are read, more only if that is not enough. GIF and BMP files have no camera data and are not read. The result is stored, and a later search reads only new and changed images.
+- **Background:** the search runs in short slices and goes on after a restart. "Stop" pauses it, "Start search" continues it. A source that can't be reached or limits the requests is tried again after a few minutes, the others go on meanwhile. Images that can't be read are counted and not suggested.
+- **Ignoring** the selected images does the same as [Ignore files](#ignoring-files): the files stay unchanged in every mode of the source, and the documents go to the trash. The reason in the ignore list is "heuristic".
+- **Do not suggest again:** the images that are not selected can be marked as no photos (a `PhotoCheckExemption`, so the heuristic leaves them alone as well). This is on by default where all images were selected. Images that were re-included or restored from the trash are not suggested either.
+- Admins only; an admin who is not a superuser sees only documents they may delete. Up to 5000 images of a group are listed at once.
 
 ## CMYK images
 

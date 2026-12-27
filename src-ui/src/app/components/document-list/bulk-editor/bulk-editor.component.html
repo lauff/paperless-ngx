@@ -110,6 +110,11 @@
           <button ngbDropdownItem class="dates-from-file-names" (click)="sourcesSelection.openDatesDialog(getSelectionQuery())" [disabled]="!userCanEdit">
             <pngx-bs-icon name="calendar-event" class="me-2"></pngx-bs-icon>{{ sourcesSelection.datesLabel }}
           </button>
+          @if (sourcesSelection.canIgnore()) {
+            <button ngbDropdownItem class="ignore-files" (click)="sourcesSelection.openIgnoreDialog(getSelectionQuery())" [disabled]="!userCanDelete">
+              <pngx-bs-icon name="eye-slash" class="me-2"></pngx-bs-icon>{{ sourcesSelection.ignoreLabel }}
+            </button>
+          }
           <!-- FORK(sources): end -->
           @if (manualWorkflows.length > 0) {
             <button ngbDropdownItem (click)="runWorkflowSelected()" [disabled]="!canRunWorkflow">

@@ -17,11 +17,15 @@ import {
   FilenameDatesPlan,
   FileOperation,
   FolderEntry,
+  FoundPhoto,
   IgnoredItem,
+  IgnoreFilesPlan,
   IndexedDocuments,
   Paginated,
   PathRule,
   PermissionsTarget,
+  PhotoGroup,
+  PhotoSearch,
   ProblemFile,
   ProblemGroup,
   ProblemSelection,
@@ -526,6 +530,56 @@ export class SourcesService {
       documents,
       include_changed,
     })
+  }
+
+  /** What ignoring the files of these documents would do. */
+  previewIgnoreFiles(
+    selection: DocumentSelectionQuery
+  ): Observable<IgnoreFilesPlan> {
+    return this.http.post<IgnoreFilesPlan>(
+      this.url('ignore-files/preview/'),
+      selection
+    )
+  }
+
+  /** Never touches the files; the documents go to the trash. */
+  ignoreFiles(documents: number[]): Observable<{ count: number }> {
+    return this.http.post<{ count: number }>(this.url('ignore-files/'), {
+      documents,
+    })
+  }
+
+  photoSearch(): Observable<PhotoSearch> {
+    return this.http.get<PhotoSearch>(this.url('photos/search/'))
+  }
+
+  startPhotoSearch(): Observable<PhotoSearch> {
+    return this.http.post<PhotoSearch>(this.url('photos/search/'), {})
+  }
+
+  stopPhotoSearch(): Observable<PhotoSearch> {
+    return this.http.delete<PhotoSearch>(this.url('photos/search/'))
+  }
+
+  /** Suggested images; ``count`` may be larger than the list. */
+  foundPhotos(
+    group: PhotoGroup
+  ): Observable<{ count: number; results: FoundPhoto[] }> {
+    return this.http.get<{ count: number; results: FoundPhoto[] }>(
+      this.url('photos/'),
+      { params: { group } }
+    )
+  }
+
+  /** ``ignore``: like ``ignoreFiles``; ``keep``: never suggested again. */
+  decideOnPhotos(
+    ignore: number[],
+    keep: number[]
+  ): Observable<{ ignored: number; kept: number }> {
+    return this.http.post<{ ignored: number; kept: number }>(
+      this.url('photos/'),
+      { ignore, keep }
+    )
   }
 
   indexedDocuments(documents: number[]): Observable<IndexedDocuments> {
